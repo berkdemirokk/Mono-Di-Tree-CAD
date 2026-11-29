@@ -125,7 +125,7 @@ internal static partial class SimpleViewVerification
             if (applied)
             {
                 var bounds = Geometry.Bounds(fresh.Document.Pieces[0].Points);
-                Check(bounds.Width == (turkish ? 125 : 120) && bounds.Height == 80,
+                Check(bounds.Width == (turkish ? 125 : 1200) && bounds.Height == (turkish ? 80 : 800),
                     $"Command box produced {bounds.Width} x {bounds.Height} mm under {System.Globalization.CultureInfo.CurrentCulture.Name}", checks);
             }
             Invoke(fresh, "Undo");

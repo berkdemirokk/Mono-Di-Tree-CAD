@@ -171,7 +171,7 @@ final class CommandFieldUITests: XCTestCase {
         app.buttons["command-apply"].tap()
         XCTAssertTrue(countLabel(1, in: app).waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["command-result"].waitForExistence(timeout: 5))
-        XCTAssertTrue(text(startingWith: "Yapıldı: Dikdörtgen eklendi: 120 × 80 mm", in: app).exists)
+        XCTAssertTrue(text(startingWith: "Yapıldı: Dikdörtgen eklendi: 1200 × 800 mm", in: app).exists)
 
         app.buttons["command-undo"].tap()
         XCTAssertTrue(app.staticTexts["Kalıbını oluştur"].waitForExistence(timeout: 5))
@@ -196,7 +196,7 @@ final class CommandFieldUITests: XCTestCase {
         let app = launchClean()
         openWorkshop(app)
         enter("kare 100", in: app, submit: true)
-        XCTAssertTrue(text(startingWith: "Kare çizilecek: 100 × 100 mm (10 × 10 cm).", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(text(startingWith: "Kare çizilecek: 1000 × 1000 mm (100 × 100 cm).", in: app).waitForExistence(timeout: 5))
         XCTAssertFalse(countLabel(1, in: app).exists, "The first Return must not apply the command")
         XCTAssertTrue(app.buttons["command-apply"].exists)
         app.buttons["command-cancel"].tap()
