@@ -1162,7 +1162,7 @@ public sealed class CadCanvas : FrameworkElement
         // Only the inline simple-view command card reserves a top inset. Keep
         // detailed-view command previews at the user's current zoom so the
         // existing off-screen guidance remains meaningful.
-        if(GhostExceedsAvailableSpace(next))
+        if(owner.IsSimpleView && GhostExceedsAvailableSpace(next))
         {
             if(!ghostViewSaved)
             {
@@ -1180,7 +1180,6 @@ public sealed class CadCanvas : FrameworkElement
         if(scene.Bounds is not { } bounds || ActualWidth<1 || ActualHeight<1)return false;
         const double padding=56;
         var requestedInset=TopInset?.Invoke() ?? 0;
-        if(requestedInset<=0)return false;
         var inset=Math.Clamp(requestedInset,0,Math.Max(0,ActualHeight-1));
         var extentX=bounds.MaxX-bounds.MinX;var extentY=bounds.MaxY-bounds.MinY;
         if(!double.IsFinite(extentX) || !double.IsFinite(extentY))return false;
