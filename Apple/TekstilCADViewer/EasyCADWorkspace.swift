@@ -586,7 +586,7 @@ struct EasyCADWorkspace: View {
                      text: "Çizimdeki bir parçaya dokun ya da aşağıdaki Parça seç menüsünü kullan.")
         } else {
             CoachTip(systemImage: "ruler", title: "Ölçüleri milimetre olarak yaz",
-                     text: "Kutulara yaz ve uygula ya da parçayı parmağınla sürükle. Bitince Projeyi kaydet'e dokun.")
+                     text: "En ve boy kutuları mm kullanır. Komutta birim yazmazsan ölçü cm sayılır.")
         }
     }
 
@@ -1541,7 +1541,7 @@ struct EasyCADWorkspace: View {
             if document.pieces.isEmpty {
                 VStack(spacing: 4) {
                     Text("Kalıbını oluştur").font(.headline)
-                    Text("Bir şekil ekleyerek başla. Ölçüler milimetredir.")
+                    Text("Bir şekil ekleyerek başla. Tuvalde ölçüler mm, birimsiz komutlarda cm.")
                         .font(.subheadline).foregroundStyle(AppTheme.muted)
                         .multilineTextAlignment(.center)
                 }

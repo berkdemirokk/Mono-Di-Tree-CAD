@@ -1179,7 +1179,7 @@ public partial class MainWindow : Window
         ClearRecovery();canvas.CancelDrawing();canvas.IsEnabled=true;
         if(markUnsaved)AfterDxfLoadBeforeRefreshForVerification?.Invoke();
         if(openingProject)AfterProjectLoadBeforeRefreshForVerification?.Invoke();
-        Refresh();canvas.Fit();SetStatus("Çalışma alanı hazır · Ölçüler milimetre cinsindedir");
+        Refresh();canvas.Fit();SetStatus("Çalışma alanı hazır · Tuval ölçüleri mm · Birimsiz komutlar cm");
     }
     public static void Validate(ProjectDocument d) => ProjectStorage.Validate(d);
     internal Action? DuringRefreshForVerification { get; set; }
