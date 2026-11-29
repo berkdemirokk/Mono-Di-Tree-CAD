@@ -41,13 +41,13 @@ internal static partial class CommandVerification
             var outcome=window.ApplyCommand(preview.Plan!);
             var bounds=window.Document.Pieces.Count==1 ? BoundsOf(window,0) : default;
             Check(outcome is { Result:CommandResult.Applied,RefreshFailed:false } && window.Document.Pieces.Count==1
-                && bounds.MinX==20 && bounds.MinY==20 && bounds.Width==120 && bounds.Height==80
+                && bounds.MinX==20 && bounds.MinY==20 && bounds.Width==1200 && bounds.Height==800
                 && session.UndoCount==1 && window.Selected?.Id==window.Document.Pieces[0].Id,
-                "Command executor draws a 120 x 80 rectangle as one undo step and selects the new piece",checks);
+                "Command executor draws a 120 x 80 rectangle (bare numbers are centimetres: 1200 x 800 mm) as one undo step and selects the new piece",checks);
             var second=window.ApplyCommand(PlanOf(window,"50 x 40 dikdörtgen"));
             var firstBounds=BoundsOf(window,0);var secondBounds=window.Document.Pieces.Count==2 ? BoundsOf(window,1) : default;
             Check(second.Result==CommandResult.Applied && window.Document.Pieces.Count==2
-                && secondBounds.MinX==firstBounds.MaxX+20 && secondBounds.MinY==firstBounds.MinY && secondBounds.Width==50 && secondBounds.Height==40 && session.UndoCount==2,
+                && secondBounds.MinX==firstBounds.MaxX+20 && secondBounds.MinY==firstBounds.MinY && secondBounds.Width==500 && secondBounds.Height==400 && session.UndoCount==2,
                 "Command executor places the second piece 20 mm right of the first piece",checks);
             Check(session.Undo() && window.Document.Pieces.Count==1 && session.Undo() && window.Document.Pieces.Count==0,
                 "Two rectangle commands are undone one step at a time",checks);
@@ -77,13 +77,13 @@ internal static partial class CommandVerification
             window.LoadDocument(new ProjectDocument { Pieces=[piece],GradingRules=[rule] });window.Select(piece.Id);
             var outcome=window.ApplyCommand(PlanOf(window,"25 sağa 10 yukarı taşı"));
             var current=window.Document.Pieces.Single();
-            Check(outcome.Result==CommandResult.Applied && current.Points.SequenceEqual(Rectangle.Select(p=>new Point2(p.X+25,p.Y-10)))
-                && current.Notches is { Count:2 } marks && marks[0].Position==new Point2(25,-10) && current.Grainline is { } grain && grain.Start==new Point2(30,-8)
+            Check(outcome.Result==CommandResult.Applied && current.Points.SequenceEqual(Rectangle.Select(p=>new Point2(p.X+250,p.Y-100)))
+                && current.Notches is { Count:2 } marks && marks[0].Position==new Point2(250,-100) && current.Grainline is { } grain && grain.Start==new Point2(255,-98)
                 && window.Document.GradingRules.Single().SourcePoints.SequenceEqual(current.Points) && outcome.Caveats is { Count:>0 },
                 "Command executor “taşı” moves contour, marks, grainline and rule together and keeps the caveat",checks);
             var moved=window.ApplyCommand(PlanOf(window,"x 100 y 50 konumuna taşı"));
             var bounds=Geometry.Bounds(window.Document.Pieces.Single().Points);
-            Check(moved.Result==CommandResult.Applied && bounds.MinX==100 && bounds.MinY==50,
+            Check(moved.Result==CommandResult.Applied && bounds.MinX==1000 && bounds.MinY==500,
                 "Command executor moves the top left corner to the typed position",checks);
         });
         // 9: resize keeps the top left corner and refuses curve pieces.
@@ -93,7 +93,7 @@ internal static partial class CommandVerification
             window.LoadDocument(new ProjectDocument { Pieces=[rect] });window.Select(rect.Id);
             var outcome=window.ApplyCommand(PlanOf(window,"genişliği 95 yap"));
             var bounds=Geometry.Bounds(window.Document.Pieces.Single().Points);
-            Check(outcome.Result==CommandResult.Applied && bounds.MinX==10 && bounds.MinY==10 && bounds.Width==95 && bounds.Height==80 && SessionOf(window).UndoCount==1,
+            Check(outcome.Result==CommandResult.Applied && bounds.MinX==10 && bounds.MinY==10 && bounds.Width==950 && bounds.Height==80 && SessionOf(window).UndoCount==1,
                 "Command executor resize keeps the top left corner and the other side",checks);
             var curved=CurvedFixture("Eğri");
             window.LoadDocument(new ProjectDocument { Pieces=[curved] });window.Select(curved.Id);

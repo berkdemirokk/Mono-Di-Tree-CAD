@@ -1359,12 +1359,12 @@ public sealed class PlannerHostileTests
     // ================================================================================================================
 
     [Fact]
-    public void WhenNoUnitWasWrittenEveryLengthPreviewEndsWithTheMillimetreSentenceAndOffersACentimetreChip()
+    public void WhenNoUnitWasWrittenEveryLengthPreviewEndsWithTheCentimetreSentenceAndOffersAMillimetreChip()
     {
         var empty = new ProjectDocument();
         var rect = AssertPlan(PlanOf(new RectangleCommand(120, 80), empty, null, null, unitAssumed: true));
-        Assert.EndsWith("Birim yazmadınız; milimetre sayıldı.", rect.Preview);
-        Assert.Contains(rect.Alternatives, a => a.Label == "120 x 80 cm dikdörtgen");
+        Assert.EndsWith("Birim yazmadınız; santimetre sayıldı.", rect.Preview);
+        Assert.Contains(rect.Alternatives, a => a.Label == "12 x 8 mm dikdörtgen");
         var withUnit = AssertPlan(PlanOf(new RectangleCommand(120, 80), empty, null));
         Assert.DoesNotContain("Birim yazmadınız", withUnit.Preview);
         Assert.Empty(withUnit.Alternatives);
@@ -1373,11 +1373,11 @@ public sealed class PlannerHostileTests
         var selection = Selection.Of(doc.Pieces[0].Id);
         foreach (var command in new Command[] { new MoveByCommand(25, 0), new MoveToCommand(100, 50), new ResizeCommand(95, null), new LineCommand(150, LineOrientation.Horizontal), new RectangleCommand(100, 100, true) })
         {
-            Assert.EndsWith("Birim yazmadınız; milimetre sayıldı.", AssertPlan(PlanOf(command, doc, selection, null, unitAssumed: true)).Preview);
+            Assert.EndsWith("Birim yazmadınız; santimetre sayıldı.", AssertPlan(PlanOf(command, doc, selection, null, unitAssumed: true)).Preview);
             Assert.DoesNotContain("Birim yazmadınız", AssertPlan(PlanOf(command, doc, selection)).Preview);
         }
         var move = AssertPlan(PlanOf(new MoveByCommand(25, 0), doc, selection, null, unitAssumed: true));
-        Assert.Contains(move.Alternatives, a => a.Label == "25 cm sağa taşı");
+        Assert.Contains(move.Alternatives, a => a.Label == "2,5 mm sağa taşı");
     }
 
     [Fact]

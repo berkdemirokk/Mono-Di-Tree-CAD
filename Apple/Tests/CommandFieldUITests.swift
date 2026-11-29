@@ -150,7 +150,7 @@ final class CommandFieldUITests: XCTestCase {
         enter("120 x 80 dikdortgen", in: app)
         prepare(in: app)
 
-        let sentence = "Dikdörtgen çizilecek: 120 × 80 mm (12 × 8 cm). Sol üst köşe: 0 mm, 0 mm."
+        let sentence = "Dikdörtgen çizilecek: 1200 × 800 mm (120 × 80 cm). Sol üst köşe: 0 mm, 0 mm."
         XCTAssertTrue(app.staticTexts[sentence].waitForExistence(timeout: 5), "One line says what will happen")
         XCTAssertFalse(countLabel(1, in: app).exists, "Nothing is drawn before the user confirms")
         XCTAssertTrue(app.staticTexts["Kalıbını oluştur"].exists)
@@ -198,14 +198,14 @@ final class CommandFieldUITests: XCTestCase {
         XCTAssertTrue(countLabel(1, in: app).waitForExistence(timeout: 5))
         enter("25 saga tasi", in: app)
         prepare(in: app)
-        let sentence = text(startingWith: "‘Dikdörtgen 1’ 25 mm sağa taşınacak (2,5 cm). Sol üst köşe 0, 0 mm iken 25, 0 mm olacak.", in: app)
+        let sentence = text(startingWith: "‘Dikdörtgen 1’ 250 mm sağa taşınacak (25 cm). Sol üst köşe 0, 0 mm iken 250, 0 mm olacak.", in: app)
         XCTAssertTrue(sentence.waitForExistence(timeout: 5))
         app.buttons["command-apply"].tap()
-        XCTAssertTrue(text(startingWith: "Yapıldı: ‘Dikdörtgen 1’ taşındı: 25 mm sağa.", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(text(startingWith: "Yapıldı: ‘Dikdörtgen 1’ taşındı: 250 mm sağa.", in: app).waitForExistence(timeout: 5))
         // The X field shows the new position.
         let x = app.textFields["X"]
         for _ in 0..<14 where !(x.exists && x.isHittable) { dragTools(in: app, towardsEnd: true) }
-        XCTAssertEqual(x.value as? String, "25")
+        XCTAssertEqual(x.value as? String, "250")
     }
 
     func testUndoByCommandGoesThroughTheSameHistoryAsTheButton() {
@@ -253,18 +253,19 @@ final class CommandFieldUITests: XCTestCase {
         let example = app.buttons["120 x 80 dikdörtgen"]
         XCTAssertTrue(example.waitForExistence(timeout: 5))
         example.tap()
-        XCTAssertTrue(text(startingWith: "Dikdörtgen çizilecek: 120 × 80 mm", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(text(startingWith: "Dikdörtgen çizilecek: 1200 × 800 mm", in: app).waitForExistence(timeout: 5))
         XCTAssertFalse(countLabel(1, in: app).exists)
     }
 
     func testAskedUnitIsAnsweredByTappingAButton() {
         let app = launchClean()
         openWorkshop(app)
-        enter("12 x 8 dikdortgen", in: app)
+        // K4: a bare number is centimetres; only numbers from 300 up ask which unit was meant.
+        enter("600 x 400 dikdortgen", in: app)
         prepare(in: app)
         XCTAssertTrue(text(containing: "milimetre mi, santimetre mi?", in: app).waitForExistence(timeout: 5))
-        app.buttons["12 x 8 cm dikdortgen"].tap()
-        XCTAssertTrue(text(startingWith: "Dikdörtgen çizilecek: 120 × 80 mm (12 × 8 cm).", in: app).waitForExistence(timeout: 5))
+        app.buttons["600 x 400 mm dikdortgen"].tap()
+        XCTAssertTrue(text(startingWith: "Dikdörtgen çizilecek: 600 × 400 mm (60 × 40 cm).", in: app).waitForExistence(timeout: 5))
         XCTAssertFalse(countLabel(1, in: app).exists)
     }
 
