@@ -46,8 +46,8 @@ public sealed class ParseResult
     }
 
     /// <summary>
-    /// True when the command carries a length and the text wrote no unit anywhere, so millimetres were assumed
-    /// (a tailor may have meant centimetres). The planner shows "Birim yazmadınız; santimetre sayıldı." and offers a mm chip.
+    /// True when the command carries a length and the text wrote no unit anywhere, so centimetres were assumed
+    /// (a pattern maker may have meant millimetres). The planner shows "Birim yazmadınız; santimetre sayıldı." and offers a mm chip.
     /// </summary>
     public bool UnitAssumed { get; }
 

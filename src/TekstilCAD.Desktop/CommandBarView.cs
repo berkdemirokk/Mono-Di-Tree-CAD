@@ -33,7 +33,7 @@ internal sealed class CommandBarView : Border
     internal const string BoxHelp="Yapmak istediğinizi yazın, örneğin 12 x 8 cm dikdörtgen. Önce ne olacağı gösterilir; Enter ile uygulanır.";
     internal const string EmptyBoxText="Bir komut yazın. Örnek: 12 x 8 cm dikdörtgen";
     internal const string StaleText="Parça değişti; önizleme yenilendi. Enter ile uygulayın.";
-    internal const string UnitRule="Birim yazmazsanız ölçü milimetre sayılır; santim için 12 cm yazın. Anlaşılmayan yazı hiçbir şeyi değiştirmez.";
+    internal const string UnitRule="Birim yazmazsanız ölçü santimetre sayılır; milimetre için 12 mm yazın. Anlaşılmayan yazı hiçbir şeyi değiştirmez.";
     internal const int HistoryLimit=20;
 
     private static readonly (string Group,string[] Examples)[] ExampleGroups=

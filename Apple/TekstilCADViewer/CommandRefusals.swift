@@ -49,7 +49,7 @@ enum Refusals {
     static let rotateExample = "90 sağa döndür"
     static let undoExample = "geri al"
     static let templateNotUnderstood = "“{yazı}” anlaşılamadı. Şöyle yazabilirsiniz: 120 x 80 dikdörtgen · 25 sağa taşı · 90 sağa döndür · geri al"
-    static let templateNumberMissing = "Kaç milimetre? Örnek: {örnek}"
+    static let templateNumberMissing = "Kaç santimetre? Örnek: {örnek}"
     static let templateNoSelection = "Önce bir parça seçin. Parçaya tıklayın ya da “ön bedeni seç” yazın."
     static let templateNoPieces = "Henüz parça yok. Önce bir parça çizin. Örnek: 120 x 80 dikdörtgen"
     static let templateOutOfRange = "Ölçü 1 ile 20000 mm arasında olmalı. Örnek: 120 x 80 dikdörtgen"

@@ -35,10 +35,10 @@ internal sealed partial class PlannerContext
         var alternatives = new List<RefusalButton>();
         if (unitAssumed)
         {
-            var cm = new List<string>(2);
-            if (Math.Round(Math.Abs(dx), 6) != 0) cm.Add($"{N(Math.Abs(dx) / 10)} mm {(dx > 0 ? "sağa" : "sola")}");
-            if (Math.Round(Math.Abs(dy), 6) != 0) cm.Add($"{N(Math.Abs(dy) / 10)} mm {(dy > 0 ? "aşağı" : "yukarı")}");
-            alternatives.Add(new RefusalButton(string.Join(" ", cm) + (cm.Count == 1 ? " taşı" : "")));
+            var mm = new List<string>(2);
+            if (Math.Round(Math.Abs(dx), 6) != 0) mm.Add($"{N(Math.Abs(dx) / 10)} mm {(dx > 0 ? "sağa" : "sola")}");
+            if (Math.Round(Math.Abs(dy), 6) != 0) mm.Add($"{N(Math.Abs(dy) / 10)} mm {(dy > 0 ? "aşağı" : "yukarı")}");
+            alternatives.Add(new RefusalButton(string.Join(" ", mm) + (mm.Count == 1 ? " taşı" : "")));
         }
         var plan = new Plan(PlanKind.MovePiece, PlanClass.Geometry, c, preview,
             PieceStamp.Capture(view, selection, piece.Id, StampScope.Piece))

@@ -51,7 +51,7 @@ public static class Refusals
     public const string UndoExample = "geri al";
 
     public const string TemplateNotUnderstood = "“{yazı}” anlaşılamadı. Şöyle yazabilirsiniz: 120 x 80 dikdörtgen · 25 sağa taşı · 90 sağa döndür · geri al";
-    public const string TemplateNumberMissing = "Kaç milimetre? Örnek: {örnek}";
+    public const string TemplateNumberMissing = "Kaç santimetre? Örnek: {örnek}";
     public const string TemplateNoSelection = "Önce bir parça seçin. Parçaya tıklayın ya da “ön bedeni seç” yazın.";
     public const string TemplateNoPieces = "Henüz parça yok. Önce bir parça çizin. Örnek: 120 x 80 dikdörtgen";
     public const string TemplateOutOfRange = "Ölçü 1 ile 20000 mm arasında olmalı. Örnek: 120 x 80 dikdörtgen";

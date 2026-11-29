@@ -386,6 +386,17 @@ public sealed class CommandParserTests
     [InlineData("yirmi bir bin çizgi")]
     public void OutOfRangeLengthsAreRefusedBeforeTheUnitQuestion(string input) => Refuses(input, "R04");
 
+    // One bare value beyond the millimetre range wins over the unit question even when the other value is small.
+    [Fact]
+    public void MixedListWithOneOutOfRangeValueIsRefusedBeforeTheUnitQuestion() => Refuses("25000 x 80 dikdörtgen", "R04");
+
+    // Number words follow the same rule as digits: no unit and a value from 300 asks mm or cm.
+    [Theory]
+    [InlineData("bin beş yüz çizgi")]
+    [InlineData("dört yüz çizgi")]
+    [InlineData("yirmi bin çizgi")]
+    public void BareNumberWordsFromThreeHundredAreAskedAbout(string input) => Refuses(input, "R06");
+
     [Theory]
     [InlineData("yirmi bin mm çizgi", 20000)]
     [InlineData("20000 mm çizgi", 20000)]
