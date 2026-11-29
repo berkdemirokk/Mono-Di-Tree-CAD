@@ -71,7 +71,7 @@ enum CommandPlanner {
         "önlük modeli ekle · etek modeli ekle · bez çanta modeli ekle",
         "Ölçülü önlük: önlük modeli 65 cm x 85 cm",
         "çizimi önizle",
-        "Ölçüler milimetredir; santim için 12 cm yazın."
+        "Birim yazmazsanız santimetre sayılır; milimetre için 12 mm yazın."
     ]
 
     private static func n(_ value: Double) -> String { CommandFormat.number(value) }

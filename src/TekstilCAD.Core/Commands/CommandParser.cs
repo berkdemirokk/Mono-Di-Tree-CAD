@@ -15,8 +15,8 @@ public static partial class CommandParser
     public const double MinLengthMm = 1;
     public const double MaxLengthMm = 20000;
 
-    /// <summary>A bare number below this is asked about ("milimetre mi, santimetre mi?") when no unit is written (R06).</summary>
-    public const double UnitQuestionBelow = 30;
+    /// <summary>A bare number at or above this is asked about ("milimetre mi, santimetre mi?") when no unit is written (R06).</summary>
+    public const double UnitQuestionFrom = 300;
 
     /// <summary>Largest number of steps "N adım geri" accepts.</summary>
     public const int MaxUndoSteps = 10;

@@ -109,8 +109,8 @@ public static partial class CommandParser
     }
 
     /// <summary>
-    /// Applies the unit rules: the last unit written applies to every bare number (default millimetre); zero is refused;
-    /// a bare number below 30 with no unit anywhere is asked about; the range is checked in millimetres.
+    /// Applies the unit rules: the last unit written applies to every bare number (default centimetre); zero is refused;
+    /// a bare number above the range read as millimetres is refused; a bare number of 300 or more with no unit anywhere is asked about; the range is checked in millimetres.
     /// Returns the millimetre values in the order given, or a refusal.
     /// </summary>
     private static (double[]? Millimeters, ParseResult? Refusal) ResolveMeasures(State s, IReadOnlyList<Meas> list, MeasureRules rules)
@@ -127,7 +127,10 @@ public static partial class CommandParser
         if (!rules.AllowZero && list.Any(m => !m.Compound && m.Value == 0))
             return (null, ParseResult.Refused(Refusals.OutOfRangeMeasure()));
 
-        if (rules.AskUnit && !anyExplicit && list.All(m => (double)m.Value < UnitQuestionBelow))
+        if (rules.AskUnit && !anyExplicit && list.Any(m => !m.Compound && (double)m.Value > rules.Max))
+            return (null, ParseResult.Refused(Refusals.OutOfRangeMeasure()));
+
+        if (rules.AskUnit && !anyExplicit && list.Any(m => (double)m.Value >= UnitQuestionFrom))
         {
             var end = list.Max(m => m.NumberEnd);
             // The unit goes right after the last number; an ending glued to it ("10'luk", "beşlik") is dropped so the fill text parses.
@@ -149,7 +152,7 @@ public static partial class CommandParser
             var m = list[i];
             var mm = m.Compound
                 ? m.CompoundMm
-                : UnitParser.ToMillimeters(m.Value, m.Unit ?? shared ?? LengthUnit.Millimeter);
+                : UnitParser.ToMillimeters(m.Value, m.Unit ?? shared ?? LengthUnit.Centimeter);
             var value = (double)mm;
             if (value < rules.Min || value > rules.Max)
                 return (null, ParseResult.Refused(Refusals.OutOfRangeMeasure()));

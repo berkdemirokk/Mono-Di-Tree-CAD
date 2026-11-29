@@ -287,7 +287,7 @@ public sealed class CommandParserTests
     {
         var result = Run("1.500 çizgi");
         Assert.Equal("R05", result.Code);
-        Assert.Equal("1.500 iki türlü okunabilir. 1,5 mm için 1,5 yazın; 1500 mm için 1500 yazın.", result.Notice!.Message);
+        Assert.Equal("1.500 iki türlü okunabilir. 1,5 mm için 1,5 mm yazın; 1500 cm için 1500 yazın.", result.Notice!.Message);
         Assert.Equal(new[] { "1,5 çizgi", "1500 çizgi" }, result.Notice.Buttons.Select(b => b.Label));
     }
 

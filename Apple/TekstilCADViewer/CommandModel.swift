@@ -96,7 +96,7 @@ struct ParseResult {
     var kind: ParseKind
     var command: ParsedCommand?
     var notice: CommandRefusal?
-    /// A length was written without a unit anywhere, so millimetres were assumed.
+    /// A length was written without a unit anywhere, so centimetres were assumed.
     var unitAssumed = false
     /// A refusal whose text could still grow into a valid command ("120 x", "dikdört").
     var isIncomplete = false

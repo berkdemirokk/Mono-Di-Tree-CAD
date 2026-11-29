@@ -36,8 +36,8 @@ internal sealed partial class PlannerContext
         if (unitAssumed)
         {
             var cm = new List<string>(2);
-            if (Math.Round(Math.Abs(dx), 6) != 0) cm.Add($"{N(Math.Abs(dx))} cm {(dx > 0 ? "sağa" : "sola")}");
-            if (Math.Round(Math.Abs(dy), 6) != 0) cm.Add($"{N(Math.Abs(dy))} cm {(dy > 0 ? "aşağı" : "yukarı")}");
+            if (Math.Round(Math.Abs(dx), 6) != 0) cm.Add($"{N(Math.Abs(dx) / 10)} mm {(dx > 0 ? "sağa" : "sola")}");
+            if (Math.Round(Math.Abs(dy), 6) != 0) cm.Add($"{N(Math.Abs(dy) / 10)} mm {(dy > 0 ? "aşağı" : "yukarı")}");
             alternatives.Add(new RefusalButton(string.Join(" ", cm) + (cm.Count == 1 ? " taşı" : "")));
         }
         var plan = new Plan(PlanKind.MovePiece, PlanClass.Geometry, c, preview,
@@ -205,9 +205,9 @@ internal sealed partial class PlannerContext
         var alternatives = new List<RefusalButton>();
         if (unitAssumed)
         {
-            if (c.WidthMm is { } cw && c.HeightMm is { } ch) alternatives.Add(new RefusalButton($"{N(cw)} x {N(ch)} cm yap"));
-            else if (c.WidthMm is { } onlyW) alternatives.Add(new RefusalButton($"genişliği {N(onlyW)} cm yap"));
-            else if (c.HeightMm is { } onlyH) alternatives.Add(new RefusalButton($"yüksekliği {N(onlyH)} cm yap"));
+            if (c.WidthMm is { } cw && c.HeightMm is { } ch) alternatives.Add(new RefusalButton($"{N(cw / 10)} x {N(ch / 10)} mm yap"));
+            else if (c.WidthMm is { } onlyW) alternatives.Add(new RefusalButton($"genişliği {N(onlyW / 10)} mm yap"));
+            else if (c.HeightMm is { } onlyH) alternatives.Add(new RefusalButton($"yüksekliği {N(onlyH / 10)} mm yap"));
         }
         if (polygonResize)
             preview += " Ölçüler konturun sınır kutusuna aittir; bu işlem beden serileme değildir.";

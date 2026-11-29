@@ -12,7 +12,7 @@ public sealed class RefusalCatalogueTests
         ("R03a", "Önce bir parça seçin. Parçaya tıklayın ya da “ön bedeni seç” yazın."),
         ("R03b", "Henüz parça yok. Önce bir parça çizin. Örnek: 120 x 80 dikdörtgen"),
         ("R04", "Ölçü 1 ile 20000 mm arasında olmalı. Örnek: 120 x 80 dikdörtgen"),
-        ("R05", "{sayı} iki türlü okunabilir. {a} mm için {a} yazın; {b} mm için {b} yazın."),
+        ("R05", "{sayı} iki türlü okunabilir. {a} mm için {a} mm yazın; {b} cm için {b} yazın."),
         ("R06", "{yazı}: milimetre mi, santimetre mi?"),
         ("R07", "Önce çizimi bitirin (Enter) ya da iptal edin (Esc)."),
         ("R08", "Parça kilitli bir katmanda. Ayrıntılı görünümde katmanın kilidini açın."),

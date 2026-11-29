@@ -57,8 +57,8 @@ internal sealed partial class PlannerContext
         var alternatives = new List<RefusalButton>();
         if (unitAssumed)
             alternatives.Add(c.IsSquare
-                ? new RefusalButton($"{N(width)} cm kare")
-                : new RefusalButton($"{N(width)} x {N(height)} cm dikdörtgen"));
+                ? new RefusalButton($"{N(width / 10)} mm kare")
+                : new RefusalButton($"{N(width / 10)} x {N(height / 10)} mm dikdörtgen"));
         var plan = new Plan(PlanKind.AddRectangle, PlanClass.Geometry, c, preview,
             stamp, Doc.Clone(), edited)
         {
@@ -101,7 +101,7 @@ internal sealed partial class PlannerContext
         var anchor = Mid(piece.Points[0], piece.Points[1]);
         var alternatives = new List<RefusalButton>();
         if (unitAssumed)
-            alternatives.Add(new RefusalButton($"{N(c.LengthMm)} cm {(horizontal ? "" : "dikey ")}çizgi"));
+            alternatives.Add(new RefusalButton($"{N(c.LengthMm / 10)} mm {(horizontal ? "" : "dikey ")}çizgi"));
         var plan = new Plan(PlanKind.AddLine, PlanClass.Geometry, c, preview,
             stamp, Doc.Clone(), edited)
         {
