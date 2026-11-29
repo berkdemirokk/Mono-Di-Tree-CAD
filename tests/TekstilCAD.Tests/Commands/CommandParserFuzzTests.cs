@@ -108,7 +108,7 @@ public sealed class CommandParserFuzzTests
     {
         var result = CommandParser.Parse("120\u0000x\u0007 80\u001fdikdörtgen");
         Assert.True(result.IsCommand, result.ToString());
-        Assert.Equal(new RectangleCommand(120, 80), result.Command);
+        Assert.Equal(new RectangleCommand(1200, 800), result.Command);
     }
 
     [Fact]

@@ -430,7 +430,7 @@ struct CommandBar: View {
                 show(.help(plan), source: source)
             } else {
                 if unitAssumed {
-                    plan.note = [plan.note, "Birim yazmadınız; milimetre sayıldı."].compactMap { $0 }.joined(separator: " ")
+                    plan.note = [plan.note, "Birim yazmadınız; santimetre sayıldı."].compactMap { $0 }.joined(separator: " ")
                 }
                 show(.preview(command, plan), source: source, banner: banner, unitAssumed: unitAssumed)
                 text = ""

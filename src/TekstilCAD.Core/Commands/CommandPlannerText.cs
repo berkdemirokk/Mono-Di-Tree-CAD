@@ -60,5 +60,5 @@ internal static class CommandPlannerText
     }
 
     /// <summary>The sentence appended to a preview whose number had no unit.</summary>
-    internal const string UnitAssumedSentence = "Birim yazmadınız; milimetre sayıldı.";
+    internal const string UnitAssumedSentence = "Birim yazmadınız; santimetre sayıldı.";
 }

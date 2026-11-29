@@ -5829,7 +5829,7 @@ internal static class DesktopVerification
         studio.SetStatus(longMessage+" Yeni durum.");root.UpdateLayout();
         Check(viewer.VerticalOffset==0 && status.Text.EndsWith("Yeni durum.",StringComparison.Ordinal),
             "New main status returns the viewer to its beginning",checks);
-        studio.SetStatus("Çalışma alanı hazır · Ölçüler milimetre cinsindedir");
+        studio.SetStatus("Çalışma alanı hazır · Tuval ölçüleri mm · Birimsiz komutlar cm");
         Check(!studio.IsVisible,"Main status verification remains hidden",checks);
     }
     private static void WaitForOffset(TextileToolsWindow tools)

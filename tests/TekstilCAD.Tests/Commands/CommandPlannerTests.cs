@@ -216,19 +216,20 @@ public class CommandPlannerTests
     }
 
     [Fact]
-    public void UnitAssumedAddsTheSentenceAndACentimetreChip()
+    public void UnitAssumedAddsTheSentenceAndAMillimetreChip()
     {
         var plan = Ok(Plan(new RectangleCommand(60, 45), new ProjectDocument(), unitAssumed: true));
-        Assert.Equal("Dikdörtgen çizilecek: 60 × 45 mm (6 × 4,5 cm). Sol üst köşe: soldan 20 mm, yukarıdan 20 mm. Birim yazmadınız; milimetre sayıldı.", plan.Preview);
-        Assert.Equal(["60 x 45 cm dikdörtgen"], plan.Alternatives.Select(b => b.Label));
+        Assert.Equal("Dikdörtgen çizilecek: 60 × 45 mm (6 × 4,5 cm). Sol üst köşe: soldan 20 mm, yukarıdan 20 mm. Birim yazmadınız; santimetre sayıldı.", plan.Preview);
+        // The command carries millimetres; the chip offers the millimetre reading of the typed numbers (K4).
+        Assert.Equal(["6 x 4,5 mm dikdörtgen"], plan.Alternatives.Select(b => b.Label));
     }
 
     [Fact]
     public void UnitAssumedMoveAndResizeGetTheSentenceToo()
     {
         var doc = OneRectangle();
-        Assert.EndsWith(" Birim yazmadınız; milimetre sayıldı.", Ok(Plan(new MoveByCommand(40, 0), doc, Sel(doc), unitAssumed: true)).Preview);
-        Assert.EndsWith(" Birim yazmadınız; milimetre sayıldı.", Ok(Plan(new ResizeCommand(95, null), doc, Sel(doc), unitAssumed: true)).Preview);
+        Assert.EndsWith(" Birim yazmadınız; santimetre sayıldı.", Ok(Plan(new MoveByCommand(40, 0), doc, Sel(doc), unitAssumed: true)).Preview);
+        Assert.EndsWith(" Birim yazmadınız; santimetre sayıldı.", Ok(Plan(new ResizeCommand(95, null), doc, Sel(doc), unitAssumed: true)).Preview);
         Assert.DoesNotContain("Birim yazmadınız", Ok(Plan(new MoveByCommand(40, 0), doc, Sel(doc))).Preview);
     }
 
@@ -240,7 +241,7 @@ public class CommandPlannerTests
         var refused = CommandPlanner.Plan(CommandParser.Parse("zzz", new ParserContext(["Ön beden"])), view, Selection.None);
         Assert.Equal("R01", refused.Code);
         var assumed = CommandPlanner.Plan(CommandParser.Parse("60 x 45 dikdörtgen", new ParserContext(["Ön beden"])), view, Selection.None);
-        Assert.EndsWith("Birim yazmadınız; milimetre sayıldı.", assumed.Plan!.Preview);
+        Assert.EndsWith("Birim yazmadınız; santimetre sayıldı.", assumed.Plan!.Preview);
     }
 
     [Fact]

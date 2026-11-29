@@ -58,7 +58,7 @@ public sealed class Plan
     /// <summary>
     /// The one-line Turkish sentence shown before anything happens. It is built from the same numbers the edit will use,
     /// names the target piece, states a rotation direction and shows millimetres and centimetres together; when the text had no
-    /// unit it ends with "Birim yazmadınız; milimetre sayıldı.".
+    /// unit it ends with "Birim yazmadınız; santimetre sayıldı.".
     /// </summary>
     public string Preview { get; }
 

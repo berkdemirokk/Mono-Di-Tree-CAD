@@ -46,13 +46,13 @@ public sealed class ParseResult
     }
 
     /// <summary>
-    /// True when the command carries a length and the text wrote no unit anywhere, so millimetres were assumed
-    /// (a tailor may have meant centimetres). The planner shows "Birim yazmadınız; milimetre sayıldı." and offers a cm chip.
+    /// True when the command carries a length and the text wrote no unit anywhere, so centimetres were assumed
+    /// (a pattern maker may have meant millimetres). The planner shows "Birim yazmadınız; santimetre sayıldı." and offers a mm chip.
     /// </summary>
     public bool UnitAssumed { get; }
 
-    /// <summary>The unit that was assumed: <see cref="LengthUnit.Millimeter"/> when <see cref="UnitAssumed"/>, otherwise null.</summary>
-    public LengthUnit? AssumedUnit => UnitAssumed ? LengthUnit.Millimeter : null;
+    /// <summary>The unit that was assumed: <see cref="LengthUnit.Centimeter"/> when <see cref="UnitAssumed"/>, otherwise null.</summary>
+    public LengthUnit? AssumedUnit => UnitAssumed ? LengthUnit.Centimeter : null;
 
     /// <summary>
     /// True for a refusal whose text could still grow into a valid command (for example "120 x", "dikdört", "dikdörtgen 120").

@@ -15,7 +15,7 @@ public sealed class PlannerVectorTests
 {
     private static readonly string[] ContextNames = ["B0", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8"];
 
-    private const string UnitSentence = "Birim yazmadınız; milimetre sayıldı.";
+    private const string UnitSentence = "Birim yazmadınız; santimetre sayıldı.";
 
     private sealed record Ctx(string Name, ProjectDocument Document, DocumentView View, Selection Selection)
     {
@@ -149,7 +149,7 @@ public sealed class PlannerVectorTests
         (45, "1 cm dikiş payı", "B1", "Window/Window"),
         (46, "bir beden büyüt", "B1", "Window/Window"),
         (47, "zzz", "B1", "R01"),
-        (48, "12 x 8 dikdörtgen", "B0", "R06"),
+        (48, "600 x 400 dikdörtgen", "B0", "R06"),
         (49, "1.500 çizgi", "B0", "R05"),
         (50, "dikdörtgen", "B0", "R19"),
         (51, "taşı", "B1", "R02"),
@@ -396,19 +396,19 @@ public sealed class PlannerVectorTests
             Assert.Equal(dx, operation.DxMm, 9);
             Assert.Equal(dy, operation.DyMm, 9);
         }
-        Move("25 sağa taşı", 25, 0);
-        Move("25 sağa", 25, 0);
+        Move("25 sağa taşı", 250, 0);
+        Move("25 sağa", 250, 0);
         Move("1 cm sola kaydır", -10, 0);
         Move("yarım santim yukarı", 0, -5);
         Move("bir buçuk santim aşağı", 0, 15);
         Move("1 santim 2 milim sağa", 12, 0);
-        Move("20 sağa 10 yukarı", 20, -10);
+        Move("20 sağa 10 yukarı", 200, -100);
 
         var to = Assert.IsType<MovePieceToOperation>(PlanOf("x 100 y 50 konumuna taşı", "B1").Operation);
-        Assert.Equal(100, to.XMm, 9);
-        Assert.Equal(50, to.YMm, 9);
-        Assert.Equal(80, to.DxMm, 9);
-        Assert.Equal(30, to.DyMm, 9);
+        Assert.Equal(1000, to.XMm, 9);
+        Assert.Equal(500, to.YMm, 9);
+        Assert.Equal(980, to.DxMm, 9);
+        Assert.Equal(480, to.DyMm, 9);
 
         void Turn(string phrase, int degrees, string operationId)
         {
@@ -430,16 +430,16 @@ public sealed class PlannerVectorTests
             Assert.Equal(width, bounds.Width, 9);
             Assert.Equal(height, bounds.Height, 9);
         }
-        Size("genişliği 95 yap", 95, 620);
+        Size("genişliği 95 yap", 950, 620);
         Size("eni 9,5 cm yap", 95, 620);
-        Size("95 x 60 yap", 95, 60);
+        Size("95 x 60 yap", 950, 600);
 
         Assert.Equal("Ön Beden", PlanOf("adı Ön Beden olsun", "B1").EditedDocument()!.Pieces[0].Name);
 
         var rectangle = PlanOf("120 x 80 dikdörtgen", "B0").EditedDocument()!.Pieces.Single();
         var box = Geometry.Bounds(rectangle.Points);
-        Assert.Equal(120, box.Width, 9);
-        Assert.Equal(80, box.Height, 9);
+        Assert.Equal(1200, box.Width, 9);
+        Assert.Equal(800, box.Height, 9);
         Assert.Equal(20, box.MinX, 9);
         Assert.Equal(20, box.MinY, 9);
         Assert.True(rectangle.Closed);
@@ -447,28 +447,28 @@ public sealed class PlannerVectorTests
         var line = PlanOf("80 dikey çizgi", "B0").EditedDocument()!.Pieces.Single();
         Assert.False(line.Closed);
         Assert.Equal(0, Geometry.Bounds(line.Points).Width, 9);
-        Assert.Equal(80, Geometry.Bounds(line.Points).Height, 9);
+        Assert.Equal(800, Geometry.Bounds(line.Points).Height, 9);
     }
 
     [Fact]
     public void KeyPreviewSentencesMatchTheSpecification()
     {
         var first = PlanOf("120 x 80 dikdörtgen", "B0").Preview;
-        Assert.StartsWith("Dikdörtgen çizilecek: 120 × 80 mm (12 × 8 cm). Sol üst köşe:", first);
+        Assert.StartsWith("Dikdörtgen çizilecek: 1200 × 800 mm (120 × 80 cm). Sol üst köşe:", first);
         Assert.EndsWith(UnitSentence, first);
 
         var withUnit = PlanOf("12 x 8 cm dikdörtgen", "B0").Preview;
         Assert.StartsWith("Dikdörtgen çizilecek: 120 × 80 mm (12 × 8 cm).", withUnit);
         Assert.DoesNotContain("Birim yazmadınız", withUnit);
 
-        Assert.StartsWith("Kare çizilecek: 100 × 100 mm (10 × 10 cm).", PlanOf("kare 100", "B0").Preview);
-        Assert.StartsWith("Çizgi çizilecek: 150 mm (15 cm), yatay.", PlanOf("150 çizgi", "B0").Preview);
-        Assert.StartsWith("Çizgi çizilecek: 80 mm (8 cm), dikey.", PlanOf("80 dikey çizgi", "B0").Preview);
+        Assert.StartsWith("Kare çizilecek: 1000 × 1000 mm (100 × 100 cm).", PlanOf("kare 100", "B0").Preview);
+        Assert.StartsWith("Çizgi çizilecek: 1500 mm (150 cm), yatay.", PlanOf("150 çizgi", "B0").Preview);
+        Assert.StartsWith("Çizgi çizilecek: 800 mm (80 cm), dikey.", PlanOf("80 dikey çizgi", "B0").Preview);
 
         var move = PlanOf("25 sağa taşı", "B1").Preview;
         Assert.Contains("‘Ön beden’", move);
-        Assert.Contains("25 mm", move);
-        Assert.Contains("2,5 cm", move);
+        Assert.Contains("250 mm", move);
+        Assert.Contains("25 cm", move);
         Assert.Contains("sağa", move);
 
         Assert.Equal("‘Ön beden’ silinecek (480 × 620 mm). Geri alabilirsiniz.", PlanOf("sil", "B1").Preview);

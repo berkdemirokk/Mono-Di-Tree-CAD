@@ -139,13 +139,13 @@ internal static partial class CommandVerification
             Check(view.State==CommandBarState.Preview && view.RowText.Contains("120") && view.RowText.Contains("80") && view.ApplyButton.Visibility==Visibility.Visible
                 && view.CancelButton.Visibility==Visibility.Visible && window.Document.Pieces.Count==0 && session.UndoCount==0,
                 "Command box shows a preview for 120 x 80 dikdörtgen and leaves the document unchanged",checks);
-            // (c) no unit written: the preview says so and offers a centimetre reading, which only fills the box.
-            Check(view.RowText.Contains("Birim yazmadınız; milimetre sayıldı.") && view.AlternativeButtons.Any(b=>b.Tag is string tag && tag.Contains("cm")),
-                "A text without a unit says millimetres were assumed and offers a centimetre chip",checks);
-            var cm=view.AlternativeButtons.First(b=>b.Tag is string tag && tag.Contains("cm"));
-            cm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(view.Text.Contains("cm") && window.Document.Pieces.Count==0 && session.UndoCount==0 && view.State==CommandBarState.Preview && !view.RowText.Contains("Birim yazmadınız"),
-                "The centimetre chip fills the box and previews without applying",checks);
+            // (c) no unit written (K4): the preview says centimetres were assumed and offers a millimetre reading, which only fills the box.
+            Check(view.RowText.Contains("Birim yazmadınız; santimetre sayıldı.") && view.AlternativeButtons.Any(b=>b.Tag is string tag && tag.Contains("mm")),
+                "A text without a unit says centimetres were assumed and offers a millimetre chip",checks);
+            var mm=view.AlternativeButtons.First(b=>b.Tag is string tag && tag.Contains("mm"));
+            mm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(view.Text.Contains("mm") && window.Document.Pieces.Count==0 && session.UndoCount==0 && view.State==CommandBarState.Preview && !view.RowText.Contains("Birim yazmadınız"),
+                "The millimetre chip fills the box and previews without applying",checks);
             Enter(view);
             Check(view.State==CommandBarState.Result && window.Document.Pieces.Count==1 && session.UndoCount==1 && window.Selected?.Id==window.Document.Pieces[0].Id
                 && view.RowText.StartsWith("Yapıldı") && view.Text.Length==0 && view.Box.Text.Length==0,

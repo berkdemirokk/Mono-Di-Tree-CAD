@@ -74,8 +74,8 @@ public sealed class CommandParserReviewTests
     [Fact]
     public void PlainOnIsStillTen()
     {
-        Assert.Equal(new MoveByCommand(10, 0), Run("on sağa", B1).Command);
-        Assert.Equal(new MoveByCommand(10, 0), Run("ON SAĞA TAŞI", B1).Command);
+        Assert.Equal(new MoveByCommand(100, 0), Run("on sağa", B1).Command);
+        Assert.Equal(new MoveByCommand(100, 0), Run("ON SAĞA TAŞI", B1).Command);
         Assert.Equal(new UndoCommand(10), Run("on adım geri", B1).Command);
     }
 
@@ -161,12 +161,11 @@ public sealed class CommandParserReviewTests
 
     // The unit buttons must lead to a command.
     [Theory]
-    [InlineData("10lük kare")]
-    [InlineData("beşlik kare")]
-    [InlineData("1e çizgi")]
-    [InlineData("10'luk kare")]
-    [InlineData("on iki çarpı sekiz dikdörtgen")]
-    [InlineData("12 x 8 dikdörtgen")]
+    [InlineData("400lük kare")]
+    [InlineData("400'lük kare")]
+    [InlineData("dört yüz çizgi")]
+    [InlineData("on iki çarpı sekiz yüz dikdörtgen")]
+    [InlineData("600 x 400 dikdörtgen")]
     public void EveryUnitQuestionButtonParses(string input)
     {
         var result = Run(input);

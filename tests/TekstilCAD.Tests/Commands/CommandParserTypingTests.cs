@@ -93,7 +93,7 @@ public sealed class CommandParserTypingTests
         var result = Run(input, B1);
         Assert.True(result.IsCommand, result.ToString());
         Assert.True(result.UnitAssumed);
-        Assert.Equal(LengthUnit.Millimeter, result.AssumedUnit);
+        Assert.Equal(LengthUnit.Centimeter, result.AssumedUnit);
     }
 
     [Theory]
@@ -121,7 +121,7 @@ public sealed class CommandParserTypingTests
     [Fact]
     public void RefusalsAndQuestionsNeverCarryTheFlag()
     {
-        Assert.False(Run("12 x 8 dikdörtgen").UnitAssumed);
+        Assert.False(Run("600 x 400 dikdörtgen").UnitAssumed);
         Assert.False(Run("zzz").UnitAssumed);
     }
 
@@ -137,20 +137,20 @@ public sealed class CommandParserTypingTests
     // ---- Natural resize phrasing ----------------------------------------------------------------------------------------
 
     [Theory]
-    [InlineData("genişliğini 95 yap", 95.0, null)]
-    [InlineData("boyunu 60 yap", null, 60.0)]
-    [InlineData("yüksekliğini 60 yap", null, 60.0)]
-    [InlineData("enini 95 yap", 95.0, null)]
-    [InlineData("eni 95 olsun", 95.0, null)]
-    [InlineData("boyu 60 olsun", null, 60.0)]
-    [InlineData("genişlik 95", 95.0, null)]
-    [InlineData("genişliği 95'e getir", 95.0, null)]
-    [InlineData("boyunu 60'a getir", null, 60.0)]
+    [InlineData("genişliğini 95 yap", 950.0, null)]
+    [InlineData("boyunu 60 yap", null, 600.0)]
+    [InlineData("yüksekliğini 60 yap", null, 600.0)]
+    [InlineData("enini 95 yap", 950.0, null)]
+    [InlineData("eni 95 olsun", 950.0, null)]
+    [InlineData("boyu 60 olsun", null, 600.0)]
+    [InlineData("genişlik 95", 950.0, null)]
+    [InlineData("genişliği 95'e getir", 950.0, null)]
+    [InlineData("boyunu 60'a getir", null, 600.0)]
     [InlineData("genişliği 95 mm yap", 95.0, null)]
     [InlineData("genişliğini 9,5 santim yap", 95.0, null)]
-    [InlineData("95'e 60'a getir", 95.0, 60.0)]
-    [InlineData("95 x 60 yap", 95.0, 60.0)]
-    [InlineData("eni 95 boyunu 60 yap", 95.0, 60.0)]
+    [InlineData("95'e 60'a getir", 950.0, 600.0)]
+    [InlineData("95 x 60 yap", 950.0, 600.0)]
+    [InlineData("eni 95 boyunu 60 yap", 950.0, 600.0)]
     public void NaturalResizePhrasing(string input, double? width, double? height)
     {
         var result = Run(input, B1);
@@ -309,7 +309,7 @@ public sealed class CommandParserTypingTests
         var inputs = new (string Input, string[] Pieces)[]
         {
             ("zzz", B1), ("kare", B1), ("çizgi", B1), ("taşı", B1), ("genişliği yap", B1), ("0 x 80 dikdörtgen", B1),
-            ("30000 x 80 dikdörtgen", B1), ("1.500 çizgi", B1), ("12 x 8 dikdörtgen", B1), ("45 derece döndür", B1),
+            ("30000 x 80 dikdörtgen", B1), ("1.500 çizgi", B1), ("600 x 400 dikdörtgen", B1), ("45 derece döndür", B1),
             ("yakayı seç", B1), ("ön bedeni seç", new[] { "Ön beden", "Ön beden 2" }), ("kolu sil", Array.Empty<string>()),
             ("sil dikdörtgen 120 80", B1), ("ters çevir", B1), ("büyüt", B1), ("dikdörtgen", B1), ("adı olsun", B1),
             ("-20 sağa", B1), ("ön bedeni taşı", B1), ("dikdortgn 120 x 80", B1), ("yapay zeka ile çiz", B1),

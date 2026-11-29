@@ -41,14 +41,14 @@ public sealed class CommandParserTests
     // ---- The 60 phrases of FINAL_COMMANDS.md section 5 (parser level) ---------------------------------------------
 
     [Theory]
-    [InlineData("120 x 80 dikdörtgen", 120, 80)]
-    [InlineData("120x80 dikdörtgen", 120, 80)]
-    [InlineData("dikdörtgen 120 80", 120, 80)]
-    [InlineData("100'e 150 dikdörtgen", 100, 150)]
+    [InlineData("120 x 80 dikdörtgen", 1200, 800)]
+    [InlineData("120x80 dikdörtgen", 1200, 800)]
+    [InlineData("dikdörtgen 120 80", 1200, 800)]
+    [InlineData("100'e 150 dikdörtgen", 1000, 1500)]
     [InlineData("12 x 8 cm dikdörtgen", 120, 80)]
-    [InlineData("yüz yirmi çarpı seksen dikdörtgen", 120, 80)]
-    [InlineData("DİKDÖRTGEN 120 X 80", 120, 80)]
-    [InlineData("dikdortgen 120x80", 120, 80)]
+    [InlineData("yüz yirmi çarpı seksen dikdörtgen", 1200, 800)]
+    [InlineData("DİKDÖRTGEN 120 X 80", 1200, 800)]
+    [InlineData("dikdortgen 120x80", 1200, 800)]
     public void Phrases1To8DrawARectangle(string input, double width, double height)
     {
         var rect = Cmd<RectangleCommand>(input);
@@ -63,15 +63,15 @@ public sealed class CommandParserTests
     public void Phrases9And10DrawASquare(string input)
     {
         var rect = Cmd<RectangleCommand>(input);
-        Assert.Equal(100, rect.WidthMm);
-        Assert.Equal(100, rect.HeightMm);
+        Assert.Equal(1000, rect.WidthMm);
+        Assert.Equal(1000, rect.HeightMm);
         Assert.True(rect.IsSquare);
     }
 
     [Theory]
-    [InlineData("150 çizgi", 150, LineOrientation.Horizontal)]
+    [InlineData("150 çizgi", 1500, LineOrientation.Horizontal)]
     [InlineData("15 cm yatay çizgi", 150, LineOrientation.Horizontal)]
-    [InlineData("80 dikey çizgi", 80, LineOrientation.Vertical)]
+    [InlineData("80 dikey çizgi", 800, LineOrientation.Vertical)]
     public void Phrases11To13DrawALine(string input, double length, LineOrientation orientation)
     {
         var line = Cmd<LineCommand>(input);
@@ -80,13 +80,13 @@ public sealed class CommandParserTests
     }
 
     [Theory]
-    [InlineData("25 sağa taşı", 25, 0)]
-    [InlineData("25 sağa", 25, 0)]
+    [InlineData("25 sağa taşı", 250, 0)]
+    [InlineData("25 sağa", 250, 0)]
     [InlineData("1 cm sola kaydır", -10, 0)]
     [InlineData("yarım santim yukarı", 0, -5)]
     [InlineData("bir buçuk santim aşağı", 0, 15)]
     [InlineData("1 santim 2 milim sağa", 12, 0)]
-    [InlineData("20 sağa 10 yukarı", 20, -10)]
+    [InlineData("20 sağa 10 yukarı", 200, -100)]
     public void Phrases14To20MoveTheSelectedPiece(string input, double right, double down)
     {
         var move = Cmd<MoveByCommand>(input, B1);
@@ -98,8 +98,8 @@ public sealed class CommandParserTests
     public void Phrase21MovesToAPoint()
     {
         var move = Cmd<MoveToCommand>("x 100 y 50 konumuna taşı", B1);
-        Assert.Equal(100, move.XMm);
-        Assert.Equal(50, move.YMm);
+        Assert.Equal(1000, move.XMm);
+        Assert.Equal(500, move.YMm);
     }
 
     [Theory]
@@ -121,9 +121,9 @@ public sealed class CommandParserTests
         Assert.Equal(axis, Cmd<MirrorCommand>(input, B1).Axis);
 
     [Theory]
-    [InlineData("genişliği 95 yap", 95.0, null)]
+    [InlineData("genişliği 95 yap", 950.0, null)]
     [InlineData("eni 9,5 cm yap", 95.0, null)]
-    [InlineData("95 x 60 yap", 95.0, 60.0)]
+    [InlineData("95 x 60 yap", 950.0, 600.0)]
     public void Phrases28To30Resize(string input, double width, double? height)
     {
         var resize = Cmd<ResizeCommand>(input, B1);
@@ -221,11 +221,65 @@ public sealed class CommandParserTests
     [Fact]
     public void Phrase48AsksForTheUnit()
     {
-        var result = Run("12 x 8 dikdörtgen");
+        var result = Run("600 x 400 dikdörtgen");
         Assert.Equal(ParseKind.Question, result.Kind);
         Assert.Equal("R06", result.Code);
-        Assert.Equal("12 x 8 dikdörtgen: milimetre mi, santimetre mi?", result.Notice!.Message);
-        Assert.Equal(new[] { "12 x 8 mm dikdörtgen", "12 x 8 cm dikdörtgen" }, result.Notice.Buttons.Select(b => b.Label));
+        Assert.Equal("600 x 400 dikdörtgen: milimetre mi, santimetre mi?", result.Notice!.Message);
+        Assert.Equal(new[] { "600 x 400 mm dikdörtgen", "600 x 400 cm dikdörtgen" }, result.Notice.Buttons.Select(b => b.Label));
+    }
+
+    // K4: a bare number is centimetres. Small numbers are not asked about any more.
+    [Fact]
+    public void Phrase48SmallBareNumbersAreCentimetresAndAreNotAsked()
+    {
+        var rect = Cmd<RectangleCommand>("12 x 8 dikdörtgen");
+        Assert.Equal(120, rect.WidthMm);
+        Assert.Equal(80, rect.HeightMm);
+        var typical = Cmd<RectangleCommand>("dikdörtgen 40 x 30");
+        Assert.Equal(400, typical.WidthMm);
+        Assert.Equal(300, typical.HeightMm);
+        Assert.True(Run("dikdörtgen 40 x 30").UnitAssumed);
+        var written = Run("dikdörtgen 40 x 30 mm");
+        Assert.Equal(new RectangleCommand(40, 30), written.Command);
+        Assert.False(written.UnitAssumed);
+        Assert.Equal(new RectangleCommand(200, 100), Run("dikdörtgen 20 x 10").Command);
+    }
+
+    [Theory]
+    [InlineData("dikdörtgen 600 x 400", "dikdörtgen 600 x 400 mm", "dikdörtgen 600 x 400 cm")]
+    [InlineData("dikdörtgen 400 x 30", "dikdörtgen 400 x 30 mm", "dikdörtgen 400 x 30 cm")]
+    [InlineData("300 çizgi", "300 mm çizgi", "300 cm çizgi")]
+    public void TheUnitQuestionFillsTheMillimetreAndTheCentimetreReading(string input, string mm, string cm)
+    {
+        var result = Run(input);
+        Assert.Equal("R06", result.Code);
+        Assert.Equal(new[] { mm, cm }, result.Notice!.Buttons.Select(b => b.Label));
+        Assert.Equal(new[] { mm, cm }, result.Notice.Buttons.Select(b => b.FillText));
+    }
+
+    [Fact]
+    public void AnyOneBareValueFromThreeHundredAsksEvenWhenTheOthersAreSmall()
+    {
+        Assert.Equal("R06", Run("dikdörtgen 30 x 450").Code);
+        Assert.Equal("R06", Run("dikdörtgen 400 x 30").Code);
+    }
+
+    [Fact]
+    public void TheBoundaryBetweenAssumedAndAskedIsThreeHundred()
+    {
+        Assert.Equal(2990, Cmd<LineCommand>("299 çizgi").LengthMm);
+        Assert.Equal("R06", Run("300 çizgi").Code);
+    }
+
+    [Theory]
+    [InlineData("dikdörtgen 600 x 400 cm", 6000, 4000)]
+    [InlineData("dikdörtgen 600 x 400 mm", 600, 400)]
+    public void AWrittenUnitSkipsTheQuestionEvenForBigNumbers(string input, double width, double height)
+    {
+        var result = Run(input);
+        Assert.True(result.IsCommand, result.ToString());
+        Assert.Equal(new RectangleCommand(width, height), result.Command);
+        Assert.False(result.UnitAssumed);
     }
 
     [Fact]
@@ -233,7 +287,7 @@ public sealed class CommandParserTests
     {
         var result = Run("1.500 çizgi");
         Assert.Equal("R05", result.Code);
-        Assert.Equal("1.500 iki türlü okunabilir. 1,5 mm için 1,5 yazın; 1500 mm için 1500 yazın.", result.Notice!.Message);
+        Assert.Equal("1.500 iki türlü okunabilir. 1,5 ya da 1500 yazın.", result.Notice!.Message);
         Assert.Equal(new[] { "1,5 çizgi", "1500 çizgi" }, result.Notice.Buttons.Select(b => b.Label));
     }
 
@@ -242,7 +296,7 @@ public sealed class CommandParserTests
 
     [Fact]
     public void Phrase52ParsesEvenWithoutASelection() =>
-        Assert.Equal(25, Cmd<MoveByCommand>("25 sağa taşı").RightMm);
+        Assert.Equal(250, Cmd<MoveByCommand>("25 sağa taşı").RightMm);
 
     [Fact] public void Phrase53RefusesOtherAngles() => Refuses("45 derece döndür", "R13", B1);
     [Fact] public void Phrase54RefusesOutOfRange() => Refuses("30000 x 80 dikdörtgen", "R04");
@@ -261,11 +315,11 @@ public sealed class CommandParserTests
 
     [Fact]
     public void Phrase58ParsesWhileDrawingIsPending() =>
-        Assert.Equal(120, Cmd<RectangleCommand>("120 x 80 dikdörtgen", B1).WidthMm);
+        Assert.Equal(1200, Cmd<RectangleCommand>("120 x 80 dikdörtgen", B1).WidthMm);
 
     [Fact]
     public void Phrase59ParsesAResizeThatThePlannerWillRefuse() =>
-        Assert.Equal(95, Cmd<ResizeCommand>("genişliği 95 yap", B1).WidthMm);
+        Assert.Equal(950, Cmd<ResizeCommand>("genişliği 95 yap", B1).WidthMm);
 
     [Fact]
     public void Phrase60AsksWhichPieceWhenTwoMatch()
@@ -296,9 +350,9 @@ public sealed class CommandParserTests
     }
 
     [Theory]
-    [InlineData("90 sağa", 90, 0)]
-    [InlineData("270 sola", -270, 0)]
-    [InlineData("180 yukarı", 0, -180)]
+    [InlineData("90 sağa", 900, 0)]
+    [InlineData("270 sola", -2700, 0)]
+    [InlineData("180 yukarı", 0, -1800)]
     public void ANumberWithADirectionButWithoutARotationWordMovesInsteadOfRotating(string input, double right, double down)
     {
         var move = Cmd<MoveByCommand>(input, B1);
@@ -332,20 +386,32 @@ public sealed class CommandParserTests
     [InlineData("yirmi bir bin çizgi")]
     public void OutOfRangeLengthsAreRefusedBeforeTheUnitQuestion(string input) => Refuses(input, "R04");
 
+    // One bare value beyond the millimetre range wins over the unit question even when the other value is small.
+    [Fact]
+    public void MixedListWithOneOutOfRangeValueIsRefusedBeforeTheUnitQuestion() => Refuses("25000 x 80 dikdörtgen", "R04");
+
+    // Number words follow the same rule as digits: no unit and a value from 300 asks mm or cm.
     [Theory]
-    [InlineData("yirmi bin çizgi", 20000)]
-    [InlineData("20000 çizgi", 20000)]
+    [InlineData("bin beş yüz çizgi")]
+    [InlineData("dört yüz çizgi")]
+    [InlineData("yirmi bin çizgi")]
+    public void BareNumberWordsFromThreeHundredAreAskedAbout(string input) => Refuses(input, "R06");
+
+    [Theory]
+    [InlineData("yirmi bin mm çizgi", 20000)]
+    [InlineData("20000 mm çizgi", 20000)]
+    [InlineData("2000 cm çizgi", 20000)]
     [InlineData("1 mm çizgi", 1)]
     [InlineData("20 m çizgi", 20000)]
     public void TheLimitsThemselvesAreAccepted(string input, double length) =>
         Assert.Equal(length, Cmd<LineCommand>(input).LengthMm);
 
     [Theory]
-    [InlineData("29 çizgi")]
-    [InlineData("12,5 x 8 dikdörtgen")]
-    [InlineData("kare 10")]
-    [InlineData("genişliği 9 yap")]
-    public void BareNumbersBelowThirtyAreAskedAbout(string input)
+    [InlineData("300 çizgi")]
+    [InlineData("12,5 x 800 dikdörtgen")]
+    [InlineData("kare 450")]
+    [InlineData("genişliği 900 yap")]
+    public void BareNumbersFromThreeHundredAreAskedAbout(string input)
     {
         var result = Run(input, B1);
         Assert.Equal(ParseKind.Question, result.Kind);
@@ -353,6 +419,8 @@ public sealed class CommandParserTests
     }
 
     [Theory]
+    [InlineData("299 çizgi", 299)]
+    [InlineData("29 çizgi", 29)]
     [InlineData("30 çizgi", 30)]
     [InlineData("12 x 80 dikdörtgen", 12)]
     [InlineData("12 mm x 8 dikdörtgen", 12)]
@@ -366,10 +434,10 @@ public sealed class CommandParserTests
     [Fact]
     public void TheUnitQuestionPutsTheUnitAfterTheLastNumberOfWordsAndSuffixes()
     {
-        var words = Run("on iki çarpı sekiz dikdörtgen");
-        Assert.Equal("on iki çarpı sekiz mm dikdörtgen", words.Notice!.Buttons[0].Label);
-        var suffix = Run("10'luk kare");
-        Assert.Equal("10 cm kare", suffix.Notice!.Buttons[1].Label);
+        var words = Run("on iki çarpı sekiz yüz dikdörtgen");
+        Assert.Equal("on iki çarpı sekiz yüz mm dikdörtgen", words.Notice!.Buttons[0].Label);
+        var suffix = Run("400'lük kare");
+        Assert.Equal("400 cm kare", suffix.Notice!.Buttons[1].Label);
     }
 
     [Fact]
@@ -420,13 +488,13 @@ public sealed class CommandParserTests
     [Theory]
     [InlineData("on iki virgül beş mm çizgi", 12.5)]
     [InlineData("yirmi virgül yirmi beş mm çizgi", 20.25)]
-    [InlineData("bin beş yüz çizgi", 1500)]
-    [InlineData("iki bin yüz elli çizgi", 2150)]
-    [InlineData("on iki bin çizgi", 12000)]
-    [InlineData("yüz yirmi çizgi", 120)]
-    [InlineData("iki yüz çizgi", 200)]
+    [InlineData("bin beş yüz mm çizgi", 1500)]
+    [InlineData("iki bin yüz elli mm çizgi", 2150)]
+    [InlineData("on iki bin mm çizgi", 12000)]
+    [InlineData("yüz yirmi çizgi", 1200)]
+    [InlineData("iki yüz çizgi", 2000)]
     [InlineData("bir buçuk mm çizgi", 1.5)]
-    [InlineData("dört yüz çizgi", 400)]
+    [InlineData("dört yüz mm çizgi", 400)]
     [InlineData("sıfır virgül beş mm çizgi", 0.5)]
     public void TurkishNumberWordsAreReadAsLengths(string input, double expected)
     {
@@ -436,19 +504,19 @@ public sealed class CommandParserTests
     }
 
     [Theory]
-    [InlineData("eni 100 boyu 150 dikdörtgen", 100, 150)]
-    [InlineData("boyu 150 eni 100 dikdörtgen", 100, 150)]
-    [InlineData("100 çarpı 150 kutu", 100, 150)]
-    [InlineData("100 × 150 dikdörtgen", 100, 150)]
-    [InlineData("100 * 150 dikdörtgen", 100, 150)]
-    [InlineData("100x150 dikdörtgen çiz", 100, 150)]
-    [InlineData("lütfen şunu hemen 100 x 150 dikdörtgen çiz", 100, 150)]
-    [InlineData("bana bir tane 100 x 150 dikdörtgen ver", 100, 150)]
-    [InlineData("100 x 150 dikdörtgen rica ederim", 100, 150)]
+    [InlineData("eni 100 boyu 150 dikdörtgen", 1000, 1500)]
+    [InlineData("boyu 150 eni 100 dikdörtgen", 1000, 1500)]
+    [InlineData("100 çarpı 150 kutu", 1000, 1500)]
+    [InlineData("100 × 150 dikdörtgen", 1000, 1500)]
+    [InlineData("100 * 150 dikdörtgen", 1000, 1500)]
+    [InlineData("100x150 dikdörtgen çiz", 1000, 1500)]
+    [InlineData("lütfen şunu hemen 100 x 150 dikdörtgen çiz", 1000, 1500)]
+    [InlineData("bana bir tane 100 x 150 dikdörtgen ver", 1000, 1500)]
+    [InlineData("100 x 150 dikdörtgen rica ederim", 1000, 1500)]
     [InlineData("10 m x 2 m dikdörtgen", 10000, 2000)]
-    [InlineData("100e 150 dikdörtgen", 100, 150)]
-    [InlineData("100'ye 150 dikdörtgen", 100, 150)]
-    [InlineData("yüze 150 dikdörtgen", 100, 150)]
+    [InlineData("100e 150 dikdörtgen", 1000, 1500)]
+    [InlineData("100'ye 150 dikdörtgen", 1000, 1500)]
+    [InlineData("yüze 150 dikdörtgen", 1000, 1500)]
     public void RectangleForms(string input, double width, double height)
     {
         var rect = Cmd<RectangleCommand>(input);
@@ -725,7 +793,7 @@ public sealed class CommandParserTests
 
     [Theory]
     [InlineData("kumaş eni 150 santim pastal", 1500)]
-    [InlineData("dikiş payı 10", 10)]
+    [InlineData("dikiş payı 10", 100)]
     [InlineData("etrafına 1 cm pay", 10)]
     [InlineData("bir buçuk santim pay ver", 15)]
     [InlineData("adet 2 yap", 2)]
@@ -767,17 +835,17 @@ public sealed class CommandParserTests
     public void IncompleteMovesAreRefusedNotGuessed(string input) => Assert.False(Run(input, B1).IsCommand);
 
     [Theory]
-    [InlineData("sağa 20 yukarı 10", 20, -10)]
-    [InlineData("sağa 20 ve yukarı 10", 20, -10)]
-    [InlineData("20 sağa ve 10 aşağı", 20, 10)]
+    [InlineData("sağa 20 yukarı 10", 200, -100)]
+    [InlineData("sağa 20 ve yukarı 10", 200, -100)]
+    [InlineData("20 sağa ve 10 aşağı", 200, 100)]
     [InlineData("2 cm sola 5 mm yukarı", -20, -5)]
     [InlineData("10 mm aşağı al", 0, 10)]
     [InlineData("on milim sola", -10, 0)]
-    [InlineData("sağa 25", 25, 0)]
-    [InlineData("25 SAĞA TAŞI", 25, 0)]
-    [InlineData("25 saga tasi", 25, 0)]
-    [InlineData("25   sağa    taşı  ", 25, 0)]
-    [InlineData("25 sağa taşı.", 25, 0)]
+    [InlineData("sağa 25", 250, 0)]
+    [InlineData("25 SAĞA TAŞI", 250, 0)]
+    [InlineData("25 saga tasi", 250, 0)]
+    [InlineData("25   sağa    taşı  ", 250, 0)]
+    [InlineData("25 sağa taşı.", 250, 0)]
     public void MoreMoveForms(string input, double right, double down)
     {
         var move = Cmd<MoveByCommand>(input, B1);
@@ -786,9 +854,9 @@ public sealed class CommandParserTests
     }
 
     [Theory]
-    [InlineData("x 100 y 50 konumuna taşı", 100, 50)]
-    [InlineData("100, 50 noktasına taşı", 100, 50)]
-    [InlineData("soldan 100 yukarıdan 50 konuma taşı", 100, 50)]
+    [InlineData("x 100 y 50 konumuna taşı", 1000, 500)]
+    [InlineData("100, 50 noktasına taşı", 1000, 500)]
+    [InlineData("soldan 100 yukarıdan 50 konuma taşı", 1000, 500)]
     [InlineData("x 0 y 0 konumuna taşı", 0, 0)]
     [InlineData("x 10 cm y 5 cm konumuna taşı", 100, 50)]
     public void PositionForms(string input, double x, double y)
@@ -805,15 +873,15 @@ public sealed class CommandParserTests
     public void PositionRefusals(string input, string code) => Refuses(input, code, B1);
 
     [Theory]
-    [InlineData("genişlik 95", 95.0, null)]
-    [InlineData("eni 95", 95.0, null)]
-    [InlineData("boyu 60 yap", null, 60.0)]
-    [InlineData("yüksekliği 60", null, 60.0)]
+    [InlineData("genişlik 95", 950.0, null)]
+    [InlineData("eni 95", 950.0, null)]
+    [InlineData("boyu 60 yap", null, 600.0)]
+    [InlineData("yüksekliği 60", null, 600.0)]
     [InlineData("boy 6 cm yap", null, 60.0)]
-    [InlineData("ölçüsünü 95 x 60 yap", 95.0, 60.0)]
-    [InlineData("95'e 60 yap", 95.0, 60.0)]
-    [InlineData("eni 95 boyu 60 yap", 95.0, 60.0)]
-    [InlineData("genişliği yüz yirmi yap", 120.0, null)]
+    [InlineData("ölçüsünü 95 x 60 yap", 950.0, 600.0)]
+    [InlineData("95'e 60 yap", 950.0, 600.0)]
+    [InlineData("eni 95 boyu 60 yap", 950.0, 600.0)]
+    [InlineData("genişliği yüz yirmi yap", 1200.0, null)]
     public void ResizeForms(string input, double? width, double? height)
     {
         var resize = Cmd<ResizeCommand>(input, B1);
@@ -848,7 +916,7 @@ public sealed class CommandParserTests
     [Fact]
     public void ResultsAreEqualByValue()
     {
-        Assert.Equal(new RectangleCommand(120, 80), Cmd<RectangleCommand>("120 x 80 dikdörtgen"));
+        Assert.Equal(new RectangleCommand(1200, 800), Cmd<RectangleCommand>("120 x 80 dikdörtgen"));
         Assert.Equal(Run("kaydet").Command, Run("projeyi kaydet").Command);
     }
 

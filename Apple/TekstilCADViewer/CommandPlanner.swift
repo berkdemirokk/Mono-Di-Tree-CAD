@@ -72,7 +72,7 @@ enum CommandPlanner {
         "Ölçülü önlük: önlük modeli 65 cm x 85 cm",
         "plotter kalibrasyon dosyası hazırla",
         "çizimi önizle",
-        "Ölçüler milimetredir; santim için 12 cm yazın."
+        "Birim yazmazsanız santimetre sayılır; milimetre için 12 mm yazın."
     ]
 
     private static func n(_ value: Double) -> String { CommandFormat.number(value) }

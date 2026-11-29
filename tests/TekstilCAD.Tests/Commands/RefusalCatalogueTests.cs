@@ -8,11 +8,11 @@ public sealed class RefusalCatalogueTests
     public static readonly (string Key, string Text)[] Expected =
     {
         ("R01", "“{yazı}” anlaşılamadı. Şöyle yazabilirsiniz: 120 x 80 dikdörtgen · 25 sağa taşı · 90 sağa döndür · geri al"),
-        ("R02", "Kaç milimetre? Örnek: {örnek}"),
+        ("R02", "Kaç santimetre? Örnek: {örnek}"),
         ("R03a", "Önce bir parça seçin. Parçaya tıklayın ya da “ön bedeni seç” yazın."),
         ("R03b", "Henüz parça yok. Önce bir parça çizin. Örnek: 120 x 80 dikdörtgen"),
         ("R04", "Ölçü 1 ile 20000 mm arasında olmalı. Örnek: 120 x 80 dikdörtgen"),
-        ("R05", "{sayı} iki türlü okunabilir. {a} mm için {a} yazın; {b} mm için {b} yazın."),
+        ("R05", "{sayı} iki türlü okunabilir. {a} ya da {b} yazın."),
         ("R06", "{yazı}: milimetre mi, santimetre mi?"),
         ("R07", "Önce çizimi bitirin (Enter) ya da iptal edin (Esc)."),
         ("R08", "Parça kilitli bir katmanda. Ayrıntılı görünümde katmanın kilidini açın."),
@@ -99,7 +99,7 @@ public sealed class RefusalCatalogueTests
         Assert.Equal(
             "“zzz” anlaşılamadı. Şöyle yazabilirsiniz: 120 x 80 dikdörtgen · 25 sağa taşı · 90 sağa döndür · geri al",
             Refusals.Unrecognized("zzz").Message);
-        Assert.Equal("Kaç milimetre? Örnek: 150 çizgi", Refusals.NumberMissingFor("150 çizgi").Message);
+        Assert.Equal("Kaç santimetre? Örnek: 150 çizgi", Refusals.NumberMissingFor("150 çizgi").Message);
         Assert.Equal("“kolu” adında parça bulunamadı. Örnek: Ön beden seç",
             Refusals.NameNotFoundFor("kolu", new[] { "Ön beden", "Kol" }, "seç").Message);
         Assert.Equal("3 parça eşleşti. Hangisi?", Refusals.NameAmbiguousFor(new[] { "a", "b", "c" }, "seç").Message);

@@ -21,6 +21,9 @@ public sealed class CadCanvas : FrameworkElement
     private long observedCommits;
     private double scale=1.15;
     private Vector offset=new(80,65);
+    private bool ghostViewSaved;
+    private double ghostPreviousScale;
+    private Vector ghostPreviousOffset;
     private List<Point2> drawing=[];
     private Point2 cursor;
     private Point? panStart;
@@ -1144,11 +1147,66 @@ public sealed class CadCanvas : FrameworkElement
     {
         var next=scene is { IsEmpty:false } ? scene : null;
         if(ReferenceEquals(next,ghost))return true;
-        ghost=next;InvalidateVisual();
-        if(next is null) { ReleaseGhostShift();return true; }
+        if(next is null)
+        {
+            ghost=null;
+            ReleaseGhostShift();
+            if(ghostViewSaved)
+            {
+                scale=ghostPreviousScale;offset=ghostPreviousOffset;ghostViewSaved=false;
+                owner.CanvasViewChanged();
+            }
+            InvalidateVisual();return true;
+        }
+        ghost=next;
+        // Only the inline simple-view command card reserves a top inset. Keep
+        // detailed-view command previews at the user's current zoom so the
+        // existing off-screen guidance remains meaningful.
+        if(owner.IsSimpleView && GhostExceedsAvailableSpace(next))
+        {
+            if(!ghostViewSaved)
+            {
+                ghostPreviousScale=scale;ghostPreviousOffset=offset;ghostViewSaved=true;
+            }
+            FrameGhostInView(next);
+        }
+        InvalidateVisual();
         var inView=GhostIsInView(next);
         if(!inView)owner.SetStatus("Önizleme görünümün dışında; Tümünü göster düğmesine basın.");
         return inView;
+    }
+    private bool GhostExceedsAvailableSpace(TekstilCAD.Core.Commands.GhostScene scene)
+    {
+        if(scene.Bounds is not { } bounds || ActualWidth<1 || ActualHeight<1)return false;
+        const double padding=56;
+        var requestedInset=TopInset?.Invoke() ?? 0;
+        var inset=Math.Clamp(requestedInset,0,Math.Max(0,ActualHeight-1));
+        var extentX=bounds.MaxX-bounds.MinX;var extentY=bounds.MaxY-bounds.MinY;
+        if(!double.IsFinite(extentX) || !double.IsFinite(extentY))return false;
+        return extentX*scale>ActualWidth-padding*2 || extentY*scale>ActualHeight-inset-padding*2;
+    }
+    // Command previews can be much larger than the current zoom, especially
+    // when a unitless command uses centimetres. Frame the temporary ghost in
+    // the canvas area below the preview card, then restore the user's view
+    // when the ghost is dismissed. This never changes document geometry.
+    private void FrameGhostInView(TekstilCAD.Core.Commands.GhostScene scene)
+    {
+        if(scene.Bounds is not { } bounds || ActualWidth<1 || ActualHeight<1)return;
+        var inset=Math.Clamp(TopInset?.Invoke() ?? 0,0,Math.Max(0,ActualHeight-1));
+        var padding=56d;
+        var usableWidth=ActualWidth-padding*2;
+        var usableHeight=ActualHeight-inset-padding*2;
+        if(usableWidth<1 || usableHeight<1)return;
+        var extentX=bounds.MaxX-bounds.MinX;var extentY=bounds.MaxY-bounds.MinY;
+        if(!double.IsFinite(extentX) || !double.IsFinite(extentY))return;
+        var requested=Math.Min(extentX==0 ? double.PositiveInfinity : usableWidth/extentX,
+            extentY==0 ? double.PositiveInfinity : usableHeight/extentY);
+        var newScale=double.IsPositiveInfinity(requested) ? 30 : Math.Clamp(requested,.02,30);
+        var centerX=bounds.MinX+extentX/2;var centerY=bounds.MinY+extentY/2;
+        var newOffset=new Vector(ActualWidth/2-centerX*newScale,
+            inset+(ActualHeight-inset)/2-centerY*newScale);
+        if(!double.IsFinite(newScale) || !double.IsFinite(newOffset.X) || !double.IsFinite(newOffset.Y))return;
+        scale=newScale;offset=newOffset;owner.CanvasViewChanged();
     }
     /// <summary>Height at the top of the canvas that a card drawn over it covers (the simple view's command preview); 0 when nothing covers it.</summary>
     internal Func<double>? TopInset { get; set; }

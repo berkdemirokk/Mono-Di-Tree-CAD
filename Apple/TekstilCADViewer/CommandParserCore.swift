@@ -11,8 +11,8 @@ enum CommandParser {
     static let minLengthMm = 1.0
     static let maxLengthMm = 20000.0
 
-    /// A bare number below this is asked about ("milimetre mi, santimetre mi?") when no unit is written (R06).
-    static let unitQuestionBelow = 30.0
+    /// A bare number at or above this is asked about ("milimetre mi, santimetre mi?") when no unit is written (R06).
+    static let unitQuestionFrom = 300.0
 
     /// Largest number of steps "N adım geri" accepts.
     static let maxUndoSteps = 10
@@ -660,8 +660,8 @@ extension CommandParser {
         var askUnit = false
     }
 
-    /// Applies the unit rules: the last unit written applies to every bare number (default millimetre); zero is
-    /// refused; a bare number below 30 with no unit anywhere is asked about; the range is checked in millimetres.
+    /// Applies the unit rules: the last unit written applies to every bare number (default centimetre); zero is
+    /// refused; a bare number above the range read as millimetres is refused; a bare number of 300 or more with no unit anywhere is asked about; the range is checked in millimetres.
     /// Returns the millimetre values in the order given, or a refusal.
     static func resolveMeasures(_ s: ParseState, _ list: [Meas], _ rules: MeasureRules) -> (values: [Double]?, refusal: ParseResult?) {
         var shared: LengthUnit?
@@ -683,7 +683,11 @@ extension CommandParser {
             return (nil, refuse(Refusals.outOfRangeMeasure()))
         }
 
-        if rules.askUnit && !anyExplicit && list.allSatisfy({ DecimalMath.toDouble($0.value) < unitQuestionBelow }) {
+        if rules.askUnit && !anyExplicit && list.contains(where: { !$0.compound && DecimalMath.toDouble($0.value) > rules.max }) {
+            return (nil, refuse(Refusals.outOfRangeMeasure()))
+        }
+
+        if rules.askUnit && !anyExplicit && list.contains(where: { DecimalMath.toDouble($0.value) >= unitQuestionFrom }) {
             let end = list.map { $0.numberEnd }.max() ?? 0
             // The unit goes right after the last number; an ending glued to it ("10'luk", "beşlik") is dropped so the
             // fill text parses.
@@ -710,7 +714,7 @@ extension CommandParser {
             if m.compound {
                 mm = m.compoundMm
             } else {
-                mm = UnitParser.toMillimeters(m.value, m.unit ?? shared ?? .millimeter)
+                mm = UnitParser.toMillimeters(m.value, m.unit ?? shared ?? .centimeter)
             }
             let value = DecimalMath.toDouble(mm)
             if value < rules.min || value > rules.max {

@@ -285,7 +285,7 @@ public class PlannerRefusalTests
     public void ParserRefusalsPassThroughUnchanged()
     {
         var doc = B1();
-        var parsed = CommandParser.Parse("12 x 8 dikdörtgen", new ParserContext(["Ön beden"]));
+        var parsed = CommandParser.Parse("600 x 400 dikdörtgen", new ParserContext(["Ön beden"]));
         var planned = CommandPlanner.Plan(parsed, View(doc), Selection.None);
         Assert.Same(parsed.Notice, planned.Refusal);
         Assert.Equal("R06", planned.Code);
