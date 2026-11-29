@@ -113,15 +113,21 @@ internal static partial class SimpleViewVerification
             Render(fresh, Temp("box-apply"), 1440, 900);
             var view = InlineBox(fresh)!; view.AutoPreview = false;
             var canvas = F<CadCanvas>(fresh, "canvas"); var session = F<DocumentSession>(fresh, "session");
+            var scaleField=typeof(CadCanvas).GetField("scale",PrivateInstance)!;
+            var offsetField=typeof(CadCanvas).GetField("offset",PrivateInstance)!;
+            var viewScaleBefore=(double)scaleField.GetValue(canvas)!;
+            var viewOffsetBefore=(Vector)offsetField.GetValue(canvas)!;
             var before = fresh.Document.Clone(); var undoBefore = session.UndoCount;
             var turkish = System.Globalization.CultureInfo.CurrentCulture.Name == "tr-TR";
             view.SetText(turkish ? "DİKDÖRTGEN 12,5 CM X 8 CM" : BoxCommand);
             view.HandleKey(Key.Enter, ModifierKeys.None);
             var previewed = view.State == CommandBarState.Preview && view.ShownPlan is not null && canvas.Ghost is not null;
+            var visiblePreviewPreservesView=!turkish || ((double)scaleField.GetValue(canvas)! == viewScaleBefore && (Vector)offsetField.GetValue(canvas)! == viewOffsetBefore);
             var untouched = DocumentSession.ContentEquals(fresh.Document, before) && session.UndoCount == undoBefore && fresh.Document.Pieces.Count == 0;
             Render(fresh, ReportPng(reportPath, 1440, 900), 1440, 900);
             view.HandleKey(Key.Enter, ModifierKeys.None);
             var applied = fresh.Document.Pieces.Count == 1 && session.UndoCount == undoBefore + 1;
+            var viewRestored=(double)scaleField.GetValue(canvas)! == viewScaleBefore && (Vector)offsetField.GetValue(canvas)! == viewOffsetBefore;
             if (applied)
             {
                 var bounds = Geometry.Bounds(fresh.Document.Pieces[0].Points);
@@ -130,9 +136,9 @@ internal static partial class SimpleViewVerification
             }
             Invoke(fresh, "Undo");
             var undone = fresh.Document.Pieces.Count == 0 && DocumentSession.ContentEquals(fresh.Document, before);
-            Check(previewed && untouched && applied && undone,
+            Check(previewed && visiblePreviewPreservesView && untouched && applied && viewRestored && undone,
                 "Simple view command box previews with a ghost, applies one piece on the second Enter and undo removes it"
-                + (previewed && untouched && applied && undone ? "" : $" [previewed={previewed} untouched={untouched} applied={applied} undone={undone}]"), checks);
+                + (previewed && visiblePreviewPreservesView && untouched && applied && viewRestored && undone ? "" : $" [previewed={previewed} visiblePreviewPreservesView={visiblePreviewPreservesView} untouched={untouched} applied={applied} viewRestored={viewRestored} undone={undone}]"), checks);
         });
 
         // The card that grows past the box never shrinks the canvas below the simple view floors.

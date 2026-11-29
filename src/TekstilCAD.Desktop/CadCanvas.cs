@@ -1158,16 +1158,33 @@ public sealed class CadCanvas : FrameworkElement
             }
             InvalidateVisual();return true;
         }
-        if(!ghostViewSaved)
-        {
-            ghostPreviousScale=scale;ghostPreviousOffset=offset;ghostViewSaved=true;
-        }
         ghost=next;
-        FrameGhostInView(next);
+        // Only the inline simple-view command card reserves a top inset. Keep
+        // detailed-view command previews at the user's current zoom so the
+        // existing off-screen guidance remains meaningful.
+        if(GhostExceedsAvailableSpace(next))
+        {
+            if(!ghostViewSaved)
+            {
+                ghostPreviousScale=scale;ghostPreviousOffset=offset;ghostViewSaved=true;
+            }
+            FrameGhostInView(next);
+        }
         InvalidateVisual();
         var inView=GhostIsInView(next);
         if(!inView)owner.SetStatus("Önizleme görünümün dışında; Tümünü göster düğmesine basın.");
         return inView;
+    }
+    private bool GhostExceedsAvailableSpace(TekstilCAD.Core.Commands.GhostScene scene)
+    {
+        if(scene.Bounds is not { } bounds || ActualWidth<1 || ActualHeight<1)return false;
+        const double padding=56;
+        var requestedInset=TopInset?.Invoke() ?? 0;
+        if(requestedInset<=0)return false;
+        var inset=Math.Clamp(requestedInset,0,Math.Max(0,ActualHeight-1));
+        var extentX=bounds.MaxX-bounds.MinX;var extentY=bounds.MaxY-bounds.MinY;
+        if(!double.IsFinite(extentX) || !double.IsFinite(extentY))return false;
+        return extentX*scale>ActualWidth-padding*2 || extentY*scale>ActualHeight-inset-padding*2;
     }
     // Command previews can be much larger than the current zoom, especially
     // when a unitless command uses centimetres. Frame the temporary ghost in
@@ -1177,7 +1194,7 @@ public sealed class CadCanvas : FrameworkElement
     {
         if(scene.Bounds is not { } bounds || ActualWidth<1 || ActualHeight<1)return;
         var inset=Math.Clamp(TopInset?.Invoke() ?? 0,0,Math.Max(0,ActualHeight-1));
-        var padding=28d;
+        var padding=56d;
         var usableWidth=ActualWidth-padding*2;
         var usableHeight=ActualHeight-inset-padding*2;
         if(usableWidth<1 || usableHeight<1)return;
