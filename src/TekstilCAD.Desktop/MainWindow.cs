@@ -1101,7 +1101,7 @@ public partial class MainWindow : Window
         var id = piece.Id;
         var initial = piece.Clone();
         var epoch = projectEpoch;
-        new ParametricCurveEditorWindow(this, initial, segments =>
+        var editor = new ParametricCurveEditorWindow(this, initial, segments =>
         {
             var current = Document.Pieces.FirstOrDefault(item => item.Id == id);
             if (projectEpoch != epoch || SelectedId != id || current is null ||
@@ -1117,7 +1117,9 @@ public partial class MainWindow : Window
                 ParametricContour.Regenerate(live);
                 if (live.Grainline is not null) live.Grainline.NeedsReview = true;
             });
-        }).ShowDialog();
+        });
+        if (ParametricCurveEditorForVerification is { } verifyEditor) verifyEditor(editor);
+        else editor.ShowDialog();
     }
 
     private void FlattenParametricContour()
@@ -3754,7 +3756,7 @@ public partial class MainWindow : Window
         if(ids.Count==0 || ids.Count!=ids.Distinct().Count())throw new InvalidOperationException("DXF için en az bir farklı parça seçin.");
         var chosen=ids.ToHashSet();var selected=snapshot.Pieces.Where(p=>chosen.Contains(p.Id)).Select(p=>p.Clone()).ToList();
         if(selected.Count!=ids.Count)throw new InvalidOperationException("Seçilen parça bulunamadı; seçimi yenileyin.");
-        var output=new ProjectDocument { Name=snapshot.Name,Pieces=selected };Validate(output);
+        var output=new ProjectDocument { Name=snapshot.Name,Layers=snapshot.Layers,Pieces=selected };Validate(output);
         return new(original,snapshot,epoch,output);
     }
     private bool SelectedDxfStillCurrent(SelectedDxfCapture capture) => ReferenceEquals(Document,capture.Original) && projectEpoch==capture.Epoch &&
@@ -3798,7 +3800,7 @@ public partial class MainWindow : Window
         EnsureNoExport();EnsurePropertyDraftsApplied();
         var piece=Selected ?? throw new InvalidOperationException("A4 PDF için önce bir parça seçin.");
         var document=Document;var snapshot=document.Clone();var selected=snapshot.Pieces.Single(p=>p.Id==piece.Id);
-        var output=new ProjectDocument { Name=snapshot.Name,Pieces=[selected.Clone()] };
+        var output=new ProjectDocument { Name=snapshot.Name,Layers=snapshot.Layers,Pieces=[selected.Clone()] };
         Validate(output);
         return new(document,snapshot,projectEpoch,piece.Id,output);
     }
