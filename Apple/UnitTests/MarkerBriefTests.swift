@@ -47,6 +47,24 @@ final class MarkerBriefTests: XCTestCase {
         XCTAssertEqual(result.project.pieces.filter { $0.name.hasPrefix("Cep") }.count, 1)
     }
 
+    func testSkirtBriefFlowsThroughMarkerLayoutIntoPlotterOutput() throws {
+        let sentence = "etek için 150 cm kumaşa 2 ön panel, 2 arka panel ve 1 kemer yerleştir ve plotter dosyası hazırla"
+
+        let result = try PatternBrief.read(sentence)
+        XCTAssertEqual(result.output, .plotter)
+        XCTAssertEqual(result.project.name, "Etek · Pastal")
+        XCTAssertEqual(result.project.pieces.count, 5)
+        XCTAssertEqual(result.project.pieces.filter { $0.name.hasPrefix("Ön panel") }.count, 2)
+        XCTAssertEqual(result.project.pieces.filter { $0.name.hasPrefix("Arka panel") }.count, 2)
+        XCTAssertEqual(result.project.pieces.filter { $0.name.hasPrefix("Kemer") }.count, 1)
+
+        let hpgl = try String(decoding: PatternPlotterFile.encode(result.project), as: UTF8.self)
+        XCTAssertTrue(hpgl.hasPrefix("IN;SP1;PA;"))
+        XCTAssertTrue(hpgl.hasSuffix("SP0;\n"))
+        XCTAssertEqual(hpgl.components(separatedBy: "PU").count - 1, result.project.pieces.count * 2,
+                       "Each of the five marker pieces must be plotted separately, then the pen must be lifted.")
+    }
+
     func testRejectsUnknownAmbiguousAndInvalidPieceCounts() {
         let apron = StudioPattern.apron.makeProject()
         for sentence in ["150 cm kumaşa 2 yaka yerleştir",
