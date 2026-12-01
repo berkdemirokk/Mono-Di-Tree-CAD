@@ -379,8 +379,38 @@ public sealed class CommandCatalogueTests
         Assert.Contains(CommandCatalogue.Search("milimetre"), e => e.Id == "draw.coordinate");
     }
 
-    [Fact(Skip = "Waits for the command parser (branch feat/command-parser has no commits yet). Replace with a test that runs every CommandCatalogueEntry.Examples string through CommandParser against the B1 context of FINAL_COMMANDS.md section 5 and asserts it is understood (Anlaşıldı or Devir), never rejected.")]
-    public void EveryExample_IsAcceptedByTheCommandParser()
+    /// <summary>
+    /// Project the examples are written against: the pastal example names a piece "Ön", the select example "Ön beden", and the
+    /// other piece examples need at least one piece. Piece names only resolve targets; they never change units.
+    /// </summary>
+    private static readonly ParserContext ExampleContext = new(["Ön", "Ön beden", "Arka beden", "Kol", "Etek"]);
+
+    public static TheoryData<string, string> AllExamples()
     {
+        var data = new TheoryData<string, string>();
+        foreach (var entry in CommandCatalogue.Entries)
+            foreach (var example in entry.Examples)
+                data.Add(entry.Id, example);
+        return data;
+    }
+
+    [Fact]
+    public void Catalogue_HasExamplesToCheck()
+    {
+        // Guards the theory below against silently running on an empty set.
+        Assert.True(CommandCatalogue.Entries.Sum(e => e.Examples.Length) >= 100);
+        Assert.All(CommandCatalogue.Entries.Where(e => e.Kind == CommandCatalogueKind.Fill),
+            e => Assert.False(e.Examples.IsDefaultOrEmpty, $"{e.Id} fills the command box but has no example"));
+    }
+
+    // Every sentence the catalogue offers the user must be understood as a command by the same parser the command
+    // box uses: never refused, and never stopped by the "milimetre mi, santimetre mi?" question.
+    [Theory]
+    [MemberData(nameof(AllExamples))]
+    public void EveryExample_IsAcceptedByTheCommandParser(string entryId, string example)
+    {
+        var result = CommandParser.Parse(example, ExampleContext);
+        Assert.True(result.IsCommand, $"{entryId}: \"{example}\" → {result}");
+        Assert.False(result.IsIncomplete);
     }
 }
