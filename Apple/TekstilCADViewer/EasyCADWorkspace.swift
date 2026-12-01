@@ -585,7 +585,7 @@ struct EasyCADWorkspace: View {
             CoachTip(systemImage: "hand.tap.fill", title: "Düzenlemek için parçaya dokun",
                      text: "Çizimdeki bir parçaya dokun ya da aşağıdaki Parça seç menüsünü kullan.")
         } else {
-            CoachTip(systemImage: "ruler", title: "Ölçüleri milimetre olarak yaz",
+            CoachTip(systemImage: "ruler", title: "Kutulara mm, komutta cm yaz",
                      text: "En ve boy kutuları mm kullanır. Komutta birim yazmazsan ölçü cm sayılır.")
         }
     }
@@ -1004,7 +1004,7 @@ struct EasyCADWorkspace: View {
                             addSection.appCard()
                             if !document.pieces.isEmpty { editSection.appCard() }
                             saveSection.appCard()
-                            Text("Ölçüler milimetredir. Bu çizim üretim ya da kesim onayı değildir.")
+                            Text("Kutulardaki ölçüler milimetredir; komutta birimsiz sayı santimetre sayılır. Bu çizim üretim ya da kesim onayı değildir.")
                                 .font(.caption).foregroundStyle(AppTheme.muted)
                         }
                         .padding()

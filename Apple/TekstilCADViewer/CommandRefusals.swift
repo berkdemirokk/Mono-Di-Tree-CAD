@@ -52,7 +52,7 @@ enum Refusals {
     static let templateNumberMissing = "Kaç santimetre? Örnek: {örnek}"
     static let templateNoSelection = "Önce bir parça seçin. Parçaya tıklayın ya da “ön bedeni seç” yazın."
     static let templateNoPieces = "Henüz parça yok. Önce bir parça çizin. Örnek: 120 x 80 dikdörtgen"
-    static let templateOutOfRange = "Ölçü 1 ile 20000 mm arasında olmalı. Örnek: 120 x 80 dikdörtgen"
+    static let templateOutOfRange = "Ölçü 1 ile 20000 mm arasında olmalı; birimsiz sayı santimetre sayılır. Örnek: 120 x 80 dikdörtgen"
     static let templateAmbiguousNumber = "{sayı} iki türlü okunabilir. {a} ya da {b} yazın."
     static let templateUnitQuestion = "{yazı}: milimetre mi, santimetre mi?"
     static let templateDrawingInProgress = "Önce çizimi bitirin (Enter) ya da iptal edin (Esc)."
