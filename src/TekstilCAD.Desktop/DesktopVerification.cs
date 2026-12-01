@@ -3474,7 +3474,7 @@ internal static class DesktopVerification
         var reopened=ProjectStorage.Load(savedPath);
         Check(DocumentSession.ContentEquals(result.WorkingCopy,reopened) && reopened.ImportProvenance is { } reopenedProvenance && reopenedProvenance.SourceSha256==import.SourceSha256 &&
             reopenedProvenance.Warnings.Any(w=>w.Contains("yerleştirilmemiş",StringComparison.OrdinalIgnoreCase)) &&
-            import.CapturedWarnings.All(w=>reopened.ImportProvenance.Warnings.Contains(w)) &&
+            import.CapturedWarnings.All(w=>reopenedProvenance.Warnings.Contains(w)) &&
             File.ReadAllBytes(sourcePath).SequenceEqual(originalSource),"Block copy save preserves source and historical unplaced provenance",checks);
         var conflictPath=Path.Combine(work,$"block-conflict-{Guid.NewGuid():N}.tcad");var absent=ProjectStorage.CaptureVersion(conflictPath);
         File.WriteAllText(conflictPath,"korunan");bool conflict=false;

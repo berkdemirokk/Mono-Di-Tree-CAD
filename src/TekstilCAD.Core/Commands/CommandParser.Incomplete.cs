@@ -50,8 +50,9 @@ public static partial class CommandParser
         " dikdörtgen", " yukarı", " aşağı", " sağa", " konumuna taşı", " üst aynala", " aynala", " santim aşağı", "0 yukarı", "0 konumuna taşı", "0 çizgi", "0 sağa",
     };
 
-    // Built by a named method rather than a field-initializer lambda: the vocabulary reads static
-    // fields declared in other partial files, whose initialization order is not defined at this point.
+    // A named method instead of a field-initializer lambda: nullable analysis of a lambda in a field
+    // initializer treats static fields from other partial files as not yet assigned (CS8602). At run time
+    // the value is only read after type initialization, so there was never an ordering bug here.
     private static readonly Lazy<string[]> PrefixVocabulary = new(BuildPrefixVocabulary);
 
     private static string[] BuildPrefixVocabulary()
