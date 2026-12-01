@@ -4318,9 +4318,21 @@ internal static class DesktopVerification
                 "HPGL detailed review displays the first bounded page and total",checks);
             pagedReview.SampleSelector.SelectedIndex=0;
             pagedReview.ZoomInButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            pagedReview.NextPageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));pageTask=pagedReview.PieceReviewTaskForVerification!;
-            Check(pagedReview.SampleSelector.SelectedIndex==-1 && !pagedReview.SampleSelector.IsEnabled && pagedReview.GeometryComparison.ZoomFactorForVerification==1,
-                "Changing HPGL sample page clears the old local selection while loading",checks);
+            // Hold the page worker so the loading state is observed deterministically: without the gate a fast
+            // worker can finish before the click handler reaches its await, and the continuation then runs inline.
+            using(var pageReached=new ManualResetEventSlim())
+            using(var pageRelease=new ManualResetEventSlim())
+            {
+                pagedReview.BeforePieceReviewForVerification=()=> { pageReached.Set();pageRelease.Wait(); };
+                try
+                {
+                    pagedReview.NextPageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));pageTask=pagedReview.PieceReviewTaskForVerification!;
+                    Check(pageReached.Wait(TimeSpan.FromSeconds(10)),"HPGL next page worker starts",checks);
+                    Check(pagedReview.SampleSelector.SelectedIndex==-1 && !pagedReview.SampleSelector.IsEnabled && pagedReview.GeometryComparison.ZoomFactorForVerification==1,
+                        "Changing HPGL sample page clears the old local selection while loading",checks);
+                }
+                finally { pageRelease.Set();pagedReview.BeforePieceReviewForVerification=null; }
+            }
             PumpUntil(()=>pageTask.IsCompleted);pageTask.GetAwaiter().GetResult();
             Check(pagedReview.PageStatus.Text.Contains("Örnekler: 21–40 /") && pagedReview.PreviousPageButton.IsEnabled,
                 "HPGL detailed review advances to the next bounded page",checks);
