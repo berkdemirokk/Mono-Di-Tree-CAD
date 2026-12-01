@@ -109,8 +109,19 @@ internal sealed partial class PlannerContext
         }
         text = OneLine(text, 400);
         if (text.Length == 0) return "hesap bu konturu kabul etmedi.";
+        // Contour validation shared with other tools speaks English; the box is the beginner's path, so say it in Turkish.
+        if (EnglishContourReasons.TryGetValue(text, out var turkish)) return turkish;
+        if (!Regex.IsMatch(text, "[çğıöşüÇĞİÖŞÜ]", RegexOptions.CultureInvariant)) return "parçanın konturu bu hesap için uygun değil.";
         return text.EndsWith('.') || text.EndsWith('…') ? text : text + ".";
     }
+
+    private static readonly Dictionary<string, string> EnglishContourReasons = new(StringComparer.Ordinal)
+    {
+        ["A closed contour needs at least three distinct vertices."] = "parçada en az üç ayrı köşe olmalı.",
+        ["A closed contour contains repeated vertices."] = "parçada üst üste gelen tekrarlı köşeler var.",
+        ["A closed contour must have nonzero area."] = "parçanın alanı yok; köşeleri aynı çizgi üzerinde.",
+        ["A closed contour must not cross or overlap itself."] = "parçanın kenarları birbirini kesiyor ya da üst üste biniyor.",
+    };
 
     /// <summary>A button that fills "dikiş payı penceresi 10 mm": the hand-off to the Tekstil araçları window on the seam tab with the value.</summary>
     private static RefusalButton SeamWindowButton(double mm)

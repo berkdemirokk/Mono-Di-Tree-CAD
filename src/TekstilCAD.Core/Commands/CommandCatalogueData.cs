@@ -201,7 +201,7 @@ internal static class CommandCatalogueData
 
         // ---- Ölçü, beden ve pastal ----
         all.Add(F("size.seam", GSize, "Dikiş payı ver…",
-            "Parçanın dış kenarına eşit genişlikte pay ekler ve sonucu ayrı bir parça yapar; önce önizleme gösterilir, kaynak parça değişmez.",
+            "Parçanın dış kenarına eşit genişlikte pay ekler ve sonucu ayrı bir parça yapar; kaynak parça değişmez. Uygun parçada önce önizleme gösterilir, gerekirse pencere açılır.",
             ["1 cm dikiş payı", "dikiş payı 1", "bir buçuk santim pay ver"],
             "pay", "pay ekle", "dikiş", "kenar payı", "dikiş payı ekle"));
         all.Add(F("size.dart", GSize, "İç pens ekle",
