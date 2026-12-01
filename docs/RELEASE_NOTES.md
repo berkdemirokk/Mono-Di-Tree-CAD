@@ -4,13 +4,13 @@ Durum: **yayın adayı hazırlığı, yayımlanmadı.** Etiket, yayın ve birle�
 
 ## Bu önizlemede neler var
 
-- **Türkçe yazılı komut** (Ctrl+K): her komut önce tuvalde önizlenir, “Uygula” ile tek adımda uygulanır, Ctrl+Z ile geri alınır. Örnekler “Tüm araçlar” sayfasında; tamamı [kullanım kılavuzunda](KULLANIM_KILAVUZU.md).
+- **Türkçe yazılı komut** (Ctrl+K): tuvaldeki her düzenleme önce önizlenir, “Uygula” ile tek adımda uygulanır, Ctrl+Z ile geri alınır; pencere açan komutlar (kaydet, PDF, DXF, dikiş payı) “Pencereyi aç” ile ilgili pencereye götürür. Örnekler “Tüm araçlar” sayfasında; tamamı [kullanım kılavuzunda](KULLANIM_KILAVUZU.md).
 - **Birim:** komut kutusunda birimsiz sayı **santimetre** sayılır (`12 x 8 dikdörtgen` = 120 × 80 mm). `mm` ve `cm` açıkça yazılabilir, ondalık virgül desteklenir. Çizim ve ölçü komutlarında 300 ve üzeri birimsiz değerde “milimetre mi, santimetre mi?” sorulur. Ekrandaki ölçüler, kutular ve dosyalar milimetredir.
 - **Parça çizme:** dikdörtgen, kare, çizgi, ölçüyle yamuk; fareyle çizgi, nokta nokta, dikdörtgen, eğri ve yay.
 - **Düzenleme:** ölçü değiştirme (dikdörtgenler ve güvenli kapalı doğrusal çokgenler), taşıma, 90/180/270° döndürme, aynalama, ad verme, silme, analitik eğri düzenleme komutları.
 - **Proje:** ad verme (komutla ya da ilk kayıtta dosya adından), kaydetme, yeniden açma, kurtarma kayıtları.
-- **Çıktı:** seçili parçanın A4 PDF'i; katman bazlı DXF ve A4; tüm proje için dışa aktarım penceresi.
-- **Tekstil araçları:** dikiş payı (pencere üzerinden), pens önizlemesi, beden oluşturma, pastal (parça aralığı ve kumaş kenar payıyla).
+- **Çıktı:** seçili parçanın A4 PDF'i ve seçilen parçaların DXF'i (özel katmandakiler dahil); tüm proje için dışa aktarım penceresi.
+- **Tekstil araçları:** dikiş payı (pencere üzerinden; sonuç ayrı yeni parça olarak eklenir, asıl parça korunur), pens önizlemesi, beden oluşturma, pastal (parça aralığı ve kumaş kenar payıyla).
 - Açık/koyu tema, basit ve ayrıntılı görünüm.
 
 ## Bilinen sınırlar
@@ -25,7 +25,7 @@ Durum: **yayın adayı hazırlığı, yayımlanmadı.** Etiket, yayın ve birle�
 
 1. `TekstilCAD-Windows-x64-<commit>.zip` dosyasını boş bir klasöre çıkarın.
 2. `TekstilCAD.Studio.exe` dosyasını çalıştırın. Paket kendi .NET çalışma zamanını içerir (self-contained, win-x64).
-3. Kullanıcı verisi `%LOCALAPPDATA%\TekstilCAD\Studio` altında tutulur; program klasörü silinince projeleriniz silinmez.
+3. Projeler varsayılan olarak **Belgeler\Kalıplarım** klasörüne kaydedilir. Kurtarma kayıtları, günlükler ve tercihler `%LOCALAPPDATA%\TekstilCAD\Studio` altındadır. Program klasörü silinince projeleriniz ve bu veriler silinmez.
 
 **Paket imzasızdır.** Windows SmartScreen uyarı verebilir; Akıllı Uygulama Denetimi açık bilgisayarlarda program hiç çalışmayabilir. Güvenlik ayarlarını değiştirmeniz önerilmez; deneme için yedek bir bilgisayar kullanın (K5).
 
@@ -37,6 +37,7 @@ Durum: **yayın adayı hazırlığı, yayımlanmadı.** Etiket, yayın ve birle�
 | Windows CI, PR #80 `09b4b01` | 0 uyarı; aynı test ve doğrulama sonuçları |
 | iPhone simülatör CI, `942da91` | 136 birim, 90 UI testi, 0 başarısız |
 | Paket (`workflow_dispatch`, `bad8bba`) | Manifest ve üye hash'leri birebir; zorunlu dosyalar ve lisans bildirimleri doğrulandı |
+| TestFlight (App Store Connect API, 30 Kasım) | iPhone 1.08 (21): işleme `VALID`, dahili testte (`IN_BETA_TESTING`, 1 grup); harici test gönderilmedi. Gerçek cihazda kurulum doğrulanmadı. |
 | CI ekran görüntüleri | 458 render (1024×640 ve 1440×900; iki kültür) üretildi; temsilî olanlar incelendi |
 
 ## Yayın engelleri (sahip kararı ya da sahip eylemi gerekir)
@@ -65,7 +66,7 @@ Windows ([operatör kabul formu](OPERATOR_KABUL_FORMU.md)):
 - [ ] 3–5 katılımcı, en az bir terzi; yardım almadan 5 görev.
 
 iPhone:
-- [ ] TestFlight'ta derlemenin işlendiği ve testçiye dağıtıldığının App Store Connect'te görülmesi.
+- [ ] Dahili testçinin TestFlight'tan 1.08 (21) derlemesini gerçek iPhone'a kurması (işleme ve dahili grup API ile görüldü; kurulum görülmedi).
 - [ ] Gerçek iPhone'da kurulum, pastal ve PLT akışı.
 - [ ] Asimetrik örnekle iPhone–Windows dosya yönü karşılaştırması.
 - [ ] Fiziksel plotter kalibrasyonu: kalibrasyon referansının gerçek cihazda cetvelle ölçülmesi.
