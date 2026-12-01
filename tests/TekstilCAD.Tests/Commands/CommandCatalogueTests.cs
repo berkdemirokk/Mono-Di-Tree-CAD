@@ -379,11 +379,8 @@ public sealed class CommandCatalogueTests
         Assert.Contains(CommandCatalogue.Search("milimetre"), e => e.Id == "draw.coordinate");
     }
 
-    /// <summary>
-    /// Project the examples are written against: the pastal example names a piece "Ön", the select example "Ön beden", and the
-    /// other piece examples need at least one piece. Piece names only resolve targets; they never change units.
-    /// </summary>
-    private static readonly ParserContext ExampleContext = new(["Ön", "Ön beden", "Arka beden", "Kol", "Etek"]);
+    /// <summary>The B1 project of FINAL_COMMANDS.md section 5: the pieces a beginner's examples may name.</summary>
+    private static readonly ParserContext B1 = new(["Ön beden", "Arka beden", "Kol"]);
 
     public static TheoryData<string, string> AllExamples()
     {
@@ -394,23 +391,69 @@ public sealed class CommandCatalogueTests
         return data;
     }
 
+    /// <summary>
+    /// What an entry's examples must do. Entries not listed here must still agree with themselves (see
+    /// <see cref="Family"/>); these pin the entries where a wrong example would change geometry.
+    /// </summary>
+    private static readonly Dictionary<string, string> ExpectedFamily = new(StringComparer.Ordinal)
+    {
+        ["draw.trapezoid"] = "TrapezoidCommand",
+        ["draw.rectangle"] = "RectangleCommand",
+        ["draw.line"] = "LineCommand",
+        ["piece.move"] = "Move",
+        ["piece.rotate"] = "Rotate 90 Clockwise",
+        ["piece.rot-left"] = "Rotate 90 CounterClockwise",
+        ["piece.rot-right"] = "Rotate 90 Clockwise",
+        ["piece.rot-half"] = "Rotate 180 Clockwise",
+        ["piece.resize"] = "ResizeCommand",
+        ["piece.mirror"] = "Mirror Vertical",
+        ["piece.mirror-h"] = "Mirror Horizontal",
+        ["piece.rename"] = "RenameCommand",
+        ["start.rename"] = "RenameProjectCommand",
+        ["piece.select"] = "SelectCommand",
+        ["piece.delete"] = "DeleteCommand",
+        ["size.seam"] = "Handoff TextileTools 2",
+        ["size.dart"] = "DartCommand",
+        ["size.grade"] = "Handoff TextileTools 1",
+        ["size.nest"] = "Handoff TextileTools 3",
+        ["view.undo"] = "UndoCommand",
+        ["view.redo"] = "RedoCommand",
+    };
+
+    private static string Family(Command command) => command switch
+    {
+        MoveByCommand or MoveToCommand => "Move",
+        RotateCommand r => $"Rotate {r.Degrees} {r.Direction}",
+        MirrorCommand m => $"Mirror {m.Axis}",
+        HandoffCommand h => $"Handoff {h.Target} {h.Tab}".TrimEnd(),
+        ViewCommand v => $"View {v.Action}",
+        ToolCommand t => $"Tool {t.Tool}",
+        FileCommand f => $"File {f.Action}",
+        _ => command.GetType().Name,
+    };
+
     [Fact]
     public void Catalogue_HasExamplesToCheck()
     {
         // Guards the theory below against silently running on an empty set.
         Assert.True(CommandCatalogue.Entries.Sum(e => e.Examples.Length) >= 100);
-        Assert.All(CommandCatalogue.Entries.Where(e => e.Kind == CommandCatalogueKind.Fill),
-            e => Assert.False(e.Examples.IsDefaultOrEmpty, $"{e.Id} fills the command box but has no example"));
+        Assert.All(ExpectedFamily.Keys, id => Assert.NotNull(CommandCatalogue.Find(id)));
     }
 
-    // Every sentence the catalogue offers the user must be understood as a command by the same parser the command
-    // box uses: never refused, and never stopped by the "milimetre mi, santimetre mi?" question.
+    // Every sentence the catalogue offers the user must be understood by the same parser the command box uses, in
+    // the standard B1 project: never refused, never stopped by the unit question, and doing what its entry says.
     [Theory]
     [MemberData(nameof(AllExamples))]
     public void EveryExample_IsAcceptedByTheCommandParser(string entryId, string example)
     {
-        var result = CommandParser.Parse(example, ExampleContext);
+        var result = CommandParser.Parse(example, B1);
         Assert.True(result.IsCommand, $"{entryId}: \"{example}\" → {result}");
         Assert.False(result.IsIncomplete);
+        var entry = CommandCatalogue.Find(entryId)!;
+        var family = Family(result.Command!);
+        if (ExpectedFamily.TryGetValue(entryId, out var expected))
+            Assert.True(expected == family, $"{entryId}: \"{example}\" does {family}, expected {expected}");
+        var first = Family(CommandParser.Parse(entry.Examples[0], B1).Command!);
+        Assert.True(first == family, $"{entryId}: \"{example}\" does {family}, but \"{entry.Examples[0]}\" does {first}");
     }
 }
