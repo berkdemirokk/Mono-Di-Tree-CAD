@@ -390,6 +390,20 @@ public sealed class CommandParserTests
     [Fact]
     public void MixedListWithOneOutOfRangeValueIsRefusedBeforeTheUnitQuestion() => Refuses("25000 x 80 dikdörtgen", "R04");
 
+    // Owner decision K4: a bare number in the command box is centimetres, so the R04 text must say so.
+    // "2001 sağa" is 2001 cm = 20010 mm; "25000 mm sağa" is beyond the millimetre range with an explicit unit.
+    [Theory]
+    [InlineData("2001 sağa")]
+    [InlineData("25000 mm sağa")]
+    public void OutOfRangeRefusalSaysThatABareNumberIsCentimetres(string input)
+    {
+        var result = CommandParser.Parse(input);
+        Assert.False(result.IsCommand, $"\"{input}\" -> {result}");
+        Assert.Equal("R04", result.Code);
+        Assert.NotNull(result.Notice);
+        Assert.Equal("Ölçü 1 ile 20000 mm arasında olmalı; birimsiz sayı santimetre sayılır. Örnek: 120 x 80 dikdörtgen", result.Notice!.Message);
+    }
+
     // Number words follow the same rule as digits: no unit and a value from 300 asks mm or cm.
     [Theory]
     [InlineData("bin beş yüz çizgi")]

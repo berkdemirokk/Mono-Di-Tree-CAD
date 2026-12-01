@@ -208,8 +208,12 @@ final class ViewerUITests: XCTestCase {
         app.buttons["Dikdörtgen ekle"].tap()
         XCTAssertTrue(countLabel(1, in: app).waitForExistence(timeout: 5))
         let expectation = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label CONTAINS %@", "Ölçüleri milimetre olarak yaz"), object: tip)
+            predicate: NSPredicate(format: "label CONTAINS %@", "Kutulara mm, komutta cm yaz"), object: tip)
         XCTAssertEqual(XCTWaiter().wait(for: [expectation], timeout: 5), .completed)
+        // K4: the boxes take millimetres, a bare number in the command box is centimetres.
+        XCTAssertFalse(tip.label.contains("Ölçüleri milimetre olarak yaz"), tip.label)
+        XCTAssertTrue(app.staticTexts["Kutulardaki ölçüler milimetredir; komutta birimsiz sayı santimetre sayılır. Bu çizim üretim ya da kesim onayı değildir."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Ölçüler milimetredir. Bu çizim üretim ya da kesim onayı değildir."].exists)
     }
 
     func testResumedDraftNewerThanSavedProjectCanBeSavedAgain() {

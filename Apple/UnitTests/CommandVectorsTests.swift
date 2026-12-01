@@ -49,6 +49,19 @@ final class CommandVectorsTests: XCTestCase {
                       "\(failures.count) of \(cases.count) vectors differ:\n" + failures.prefix(120).joined(separator: "\n"))
     }
 
+    /// Owner decision K4: a bare number in the command box is centimetres, so R04 must say so.
+    /// "2001 sağa" is 2001 cm = 20010 mm; "25000 mm sağa" is beyond the range with an explicit unit.
+    func testOutOfRangeRefusalSaysThatABareNumberIsCentimetres() {
+        let expected = "Ölçü 1 ile 20000 mm arasında olmalı; birimsiz sayı santimetre sayılır. Örnek: 120 x 80 dikdörtgen"
+        for input in ["2001 sağa", "25000 mm sağa"] {
+            let result = CommandParser.parse(input, context: ParserContext.empty)
+            XCTAssertNil(result.command, input)
+            XCTAssertEqual(result.notice?.code, "R04", input)
+            XCTAssertEqual(result.notice?.message, expected, input)
+        }
+        XCTAssertEqual(Refusals.catalogue.first { $0.key == "R04" }?.text, expected)
+    }
+
     // MARK: Comparison
 
     private func compare(_ expect: [String: Any], _ result: ParseResult) -> String? {
