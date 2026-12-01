@@ -121,13 +121,20 @@ Sahibin yeni hedefi: temel işlemler Türkçe yazılı komutla, mümkün olduğu
 
 **Ortak kabul sözleşmesi:** Her komut yardım kataloğunda örneklenir; Türkçe yazım, ondalık virgül, cm/mm ve belirsiz hedefler test edilir. Önizleme kaynak belgeyi değiştirmez; açık onay aynı planı en fazla bir kez uygular; düzenleme tek geri alma adımıdır. Kilitli katman ve üretim metaverisi sessizce değiştirilmez. Desteklenmeyen istek gerekçeli reddedilir. Dosya ve makine işlemlerinde hedef ve sonuç ayrıca doğrulanır; gerçek makineye otomatik iş gönderilmez. Çok adımlı komutlar ayrı güvenlik ve işlem bütünlüğü testleri tamamlanana kadar reddedilir.
 
-### Şu anki tek iş — Aşama 3.4
+### Durum — 1 Aralık 2026
 
-- İlk kapsam: üretim metaverisi olmayan geçerli kapalı doğrusal çokgen. Analitik eğri, pens, çentik, iplik yönü ve serileme dönüşümleri ayrı iş olarak kalır.
-- Kabul: `yamuk alt 60 cm üst 40 cm yükseklik 50 cm`, ardından `30 x 25 cm yap`. 600 × 500 mm kontur 300 × 250 mm olur; sol üst sınır, kimlik, kapanış ve nokta sırası korunur.
-- Test önce: ana pencerenin kendi Ctrl+K komut kutusu, önizleme/onay, tam koordinat karşılaştırması, Ctrl+Z ve Ctrl+Y. Penceresiz çalışma fiziksel klavye ve operatör kabulü değildir.
-- Mevcut `PlanResize` yalnız `ResizeRectangle` çağırıyor; ürün düzeltmesi olmadan kabulün geçmesi beklenmiyor. Mevcut dikdörtgen ve metaveri koruma kontrolleri zayıflatılmaz.
-- Ürün kodu ayrı geliştirme oturumunda yazılır; bağımsız inceleme ve CI gerekir.
+Bölüm 1'deki tablo 16 Kasım durumudur. O günden bu yana `main`'e birleşenler (her biri Windows CI ile; iPhone işleri iPhone CI ile):
+
+| Plan maddesi | Durum | PR |
+|---|---|---|
+| 3.1 Birim (K4) | Çıplak sayı santimetre; ≥ 300 birimsiz çizim/ölçü değerinde birim sorusu. Yanıltıcı kalan metinler ayrı işte düzeltiliyor (yan kart: #82). | #78 |
+| 3.2 Proje adı | İlk kayıtta adsız proje dosya adını alır; “projenin adı … olsun” komutu ayrıca çalışır. | #62 |
+| 3.3 Yazarak gerçek parça | `yamuk alt 60 cm üst 40 cm yükseklik 50 cm` | #64 |
+| 3.4 Her parçada ölçü değiştirme | Güvenli kapalı doğrusal çokgenler komutla ölçeklenir (önizleme, onay, tek geri alma). | #73 |
+| 3.5 Dikiş payı gerçek komut | **Açık.** `1 cm dikiş payı` bugün Tekstil araçları penceresini 10 mm değeriyle açar; tuvalde önizleme ve tek adımlı onay yoktur. | — |
+| 3.6 Çıktı al | Seçili parça A4 PDF; özel katmandaki seçili parçalar DXF ve A4. | #74 |
+
+Sıradaki iş: 3.5 (dikiş payı önizleme ve onay). Kabul kontrolü ayrı ajan tarafından önce yazılır.
 
 ### İlk sürümden sonraki sıra
 

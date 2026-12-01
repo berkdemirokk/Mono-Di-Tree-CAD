@@ -27,9 +27,19 @@ Penceresiz masaüstü doğrulaması CI'da da çalışır: `windows-ci.yml` her `
 
 ## Durum notları
 
-- 15 Kasım 2026, `f440bd8` üzerinde yapılan elle ölçüm (tarihsel, bugünün durumu değildir): derleme 0 hata, 36 uyarı; birim testleri 3.016 başarılı, 0 başarısız, 1 atlanan. O gün masaüstü doğrulaması yay aracının üç kontrolünde (`Arc preserves the chosen start coordinate exactly`, `Arc preserves an exactly equal-radius end coordinate`, `Arc start remains attached through undo and redo`) başarısız görünüyordu. Yay aracının beklentileri taslak PR #23'te güncelleniyor (#47'ye dahil); `main`'e birleşmedi.
-- 16 Kasım 2026: `integration/rc-trial` (#47) üzerindeki `Windows build and test` çalışmaları, masaüstü doğrulama adımı dahil, başarılı bitti (örn. çalışma 43908897841, 16:34 UTC). Bu, `main` için bir kanıt değildir: `main` üzerindeki en son çalışma 15 Kasım 2026 tarihli ve o sırada iş akışında masaüstü doğrulama adımı yoktu; birleşmeden sonra `main` üzerindeki doğrulama sonucu doğrulanmadı.
-- Yay aracı kontrollerinin `main` üzerinde geçtiği doğrulanmadı; yayından önce `main` üzerindeki CI sonucuna bakılmalıdır. Yayın kapısı kapanmadan önizleme yayımlanmamalıdır.
+1 Aralık 2026 itibarıyla `main` = `bad8bba` (#78, K4). Kanıt CI çalışmalarındadır; yerel Windows makinesinde Akıllı Uygulama Denetimi yeni derlemeleri engellediği için yerel sayım yoktur.
+
+| Kapı | `main` `bad8bba` sonucu | Kanıt |
+| --- | --- | --- |
+| Derleme | 0 hata, **39 uyarı** (nullable ve xUnit analizörü; sınıflandırma ve düzeltme PR #80'de: 0 uyarı) | [Windows CI 46258938259](https://github.com/berkdemirokk/Mono-Di-Tree-CAD/actions/runs/46258938259) |
+| Birim testleri | 5849 başarılı, 0 başarısız, 2 atlanan (boş katalog testi — PR #81 gerçek testle değiştiriyor; isteğe bağlı benchmark) | aynı çalışma |
+| Penceresiz masaüstü doğrulaması | Varsayılan kültür ve tr-TR: `PASS`, her biri 2805 kontrol | aynı çalışma, `desktop-verification` çıktısı |
+| iPhone simülatör | 136 birim, 90 UI testi başarılı (son çalışma #79 dalında, `942da91`) | [iPhone CI 46443845560](https://github.com/berkdemirokk/Mono-Di-Tree-CAD/actions/runs/46443845560) |
+| Paket | `workflow_dispatch` ile üretildi; yayın oluşturulmadı. Manifest SHA-256'ları iki ZIP ile, 966 kaynak + 415 çalışma dosyasının üye hash'leri manifestle birebir; zorunlu dosyalar mevcut; yasaklı içerik yok; Clipper2 bildirimleri kaynakla aynı (1 Aralık'ta bağımsız olarak yeniden doğrulandı). | [Windows preview release 46344226843](https://github.com/berkdemirokk/Mono-Di-Tree-CAD/actions/runs/46344226843) |
+
+Paket gözlemleri: dosya adları sürüm yerine commit kısaltmasını taşır (`TekstilCAD-Windows-x64-bad8bbaa0eb1.zip`); çalışma ZIP'inde 7 `.pdb` hata ayıklama dosyası vardır; ürün lisansı ya da README yoktur, yalnız üçüncü taraf bildirimleri vardır.
+
+Tarihsel notlar (15–16 Kasım 2026, yay aracı kontrolleri ve #47) artık güncel değildir; yay aracı kontrolleri yeni adlarıyla (ör. “Arc keeps one analytic arc whose preview starts within 1e-9 mm of the chosen start”) bugün `main` doğrulamasında geçmektedir.
 
 ## Önizleme için açık kararlar
 
@@ -37,3 +47,4 @@ Penceresiz masaüstü doğrulaması CI'da da çalışır: `windows-ci.yml` her `
 - **Kod imzası:** paketler imzasızdır. Windows SmartScreen uyarı verir; Akıllı Uygulama Denetimi (Smart App Control) açık bilgisayarlarda imzasız dosyalar hiç çalışmayabilir. İmza sertifikası alınana kadar bu, sürüm notlarında açıkça yazılmalıdır.
 - **Kurulum ve güncelleme:** yalnız ZIP vardır; yükleyici, kaldırma ve güncelleme yoktur.
 - **Gerçek kullanıcı kabulü:** görünür pencereyle fare/klavye kabulü, DPI/çoklu ekran ve ekran okuyucu denemesi yapılmadı.
+- **Microsoft Store / MSIX:** depoda MSIX paketleme projesi ya da `Package.appxmanifest` yoktur; Store hesabının açıldığı ve Türkiye'den bireysel hesabın uygunluğu doğrulanmadı (K3). Store yolu seçilirse paket kimliği, yayıncı adı ve veri klasörü (`%LOCALAPPDATA%\TekstilCAD\Studio`) MSIX sanallaştırmasıyla birlikte ayrıca denenmelidir. Ayrıntı: [Sürüm notları ve yayın engelleri](RELEASE_NOTES.md).
