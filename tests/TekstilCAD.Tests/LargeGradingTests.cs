@@ -26,7 +26,8 @@ public class LargeGradingTests
             Assert.Equal(long.MinValue,BitConverter.DoubleToInt64Bits(loaded.Project.Pieces[0].Notches![0].Position.Y));
             var outputs=GradingEngine.GenerateSizes(loaded.Project.Pieces[0],loaded.Project.GradingRules[0].Deltas,[new GradeSize("L",1)]);
             var result=Assert.Single(outputs);Assert.Equal(source.Points.Count,result.Points.Count);Assert.Equal(new Point2(1000.001,0),result.Points[0]);
-            Assert.Equal(result.Points[0],result.Notches!.Single().Position);
+            Assert.NotNull(result.Notches);
+            Assert.Equal(result.Points[0],result.Notches.Single().Position);
             Assert.Equal(long.MinValue,BitConverter.DoubleToInt64Bits(result.Notches[0].Position.Y));
             var session=new DocumentSession(loaded.Project);Assert.True(session.Execute(doc=>doc.Pieces.Add(result),ProjectStorage.Validate));
             var saved=session.Document.Clone();var savedVersion=ProjectStorage.SaveIfUnchanged(saved,path,loaded.Version);

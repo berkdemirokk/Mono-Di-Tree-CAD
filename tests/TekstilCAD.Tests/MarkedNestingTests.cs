@@ -29,7 +29,8 @@ public sealed class MarkedNestingTests
         Assert.True(DocumentSession.ContentEquals(result.Nesting.Layout,loaded));
         foreach(var copy in result.Nesting.Layout.Pieces)
         {
-            Assert.Equal(new[]{0,2},copy.Notches!.Select(m=>m.VertexIndex));
+            Assert.NotNull(copy.Notches);
+            Assert.Equal(new[]{0,2},copy.Notches.Select(m=>m.VertexIndex));
             Assert.All(copy.Notches,m=>Assert.Equal(copy.Points[m.VertexIndex],m.Position));
             Assert.NotSame(piece.Notches,copy.Notches);
         }

@@ -11,7 +11,8 @@ public class OpenPathSplitTests
     {
         var source=Source();var before=source.Clone();var (a,b)=OpenPathSplit.Split(source,1);
         Assert.Equal(source.Points.Take(2),a.Points);Assert.Equal(source.Points.Skip(1),b.Points);
-        Assert.Equal(1,a.Notches!.Single().VertexIndex);Assert.Equal(new[] { 0,2 },b.Notches!.Select(mark=>mark.VertexIndex));
+        Assert.NotNull(a.Notches);Assert.NotNull(b.Notches);
+        Assert.Equal(1,a.Notches.Single().VertexIndex);Assert.Equal(new[] { 0,2 },b.Notches.Select(mark=>mark.VertexIndex));
         Assert.NotSame(source.Notches![0],a.Notches[0]);Assert.Null(a.Metadata);Assert.Null(b.Grainline);
         a.Points[0]=new(99,99);a.Notches[0].Position=new(88,88);
         Assert.True(DocumentSession.ContentEquals(new ProjectDocument { Pieces=[source] },new ProjectDocument { Pieces=[before] }));

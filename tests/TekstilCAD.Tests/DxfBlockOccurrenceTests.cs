@@ -131,7 +131,7 @@ public sealed class DxfBlockOccurrenceTests
         var result=DxfBlockDefinitionPointMapping.CreateProject(import,new MemoryStream(bytes),
             [new(link.BlockHeaderOrdinal!.Value,link.PieceId,point.SourceOrdinal,0)],"source.dxf",true);
         var reloaded=ProjectStorage.DeserializeProject(Encoding.UTF8.GetBytes(ProjectStorage.SerializeProject(result.WorkingCopy)));
-        var warning=Assert.Single(reloaded.ImportProvenance!.Warnings.Where(w=>w.Contains("POINT katmanı")));
+        var warning=Assert.Single(reloaded.ImportProvenance!.Warnings,w=>w.Contains("POINT katmanı"));
         Assert.Contains(@"B\u003B POINT 123\u005CU+202E",warning);
         Assert.DoesNotContain("B; POINT 123",warning);
         var escape=typeof(DxfBlockDefinitionPointMapping).GetMethod("EscapeAuditText",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static)!;

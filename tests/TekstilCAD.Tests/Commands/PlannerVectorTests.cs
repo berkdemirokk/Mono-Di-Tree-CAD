@@ -443,7 +443,7 @@ public sealed class PlannerVectorTests
         Assert.Equal(20, box.MinX, 9);
         Assert.Equal(20, box.MinY, 9);
         Assert.True(rectangle.Closed);
-        Assert.Equal(1, PlanOf("100'lük kare", "B0").EditedDocument()!.Pieces.Count);
+        Assert.Single(PlanOf("100'lük kare", "B0").EditedDocument()!.Pieces);
         var line = PlanOf("80 dikey çizgi", "B0").EditedDocument()!.Pieces.Single();
         Assert.False(line.Closed);
         Assert.Equal(0, Geometry.Bounds(line.Points).Width, 9);

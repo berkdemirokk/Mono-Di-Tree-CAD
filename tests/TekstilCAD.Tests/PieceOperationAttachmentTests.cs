@@ -23,7 +23,8 @@ public sealed class PieceOperationAttachmentTests
 
     private static void AssertNotchesOnTheirVertices(PatternPiece piece)
     {
-        Assert.Equal([1, 3], piece.Notches!.Select(n => n.VertexIndex));
+        Assert.NotNull(piece.Notches);
+        Assert.Equal([1, 3], piece.Notches.Select(n => n.VertexIndex));
         foreach (var notch in piece.Notches) Assert.Equal(piece.Points[notch.VertexIndex], notch.Position);
     }
 
