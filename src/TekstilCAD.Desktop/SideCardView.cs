@@ -104,8 +104,8 @@ internal sealed class SideCardView : Border
             var width = MeasurementInput.Format(bounds.MaxX - bounds.MinX); var height = MeasurementInput.Format(bounds.MaxY - bounds.MinY);
             var left = MeasurementInput.Format(bounds.MinX); var top = MeasurementInput.Format(bounds.MinY);
             pieceName.Text = MainWindow.DisplayName(selected.Name); pieceName.ToolTip = pieceName.Text;
-            SetTile(widthTile, "Genişlik", width + " mm", "genişliği " + width + " yap");
-            SetTile(heightTile, "Yükseklik", height + " mm", "boyu " + height + " yap");
+            SetTile(widthTile, "Genişlik", width + " mm", "genişliği " + FillLength(bounds.MaxX - bounds.MinX) + " yap");
+            SetTile(heightTile, "Yükseklik", height + " mm", "boyu " + FillLength(bounds.MaxY - bounds.MinY) + " yap");
             SetTile(positionTile, "Konum", "soldan " + left + " mm, yukarıdan " + top + " mm", "25 sağa taşı");
         }
 
@@ -156,6 +156,14 @@ internal sealed class SideCardView : Border
             startPanel.Children.Add(button);
         }
     }
+
+    /// <summary>
+    /// Command-box text for a tile length. The unit is written out because a bare number in the command box means
+    /// centimetres (owner decision K4) while the tile shows millimetres. Rounded to 0.01 mm so the parser accepts it:
+    /// it refuses float noise beyond six decimals and three-decimal values that read like "1.500".
+    /// </summary>
+    private static string FillLength(double mm) =>
+        TekstilCAD.Core.Commands.TurkishText.FormatNumber(Math.Round(mm, 2, MidpointRounding.AwayFromZero)) + " mm";
 
     private void SetTile(Button tile, string label, string value, string typed)
     {
