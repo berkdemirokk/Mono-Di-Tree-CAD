@@ -532,22 +532,24 @@ public static partial class CommandParser
         return ParseResult.Understood(new UndoCommand((int)v));
     }
 
-    private static ParseResult ParseSeam(State s) => ParseHandoffWithLength(s, SeamAllowed, 2);
+    private static ParseResult ParseSeam(State s) => s.Items.Any(t => t.Kind == TokKind.Word && SeamWindowWords.Contains(t.Text))
+        ? ParseHandoffWithLength(s, SeamWindowAllowed, 2, windowRequested: true)
+        : ParseHandoffWithLength(s, SeamAllowed, 2);
 
     private static ParseResult ParseMarker(State s) => ParseHandoffWithLength(s, MarkerAllowed, 3);
 
-    private static ParseResult ParseHandoffWithLength(State s, HashSet<string> allowed, int tab)
+    private static ParseResult ParseHandoffWithLength(State s, HashSet<string> allowed, int tab, bool windowRequested = false)
     {
         var refusal = Preflight(s, allowed, actsOnSelection: false);
         if (refusal is not null) return refusal;
         var groups = NumberGroups(s.Items);
-        if (groups.Count == 0) return ParseResult.Understood(new HandoffCommand(HandoffTarget.TextileTools, tab));
+        if (groups.Count == 0) return ParseResult.Understood(new HandoffCommand(HandoffTarget.TextileTools, tab, WindowRequested: windowRequested));
         if (groups.Count > 1) return Unrecognized(s);
         var meas = ToMeas(groups[0]);
         if (meas is null) return Unrecognized(s);
         var (values, bad) = ResolveMeasures(s, new[] { meas }, new MeasureRules());
         if (bad is not null) return bad;
-        return ParseResult.Understood(new HandoffCommand(HandoffTarget.TextileTools, tab, values![0]));
+        return ParseResult.Understood(new HandoffCommand(HandoffTarget.TextileTools, tab, values![0], WindowRequested: windowRequested));
     }
 
     private static ParseResult ParseMeta(State s)
