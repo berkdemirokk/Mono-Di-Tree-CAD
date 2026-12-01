@@ -4331,7 +4331,7 @@ internal static class DesktopVerification
                     Check(pagedReview.SampleSelector.SelectedIndex==-1 && !pagedReview.SampleSelector.IsEnabled && pagedReview.GeometryComparison.ZoomFactorForVerification==1,
                         "Changing HPGL sample page clears the old local selection while loading",checks);
                 }
-                finally { pageRelease.Set();pagedReview.BeforePieceReviewForVerification=null; }
+                finally { pageRelease.Set();pagedReview.BeforePieceReviewForVerification=null;PumpUntil(()=>pageTask.IsCompleted); }
             }
             PumpUntil(()=>pageTask.IsCompleted);pageTask.GetAwaiter().GetResult();
             Check(pagedReview.PageStatus.Text.Contains("Örnekler: 21–40 /") && pagedReview.PreviousPageButton.IsEnabled,
