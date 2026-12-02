@@ -27,19 +27,13 @@ public partial class MainWindow
     private sealed partial class SimpleViewController
     {
         private static readonly string[] StepIds = ["draw", "size", "move", "undo", "save", "reopen", "name", "seam", "export"];
-        // PatternTools.Offset names the piece it creates "<source> · dikiş payı …" (always the last " · " part). A graded copy of
-        // such a piece ends with " · <size>" instead and is not a new seam allowance.
-        private static bool IsSeamAllowancePiece(PatternPiece piece)
-        {
-            var at = piece.Name.LastIndexOf(" · ", StringComparison.Ordinal);
-            return at >= 0 && piece.Name.AsSpan(at + 3).StartsWith("dikiş payı ", StringComparison.Ordinal);
-        }
         private FirstStepsTracker steps = FirstStepsTracker.Fresh;
         private List<string> recent = [];
         private bool recentExists, firstLaunch, observed;
         private Guid? exampleEpoch;
         private Guid prevEpoch, prevSelected;
-        private int prevPieces, prevUndo, prevRedo;
+        private int prevPieces;
+        private long prevCommits, prevUndone, prevRedone;
         private bool prevUnsaved;
         private string? prevFile, prevSelectedName;
         private Bounds2 prevBounds;
@@ -120,8 +114,10 @@ public partial class MainWindow
             var epoch = w.projectEpoch; var pieces = w.Document.Pieces.Count;
             var selected = w.Selected is { Points.Count: > 0 } piece ? piece : null;
             var bounds = selected is null ? default : Geometry.Bounds(selected.Points);
-            var unsaved = w.HasUnsavedDocumentWork; var file = w.filePath; var undo = w.session.UndoCount; var redo = w.session.RedoCount;
-            var pieceIds = w.Document.Pieces.Select(p => p.Id).ToHashSet();
+            var unsaved = w.HasUnsavedDocumentWork; var file = w.filePath;
+            // The session's own counters, not the history sizes: at the history cap a redo leaves UndoCount unchanged.
+            var commits = w.session.CommittedEdits; var undone = w.session.UndoneSteps; var redone = w.session.RedoneSteps;
+            var documentChanged = !observed || epoch != prevEpoch || commits != prevCommits || undone != prevUndone || redone != prevRedone;
             if (observed)
             {
                 if (epoch != prevEpoch)
@@ -130,18 +126,20 @@ public partial class MainWindow
                 }
                 else
                 {
-                    var stepBack = undo < prevUndo && redo > prevRedo;
-                    var moved = undo < prevUndo || redo > prevRedo;
+                    var stepBack = undone != prevUndone;
+                    var moved = stepBack || redone != prevRedone;
+                    // A committed edit (never an undo or redo) since the last refresh.
+                    var committed = !moved && commits != prevCommits;
                     if (stepBack) Record(FirstStepEvent.UndoDone);
                     if (!moved)
                     {
                         if (pieces > prevPieces) Record(FirstStepEvent.PieceDrawn);
                         // Seen on the added piece itself, so any window or command that commits a seam-allowance piece counts.
-                        if (w.Document.Pieces.Any(p => !prevPieceIds.Contains(p.Id) && IsSeamAllowancePiece(p)))
+                        if (committed && w.Document.Pieces.Any(p => !prevPieceIds.Contains(p.Id) && SeamAllowanceName.IsCreatedByOffset(p.Name)))
                             Record(FirstStepEvent.SeamAllowanceAdded);
                         if (selected is not null && selected.Id == prevSelected)
                         {
-                            if (!string.Equals(selected.Name, prevSelectedName, StringComparison.Ordinal)) Record(FirstStepEvent.PieceRenamed);
+                            if (committed && !string.Equals(selected.Name, prevSelectedName, StringComparison.Ordinal)) Record(FirstStepEvent.PieceRenamed);
                             var sizeChanged = Math.Abs((bounds.MaxX - bounds.MinX) - (prevBounds.MaxX - prevBounds.MinX)) > 1e-9 || Math.Abs((bounds.MaxY - bounds.MinY) - (prevBounds.MaxY - prevBounds.MinY)) > 1e-9;
                             var positionChanged = Math.Abs(bounds.MinX - prevBounds.MinX) > 1e-9 || Math.Abs(bounds.MinY - prevBounds.MinY) > 1e-9;
                             if (sizeChanged) Record(FirstStepEvent.SizeChanged); else if (positionChanged) Record(FirstStepEvent.PieceMoved);
@@ -151,9 +149,11 @@ public partial class MainWindow
                     else if (file is not null && file != prevFile) NoteFile(file);
                 }
             }
-            (observed, prevEpoch, prevPieces, prevSelected, prevBounds, prevUnsaved, prevFile, prevUndo, prevRedo) =
-                (true, epoch, pieces, selected?.Id ?? Guid.Empty, bounds, unsaved, file, undo, redo);
-            (prevSelectedName, prevPieceIds) = (selected?.Name, pieceIds);
+            (observed, prevEpoch, prevPieces, prevSelected, prevBounds, prevUnsaved, prevFile) =
+                (true, epoch, pieces, selected?.Id ?? Guid.Empty, bounds, unsaved, file);
+            (prevSelectedName, prevCommits, prevUndone, prevRedone) = (selected?.Name, commits, undone, redone);
+            // The ids are only needed to find a newly added piece, so they are taken again only when the document changed.
+            if (documentChanged) prevPieceIds = w.Document.Pieces.Select(p => p.Id).ToHashSet();
         }
 
         private GuideSituation Situation(PatternPiece? selected, int pieceCount) => new()
@@ -165,7 +165,9 @@ public partial class MainWindow
             IsFirstLaunch = firstLaunch, ActiveToolName = w.ActiveTool, HasPendingDrawing = w.canvas.HasPendingDrawing,
             SelectedCanResize = selected is not null && w.IsPlainRectangle(selected),
             ExampleLoaded = exampleEpoch == w.projectEpoch && w.filePath is null, HasTriedEditing = steps.HasTriedEditing,
-            NextFirstStep = steps.NextPending,
+            // A dismissed list ("Gizle") leaves the guide exactly as it was before the list continued.
+            NextFirstStep = steps.IsDismissed ? null : steps.NextPending,
+            SelectedPieceName = selected?.Name,
         };
 
         private string? RecentName => recentExists && recent.Count > 0 ? Path.GetFileName(recent[0]) : null;

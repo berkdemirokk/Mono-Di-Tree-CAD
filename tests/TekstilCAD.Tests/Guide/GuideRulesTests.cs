@@ -157,6 +157,12 @@ public sealed class GuideRulesTests
         { "reopen still pending keeps the saved sentence", Continuing with { NextFirstStep = FirstStep.ReopenFile }, "selected-saved" },
         { "all nine done keeps the saved sentence", Continuing with { NextFirstStep = null }, "selected-saved" },
         { "an unknown next item keeps the saved sentence", Continuing with { NextFirstStep = (FirstStep)99 }, "selected-saved" },
+        { "a piece already called ön beden is offered another name", Continuing with { NextFirstStep = FirstStep.NamePiece, SelectedPieceName = "ön beden" }, "continue-name-other" },
+        { "ön beden is compared without case or accents", Continuing with { NextFirstStep = FirstStep.NamePiece, SelectedPieceName = "  ON   BEDEN " }, "continue-name-other" },
+        { "another name keeps the ön beden suggestion", Continuing with { NextFirstStep = FirstStep.NamePiece, SelectedPieceName = "Parça 1" }, "continue-name" },
+        { "a longer name containing ön beden keeps the suggestion", Continuing with { NextFirstStep = FirstStep.NamePiece, SelectedPieceName = "ön beden sol" }, "continue-name" },
+        { "the piece name is ignored for the seam step", Continuing with { NextFirstStep = FirstStep.AddSeamAllowance, SelectedPieceName = "ön beden" }, "continue-seam" },
+        { "the piece name is ignored without a selection", Some with { FilePathKnown = true, HasTriedEditing = true, NextFirstStep = FirstStep.NamePiece, SelectedPieceName = "ön beden" }, "pick-piece" },
     };
 
     [Theory]
@@ -198,7 +204,7 @@ public sealed class GuideRulesTests
             "save-changes", "save-first-time",
             "tool-leave",
             "example-pick", "example-try",
-            "selected-first-edit", "continue-name", "continue-seam", "continue-output", "selected-saved", "selected-edit",
+            "selected-first-edit", "continue-name", "continue-name-other", "continue-seam", "continue-output", "selected-saved", "selected-edit",
             "pick-piece",
         ];
         Assert.Equal(expected, GuideRules.Rules.Select(r => r.Id).ToArray());
@@ -235,6 +241,8 @@ public sealed class GuideRulesTests
             "120 x 80 dikdörtgen", "150 çizgi", "25 sağa taşı", "genişliği 95 yap", "projeyi kaydet", "80 x 60 dikdörtgen",
             // Plan item 3.7 (C17 rename, seam allowance, selected-piece A4); GuideContinuationTests parses each with CommandParser.
             "adı ön beden olsun", "1 cm dikiş payı", "a4 pdf yap",
+            // For a piece already called "ön beden" (GuideContinuationNamingTests parses it with CommandParser).
+            "adı arka beden olsun",
         };
         foreach (var rule in GuideRules.Rules.Where(r => r.SuggestedCommand is not null))
         {
@@ -246,14 +254,15 @@ public sealed class GuideRulesTests
         }
     }
 
-    // Every combination of the situation facts: 2 counts x 7 tools x 2^11 booleans x resize x 3 preview kinds x 4 next first steps.
+    // Every combination of the situation facts: 2 counts x 7 tools x 2^11 booleans x resize x 3 preview kinds x 5 (next first step, selected name) pairs.
     private static IEnumerable<GuideSituation> AllSituations()
     {
         string?[] tools = [null, "Seç", "Çizgi", "Nokta nokta çiz", "Dikdörtgen", "Eğri", "Yay"];
         int[] counts = [-1, 2];
         GuidePreviewKind[] kinds = [GuidePreviewKind.Normal, GuidePreviewKind.Danger, GuidePreviewKind.Question];
-        FirstStep?[] nexts = [null, FirstStep.NamePiece, FirstStep.AddSeamAllowance, FirstStep.Export];
-        foreach (var next in nexts)
+        (FirstStep? Next, string? Name)[] nexts =
+            [(null, null), (FirstStep.NamePiece, null), (FirstStep.NamePiece, "Ön beden"), (FirstStep.AddSeamAllowance, null), (FirstStep.Export, null)];
+        foreach (var (next, pieceName) in nexts)
         foreach (var count in counts)
         foreach (var tool in tools)
         foreach (var kind in kinds)
@@ -278,11 +287,12 @@ public sealed class GuideRulesTests
                 ExampleLoaded = (bits & 512) != 0,
                 HasTriedEditing = (bits & 1024) != 0,
                 NextFirstStep = next,
+                SelectedPieceName = pieceName,
             };
         }
     }
 
-    private const int AllSituationCount = 4 * 2 * 7 * 3 * 2 * (1 << 11);
+    private const int AllSituationCount = 5 * 2 * 7 * 3 * 2 * (1 << 11);
 
     [Fact]
     public void Every_situation_maps_to_exactly_one_known_step_deterministically()
@@ -365,7 +375,17 @@ public sealed class GuideRulesTests
             if (id.StartsWith("continue-", StringComparison.Ordinal))
             {
                 Assert.True(selected && !s.HasUnsavedChanges && s.FilePathKnown);
-                Assert.Equal(id switch { "continue-name" => FirstStep.NamePiece, "continue-seam" => FirstStep.AddSeamAllowance, _ => FirstStep.Export }, s.NextFirstStep);
+                Assert.Equal(id switch { "continue-name" or "continue-name-other" => FirstStep.NamePiece, "continue-seam" => FirstStep.AddSeamAllowance, _ => FirstStep.Export }, s.NextFirstStep);
+                Assert.Equal(id == "continue-name-other", s.SelectedPieceName is not null && s.NextFirstStep == FirstStep.NamePiece);
+            }
+            // The selected piece's name only ever switches the naming suggestion to its other wording.
+            if (!selected)
+            {
+                Assert.Equal(id, GuideRules.NextStep(s with { SelectedPieceName = s.SelectedPieceName is null ? "Ön beden" : null }).Id);
+            }
+            else if (s.SelectedPieceName is null)
+            {
+                Assert.Equal(id == "continue-name" ? "continue-name-other" : id, GuideRules.NextStep(s with { SelectedPieceName = "Ön beden" }).Id);
             }
             // Without a next item after the first six, NextFirstStep changes nothing.
             if (s.NextFirstStep is null)

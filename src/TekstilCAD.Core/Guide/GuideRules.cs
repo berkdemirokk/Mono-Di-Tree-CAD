@@ -56,7 +56,8 @@ public static class GuideRules
         GuidePreviewKind PreviewKind,
         bool Example,
         bool Tried,
-        FirstStep? Next);
+        FirstStep? Next,
+        bool NamedLikeExample);
 
     private sealed record Rule(string Id, string Condition, string Sentence, string? Command, Func<Facts, bool> Applies);
 
@@ -151,6 +152,10 @@ public static class GuideRules
         // unsaved work is saved first (the save rules above win once editing was tried).
         new("continue-name", "The first six steps are done, naming is next, a piece is selected and everything is saved to a file.",
             "Parçaya ad vermek için yazın: adı ön beden olsun.", "adı ön beden olsun",
+            f => f.Selected && !f.Dirty && f.HasPath && f.Next == FirstStep.NamePiece && !f.NamedLikeExample),
+        // The same step for a piece already called "ön beden": that rename would be refused as "no change".
+        new("continue-name-other", "As continue-name, but the selected piece is already called ön beden.",
+            "Parçaya ad vermek için yazın: adı arka beden olsun.", "adı arka beden olsun",
             f => f.Selected && !f.Dirty && f.HasPath && f.Next == FirstStep.NamePiece),
         new("continue-seam", "Naming is done, the seam allowance is next, a piece is selected and everything is saved to a file.",
             "Dikiş payı vermek için yazın: 1 cm dikiş payı.", "1 cm dikiş payı",
@@ -196,7 +201,8 @@ public static class GuideRules
             PreviewKind: situation.PendingPreviewKind,
             Example: situation.ExampleLoaded && !situation.FilePathKnown && !noPieces,
             Tried: situation.HasTriedEditing,
-            Next: situation.NextFirstStep);
+            Next: situation.NextFirstStep,
+            NamedLikeExample: selected && IsExampleName(situation.SelectedPieceName));
         foreach (var rule in Table)
         {
             if (rule.Applies(facts))
@@ -206,6 +212,14 @@ public static class GuideRules
         }
         // Unreachable: the last rule always applies.
         throw new InvalidOperationException("Guide rule table has no fallback.");
+    }
+
+    // "ön beden", compared like the command box compares words: no case, no Turkish accents, spaces collapsed.
+    private static bool IsExampleName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 64) return false;
+        var words = TekstilCAD.Core.Commands.TurkishText.Fold(name).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return words is ["on", "beden"];
     }
 
     /// <summary>
