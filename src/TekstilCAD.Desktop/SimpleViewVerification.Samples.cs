@@ -149,7 +149,9 @@ internal static partial class SimpleViewVerification
         var state = view.State;
         if (confirm && state == CommandBarState.Preview) view.HandleKey(Key.Enter, ModifierKeys.None);
         else if (confirm && state == CommandBarState.DangerPreview) GuideClick(view.DangerButton);
-        Invoke(window, "Refresh");
+        // Refresh only after applying: a window refresh tells the box its context changed, which drops a shown preview on
+        // purpose (a stale plan must not apply), so refreshing here would turn the caller's own Enter into a new preview.
+        if (confirm) Invoke(window, "Refresh");
         return state;
     }
 
