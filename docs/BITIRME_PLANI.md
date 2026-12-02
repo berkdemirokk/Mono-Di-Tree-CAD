@@ -131,10 +131,14 @@ Bölüm 1'deki tablo 16 Kasım durumudur. O günden bu yana `main`'e birleşenle
 | 3.2 Proje adı | İlk kayıtta adsız proje dosya adını alır; “projenin adı … olsun” komutu ayrıca çalışır. | #62 |
 | 3.3 Yazarak gerçek parça | `yamuk alt 60 cm üst 40 cm yükseklik 50 cm` | #64 |
 | 3.4 Her parçada ölçü değiştirme | Güvenli kapalı doğrusal çokgenler komutla ölçeklenir (önizleme, onay, tek geri alma). | #73 |
-| 3.5 Dikiş payı gerçek komut | **Açık.** `1 cm dikiş payı` bugün Tekstil araçları penceresini 10 mm değeriyle açar; tuvalde önizleme ve tek adımlı onay yoktur. | — |
+| 3.5 Dikiş payı gerçek komut | Tuvalde önizleme, onay, tek geri alma adımı; düz kenarlı kapalı parçalarda. Desteklenmeyen ya da 256 noktadan büyük parçada gerekçeli ret ve pencere düğmesi. | #86 |
 | 3.6 Çıktı al | Seçili parça A4 PDF; özel katmandaki seçili parçalar DXF ve A4. | #74 |
 
-Sıradaki iş: 3.5 (dikiş payı önizleme ve onay). Kabul kontrolü ayrı ajan tarafından önce yazılır.
+| 3.7 Rehberin devamı | “İlk adımlar” 9 adım: ad ver, dikiş payı, çıktı al eklendi; yalnız gerçek işlemle işaretlenir. | #88 |
+
+Ayrıca: derleme uyarıları 39 → 0 (#80), katalog örnekleri gerçek ayrıştırıcıyla denetleniyor (#81), K4 metin tutarsızlıkları (#82, #84), paketleme (#87).
+
+Sıradaki işler: 3.9 (2–3 örnek kalıp), 3.8 (“Deneysel” etiketleri; #84 birleşince). Kabul kontrolü ayrı ajan tarafından önce yazılır.
 
 ### İlk sürümden sonraki sıra
 
