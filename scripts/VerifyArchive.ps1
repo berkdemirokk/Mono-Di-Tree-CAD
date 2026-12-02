@@ -2,6 +2,8 @@
 param(
     [Parameter(Mandatory)][string]$SourceArchive,
     [string]$RuntimeArchive,
+    # When given, OKUBENI.txt must name this product version.
+    [string]$ExpectedVersion,
     [switch]$BuildExtractedSource
 )
 $ErrorActionPreference = 'Stop'
@@ -28,8 +30,33 @@ function Test-Zip([string]$Path, [string[]]$Required, [bool]$IsSource) {
     } finally { $zip.Dispose() }
 }
 $result = [ordered]@{ source=(Test-Zip $SourceArchive $requiredSource $true); cleanBuild='not requested' }
+function Read-ZipText([string]$Path, [string]$Member) {
+    $zip = [IO.Compression.ZipFile]::OpenRead([IO.Path]::GetFullPath($Path))
+    try {
+        $entry = $zip.GetEntry($Member)
+        if (!$entry) { throw "Required archive member missing: $Member" }
+        $reader = New-Object IO.StreamReader($entry.Open(), (New-Object Text.UTF8Encoding($false)), $true)
+        try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+    } finally { $zip.Dispose() }
+}
 if ($RuntimeArchive) {
-    $result.runtime = Test-Zip $RuntimeArchive @('TekstilCAD.Studio.exe','coreclr.dll','hostfxr.dll','PresentationFramework.dll','Clipper2Lib.dll','CLIPPER2-LICENSE.txt','THIRD_PARTY_NOTICES.txt') $false
+    $result.runtime = Test-Zip $RuntimeArchive @('TekstilCAD.Studio.exe','coreclr.dll','hostfxr.dll','PresentationFramework.dll','Clipper2Lib.dll','CLIPPER2-LICENSE.txt','THIRD_PARTY_NOTICES.txt','OKUBENI.txt','TekstilCAD.Studio.pdb') $false
+    # Symbols ship next to the binaries so crash reports keep file and line numbers; each must belong to a shipped binary.
+    foreach ($name in @($result.runtime.members.Keys)) {
+        if ($name -notmatch '(?i)(^|/)TekstilCAD[^/]*\.pdb$') { continue }
+        $stem = $name.Substring(0, $name.Length - 4)
+        if (!$result.runtime.members.Contains("$stem.dll") -and !$result.runtime.members.Contains("$stem.exe")) { throw "Symbols without a matching runtime binary: $name" }
+    }
+    # The Turkish notice must be filled in, link-free and state the essentials. Turkish letters are
+    # written as code points: Windows PowerShell 5.1 reads a script without a byte order mark as ANSI.
+    $dotless = [string][char]0x0131; $uUmlaut = [string][char]0x00FC
+    $readme = Read-ZipText $RuntimeArchive 'OKUBENI.txt'
+    if ($readme.Contains('{{')) { throw 'OKUBENI.txt has an unfilled placeholder.' }
+    if ($readme -match '(?i)https?:|www\.') { throw 'OKUBENI.txt must not contain links.' }
+    foreach ($phrase in @('TekstilCAD.Studio.exe',"imzas${dotless}z",'SmartScreen',"Kal${dotless}plar${dotless}m",'%LOCALAPPDATA%\TekstilCAD\Studio')) {
+        if (!$readme.Contains($phrase)) { throw "OKUBENI.txt does not mention: $phrase" }
+    }
+    if ($ExpectedVersion -and !$readme.Contains("S${uUmlaut}r${uUmlaut}m $ExpectedVersion ")) { throw "OKUBENI.txt does not name version $ExpectedVersion." }
     # Published notices must be the same files reviewed in the source archive.
     foreach ($notice in @('CLIPPER2-LICENSE.txt','THIRD_PARTY_NOTICES.txt')) {
         if ($result.runtime.members[$notice] -ne $result.source.members["src/TekstilCAD.Patterns/$notice"]) {
