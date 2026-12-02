@@ -31,6 +31,8 @@ public partial class MainWindow
         private List<string> recent = [];
         private bool recentExists, firstLaunch, observed;
         private Guid? exampleEpoch;
+        // The project epoch in which "Hazır örneği aç" offered the sample choice; any other project closes it.
+        private Guid? sampleChoiceEpoch;
         private Guid prevEpoch, prevSelected;
         private int prevPieces;
         private long prevCommits, prevUndone, prevRedone;
@@ -57,7 +59,7 @@ public partial class MainWindow
             RefreshRecentExists();
         }
 
-        private SideCardView BuildCard() => new(text => commandBar!.SetText(text), RunStartTask, DismissFirstSteps);
+        private SideCardView BuildCard() => new(text => commandBar!.SetText(text), RunStartTask, sample => LoadExample(sample), CloseSampleChoice, DismissFirstSteps);
 
         private static FirstStepsTracker TrackerFrom(IEnumerable<string> ids)
         {
@@ -175,7 +177,10 @@ public partial class MainWindow
         private void UpdateCard(PatternPiece? selected, int pieceCount, bool unsaved)
         {
             var situation = Situation(selected, pieceCount);
-            card!.Update(GuideRules.NextStep(situation), StartTasks.For(situation, RecentName), selected, pieceCount, steps);
+            var tasks = StartTasks.For(situation, RecentName);
+            // The sample choice lasts only while a sample may still be opened into this same clean, empty project.
+            if (sampleChoiceEpoch != w.projectEpoch || !tasks.Any(t => t.Id == "try-example" && t.Enabled)) sampleChoiceEpoch = null;
+            card!.Update(GuideRules.NextStep(situation), tasks, sampleChoiceEpoch is null ? null : SamplePatterns.All, selected, pieceCount, steps);
         }
 
         private void RunStartTask(StartTask task)
@@ -186,7 +191,7 @@ public partial class MainWindow
                 {
                     case "type-size": commandBar!.SetText(task.SuggestedCommand ?? "120 x 80 dikdörtgen"); break;
                     case "open-file": RaiseClick("Aç…"); break;
-                    case "try-example": LoadExample(); break;
+                    case "try-example": OfferSamples(); break;
                     case "continue-last": ContinueLast(); break;
                 }
             }
@@ -196,17 +201,48 @@ public partial class MainWindow
             }
         }
 
-        // Loads the built-in example only into a clean, empty project (the one place a project changes without a preview).
-        internal bool LoadExample()
+        // True when a sample may be opened now (a clean, empty project); otherwise says why in the status line.
+        private bool ExampleAllowed()
         {
             var situation = Situation(null, w.Document.Pieces.Count);
             var task = StartTasks.For(situation, RecentName).FirstOrDefault(t => t.Id == "try-example");
-            if (task is not { Enabled: true })
+            if (task is { Enabled: true }) return true;
+            w.SetStatus(task?.DisabledReason ?? "Örnek yalnızca boş, yeni bir projede açılır.");
+            return false;
+        }
+
+        // "Hazır örneği aç": shows the sample choice in the side card; the project is not changed.
+        private void OfferSamples()
+        {
+            if (!ExampleAllowed())
             {
-                w.SetStatus(task?.DisabledReason ?? "Örnek yalnızca boş, yeni bir projede açılır.");
+                sampleChoiceEpoch = null;
+                w.Refresh();
+                return;
+            }
+            sampleChoiceEpoch = w.projectEpoch;
+            w.Refresh();
+        }
+
+        // "Örnek seçmekten vazgeç": back to the start tasks; the project is not changed.
+        private void CloseSampleChoice()
+        {
+            sampleChoiceEpoch = null;
+            w.Refresh();
+        }
+
+        // Loads a sample (the body sample when none is named) only into a clean, empty project, as a new unsaved project with an
+        // empty history (the one place a project changes without a preview). A choice clicked after the project changed is refused.
+        internal bool LoadExample(SamplePattern? sample = null)
+        {
+            if (!ExampleAllowed())
+            {
+                sampleChoiceEpoch = null;
+                w.Refresh();
                 return false;
             }
-            w.LoadDocument(Sample());
+            sampleChoiceEpoch = null;
+            w.LoadDocument((sample ?? SamplePatterns.All[0]).Build());
             exampleEpoch = w.projectEpoch;
             w.SetStatus("Hazır örnek açıldı; kaydederseniz yeni bir proje olur.");
             w.Refresh();
