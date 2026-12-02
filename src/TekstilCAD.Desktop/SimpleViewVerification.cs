@@ -53,6 +53,7 @@ internal static partial class SimpleViewVerification
             VerifyRenders(reportPath, checks);
             VerifySideCard(reportPath, checks);
             VerifyGuideContinuation(reportPath, checks);
+            VerifySamplePatterns(reportPath, checks);
             VerifyNoWindowVisible(studio, checks);
         }
         finally { StudioTheme.Use(ThemePalette.Dark); }
