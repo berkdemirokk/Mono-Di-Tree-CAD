@@ -12,6 +12,9 @@ public enum FirstStep
     Undo = 3,
     Save = 4,
     ReopenFile = 5,
+    NamePiece = 6,
+    AddSeamAllowance = 7,
+    Export = 8,
 }
 
 /// <summary>What happened in the program that may tick a checklist item (or hide the list).</summary>
@@ -31,6 +34,12 @@ public enum FirstStepEvent
     ProjectReopened = 5,
     /// <summary>The person pressed "Gizle".</summary>
     Dismissed = 6,
+    /// <summary>A piece's name was changed on purpose (typed or through the name field). Not sent for undo or redo.</summary>
+    PieceRenamed = 7,
+    /// <summary>A committed change added a seam-allowance piece (the kind the seam allowance tool creates). Not sent for undo or redo.</summary>
+    SeamAllowanceAdded = 8,
+    /// <summary>An export finished writing its file. Not sent for a cancelled dialog, a declined warning or a failed write.</summary>
+    ExportCompleted = 9,
 }
 
 /// <summary>
@@ -39,7 +48,8 @@ public enum FirstStepEvent
 /// No clock, no I/O. <see cref="ToJson"/> / <see cref="FromJson"/> give a tiny versioned document the
 /// preferences file can embed as a string:
 /// <code>{"v":1,"done":["draw","size"],"hidden":false}</code>
-/// Item ids are stable: draw, size, move, undo, save, reopen. <see cref="FromJson"/> is tolerant: null, huge
+/// Item ids are stable: draw, size, move, undo, save, reopen, name, seam, export. A document written before the last three
+/// items existed simply has fewer ids and keeps its ticks. <see cref="FromJson"/> is tolerant: null, huge
 /// (over <see cref="MaxJsonLength"/>), corrupt, not-an-object, missing or unknown-version (not 1) input and
 /// documents that repeat a property name give <see cref="Fresh"/>. Inside a valid version-1 document a missing or
 /// wrongly typed "done" or "hidden" falls back to its default, and unknown item ids and unknown properties are
@@ -49,7 +59,7 @@ public enum FirstStepEvent
 public sealed class FirstStepsTracker : IEquatable<FirstStepsTracker>
 {
     /// <summary>Number of checklist items (the "n" in "İlk adımlar 0/n").</summary>
-    public const int Total = 6;
+    public const int Total = 9;
 
     /// <summary>Current JSON schema version.</summary>
     public const int JsonVersion = 1;
@@ -57,7 +67,7 @@ public sealed class FirstStepsTracker : IEquatable<FirstStepsTracker>
     /// <summary>Longest JSON text <see cref="FromJson"/> reads; longer input is treated as corrupt. A real document is under 100 characters.</summary>
     public const int MaxJsonLength = 512;
 
-    private static readonly string[] Ids = ["draw", "size", "move", "undo", "save", "reopen"];
+    private static readonly string[] Ids = ["draw", "size", "move", "undo", "save", "reopen", "name", "seam", "export"];
 
     private static readonly string[] Labels =
     [
@@ -67,6 +77,9 @@ public sealed class FirstStepsTracker : IEquatable<FirstStepsTracker>
         "Son işlemi geri alın",
         "Projeyi kaydedin",
         "Kaydettiğiniz dosyayı yeniden açın",
+        "Parçaya ad verin",
+        "Dikiş payı verin",
+        "Çıktı alın",
     ];
 
     private readonly int mask;
@@ -117,7 +130,7 @@ public sealed class FirstStepsTracker : IEquatable<FirstStepsTracker>
         }
     }
 
-    /// <summary>The header text, for example "İlk adımlar 2/6".</summary>
+    /// <summary>The header text, for example "İlk adımlar 2/9".</summary>
     public string Heading => $"İlk adımlar {DoneCount}/{Total}";
 
     /// <summary>Turkish label of an item (no terminal punctuation).</summary>
@@ -145,6 +158,9 @@ public sealed class FirstStepsTracker : IEquatable<FirstStepsTracker>
                 return IsDone(FirstStep.Save) ? Tick(FirstStep.ReopenFile) : this;
             case FirstStepEvent.Dismissed:
                 return dismissed ? this : new FirstStepsTracker(mask, true);
+            case FirstStepEvent.PieceRenamed: return Tick(FirstStep.NamePiece);
+            case FirstStepEvent.SeamAllowanceAdded: return Tick(FirstStep.AddSeamAllowance);
+            case FirstStepEvent.ExportCompleted: return Tick(FirstStep.Export);
             default:
                 return this;
         }
@@ -238,7 +254,7 @@ public sealed class FirstStepsTracker : IEquatable<FirstStepsTracker>
         }
     }
 
-    /// <summary>The stable ids of the ticked items in display order (draw, size, move, undo, save, reopen), for a preferences file that stores them as a plain array.</summary>
+    /// <summary>The stable ids of the ticked items in display order (draw, size, move, undo, save, reopen, name, seam, export), for a preferences file that stores them as a plain array.</summary>
     public IReadOnlyList<string> DoneIds
     {
         get

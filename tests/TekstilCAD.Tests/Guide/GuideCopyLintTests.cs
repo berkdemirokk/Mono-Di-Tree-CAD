@@ -109,7 +109,7 @@ public sealed class GuideCopyLintTests
     public void Heading_is_the_owner_s_wording()
     {
         Assert.Equal("Nereden başlamak istersiniz?", StartTasks.Heading);
-        Assert.Equal("İlk adımlar 0/6", FirstStepsTracker.Fresh.Heading);
+        Assert.Equal("İlk adımlar 0/9", FirstStepsTracker.Fresh.Heading);
     }
 
     [Fact]

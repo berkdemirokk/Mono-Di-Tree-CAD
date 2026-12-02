@@ -3949,6 +3949,7 @@ public partial class MainWindow : Window
     }
     private async Task RunExportAsync(ProjectDocument snapshot,string path,int format,ProjectFileVersion expected,CancellationTokenSource? cancellation,DxfPreparationStamp? hpglStamp,Func<bool>? completionCurrent,Action? beforeSelectedWrite)
     {
+        var written=false;
         try
         {
             if(format==3)
@@ -3988,6 +3989,8 @@ public partial class MainWindow : Window
             exportNotice.Text=stale?(completionCurrent is null ? "Dosya hazırlandı; proje değiştiği için önceki kopya kullanıldı." : "Dosya hazırlandı; proje veya seçim değiştiği için önceki seçimin kopyası kullanıldı."):"Dosya dışa aktarıldı.";
             exportNotice.ToolTip=path+(format==3?" · 40 birim/mm; fiziksel makine doğrulanmadı":"");
             SetStatus("Dosya dışa aktarıldı: "+path+(format==3?" · 40 birim/mm; fiziksel makine doğrulanmadı":"")+(stale?(completionCurrent is null ? " · Proje işlem sırasında değişti; dosya önceki proje kopyasından hazırlandı." : " · Proje veya seçim değişti; dosya önceki seçimin kopyasından hazırlandı."):""));
+            // Set only once the file is written and its success is reported; any exception above leaves it false.
+            written=true;
         }
         catch(OperationCanceledException) when(cancellation?.IsCancellationRequested == true)
         {
@@ -4009,6 +4012,8 @@ public partial class MainWindow : Window
             exportCancel.IsEnabled=false; exportCancel.Visibility=Visibility.Collapsed;
             if(exportCommand is not null)exportCommand.IsEnabled=Document.Pieces.Count>0;
             if(grainReviewExportCommand is not null)grainReviewExportCommand.IsEnabled=Document.Pieces.Count>0;
+            // Only a written and reported file is an output ("Çıktı alın"); a cancelled, declined or failed export leaves written false.
+            if(written)NoteOutputWritten();
         }
     }
     private void EnsureExportDoesNotReplaceOpenProject(string target)
