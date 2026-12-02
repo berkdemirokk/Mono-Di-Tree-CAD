@@ -163,8 +163,12 @@ internal sealed class SideCardView : Border
             button.ToolTip = task.Enabled ? task.Description : task.DisabledReason;
             button.Click += (_, _) => startTask(task);
             startPanel.Children.Add(button);
-            if (refocus && task.Id == "try-example") button.Focus();
+            if (refocus && task.Id == "try-example" && task.Enabled) button.Focus();
         }
+        // Coming back from the sample choice with "Hazır örneği aç" now off (the project changed meanwhile): keep keyboard focus
+        // in the card on the first task that can still be used instead of losing it with the removed choice button.
+        if (refocus && !startPanel.IsKeyboardFocusWithin)
+            startPanel.Children.OfType<Button>().FirstOrDefault(b => b.IsEnabled)?.Focus();
     }
 
     // The sample choice takes the place of the start tasks: a heading, one button per sample, then the way back. The buttons sit
