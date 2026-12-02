@@ -19,11 +19,9 @@ Ayrıca .NET kurulumu gerekmez.
 
 VERİLER NEREDE TUTULUR
 - Projeler: varsayılan olarak Belgeler\Kalıplarım klasörüne kaydedilir
-  (klasör ilk kayıtta oluşturulur).
+  (klasör ilk kaydetme ya da dışa aktarma penceresi açıldığında
+  oluşturulur).
 - Kurtarma dosyaları, günlükler ve arayüz tercihleri:
   %LOCALAPPDATA%\TekstilCAD\Studio
 Program klasörünü silmek bu verileri silmez. Programı kaldırmak için
 çıkardığınız klasörü silmeniz yeterlidir.
-
-Hata ayıklama sembolleri (.pdb) bu pakette yoktur; ayrı "symbols"
-ZIP dosyası olarak yayımlanır.

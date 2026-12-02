@@ -61,9 +61,8 @@ try {
     $prefix = "TekstilCAD-$productVersion"
     $sourceZip = Join-Path $destination "$prefix-source-$shortCommit.zip"
     $runtimeZip = Join-Path $destination "$prefix-Windows-x64-$shortCommit.zip"
-    $symbolsZip = Join-Path $destination "$prefix-symbols-$shortCommit.zip"
     $manifestPath = Join-Path $destination "$prefix-manifest-$shortCommit.json"
-    foreach ($target in @($sourceZip,$runtimeZip,$symbolsZip,$manifestPath)) { if (Test-Path -LiteralPath $target) { throw "Output already exists: $target" } }
+    foreach ($target in @($sourceZip,$runtimeZip,$manifestPath)) { if (Test-Path -LiteralPath $target) { throw "Output already exists: $target" } }
     & git archive --format=zip --output=$sourceZip HEAD
     if ($LASTEXITCODE -ne 0) { throw 'git archive failed.' }
     $sdk = Join-Path $root '.tools\dotnet\dotnet.exe'
@@ -83,18 +82,15 @@ try {
     foreach ($required in @('TekstilCAD.Studio.exe','coreclr.dll','hostfxr.dll','PresentationFramework.dll')) {
         if (!(Test-Path -LiteralPath (Join-Path $PublishedDirectory $required))) { throw "Self-contained output is missing $required" }
     }
-    # Debug symbols go to their own archive; the runtime archive carries only what runs plus OKUBENI.txt.
+    # The .pdb files stay next to the binaries so crash reports (hata-*.txt) keep file and line numbers.
     $runtimeEntries = [ordered]@{}
-    $symbolEntries = [ordered]@{}
     foreach ($file in (Get-ChildItem -LiteralPath $PublishedDirectory -File -Recurse | Sort-Object FullName)) {
         if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Publish contains linked files.' }
         # Path.GetRelativePath is unavailable in Windows PowerShell 5.1.
         if (!$file.FullName.StartsWith($PublishedDirectory + $separator,[StringComparison]::OrdinalIgnoreCase)) { throw 'Publish file is outside the publish directory.' }
         $name = $file.FullName.Substring($PublishedDirectory.Length + 1).Replace('\','/')
-        if ($name.EndsWith('.pdb',[StringComparison]::OrdinalIgnoreCase)) { $symbolEntries[$name] = $file.FullName }
-        else { $runtimeEntries[$name] = $file.FullName }
+        $runtimeEntries[$name] = $file.FullName
     }
-    if ($symbolEntries.Count -eq 0) { throw 'Publish produced no debug symbols (.pdb).' }
     if ($runtimeEntries.Contains('OKUBENI.txt')) { throw 'Publish output already contains OKUBENI.txt.' }
     # The template is UTF-8 text; the copy in the ZIP gets Windows line endings and a byte order mark for Notepad.
     $readmeTemplate = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'runtime-README.tr.txt'), (New-Object Text.UTF8Encoding($false)))
@@ -106,10 +102,9 @@ try {
     $fixedTime = [DateTimeOffset]::Parse($stamp)
     if ($fixedTime.Year -lt 1980 -or $fixedTime.Year -gt 2107) { $fixedTime = [DateTimeOffset]::new(2000,1,1,0,0,0,[TimeSpan]::Zero) }
     Write-PackageZip $runtimeZip $runtimeEntries $fixedTime
-    Write-PackageZip $symbolsZip $symbolEntries $fixedTime
-    $verification = & (Join-Path $PSScriptRoot 'VerifyArchive.ps1') -SourceArchive $sourceZip -RuntimeArchive $runtimeZip -SymbolsArchive $symbolsZip -ExpectedVersion $productVersion
+    $verification = & (Join-Path $PSScriptRoot 'VerifyArchive.ps1') -SourceArchive $sourceZip -RuntimeArchive $runtimeZip -ExpectedVersion $productVersion
     $archives = @()
-    foreach ($archive in @($sourceZip,$runtimeZip,$symbolsZip)) {
+    foreach ($archive in @($sourceZip,$runtimeZip)) {
         $archives += [ordered]@{ name=[IO.Path]::GetFileName($archive); sha256=(Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash }
     }
     $manifest = [ordered]@{
@@ -122,6 +117,5 @@ try {
     [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 8), (New-Object Text.UTF8Encoding($false)))
     Write-Output $sourceZip
     Write-Output $runtimeZip
-    Write-Output $symbolsZip
     Write-Output $manifestPath
 } finally { Pop-Location }

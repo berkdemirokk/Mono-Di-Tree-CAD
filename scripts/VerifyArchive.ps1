@@ -2,8 +2,6 @@
 param(
     [Parameter(Mandatory)][string]$SourceArchive,
     [string]$RuntimeArchive,
-    # Required with RuntimeArchive: the debug symbols (.pdb) kept out of the runtime archive.
-    [string]$SymbolsArchive,
     # When given, OKUBENI.txt must name this product version.
     [string]$ExpectedVersion,
     [switch]$BuildExtractedSource
@@ -41,17 +39,11 @@ function Read-ZipText([string]$Path, [string]$Member) {
         try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
     } finally { $zip.Dispose() }
 }
-if ($SymbolsArchive -and !$RuntimeArchive) { throw 'SymbolsArchive is checked together with RuntimeArchive.' }
 if ($RuntimeArchive) {
-    if (!$SymbolsArchive) { throw 'RuntimeArchive requires SymbolsArchive: debug symbols ship in their own archive.' }
-    $result.runtime = Test-Zip $RuntimeArchive @('TekstilCAD.Studio.exe','coreclr.dll','hostfxr.dll','PresentationFramework.dll','Clipper2Lib.dll','CLIPPER2-LICENSE.txt','THIRD_PARTY_NOTICES.txt','OKUBENI.txt') $false
-    $result.symbols = Test-Zip $SymbolsArchive @('TekstilCAD.Studio.pdb') $false
+    $result.runtime = Test-Zip $RuntimeArchive @('TekstilCAD.Studio.exe','coreclr.dll','hostfxr.dll','PresentationFramework.dll','Clipper2Lib.dll','CLIPPER2-LICENSE.txt','THIRD_PARTY_NOTICES.txt','OKUBENI.txt','TekstilCAD.Studio.pdb') $false
+    # Symbols ship next to the binaries so crash reports keep file and line numbers; each must belong to a shipped binary.
     foreach ($name in @($result.runtime.members.Keys)) {
-        if ($name.EndsWith('.pdb',[StringComparison]::OrdinalIgnoreCase)) { throw "Runtime archive must not contain debug symbols: $name" }
-    }
-    foreach ($name in @($result.symbols.members.Keys)) {
-        if (!$name.EndsWith('.pdb',[StringComparison]::OrdinalIgnoreCase)) { throw "Symbols archive may contain only .pdb files: $name" }
-        # Every symbol file belongs to a binary that ships in the runtime archive.
+        if ($name -notmatch '(?i)(^|/)TekstilCAD[^/]*\.pdb$') { continue }
         $stem = $name.Substring(0, $name.Length - 4)
         if (!$result.runtime.members.Contains("$stem.dll") -and !$result.runtime.members.Contains("$stem.exe")) { throw "Symbols without a matching runtime binary: $name" }
     }

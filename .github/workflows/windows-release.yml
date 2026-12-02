@@ -97,7 +97,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Package source, Windows x64 and symbols archives
+      - name: Package source and Windows x64 archives
         shell: pwsh
         run: ./scripts/Package.ps1 -OutputDirectory (Join-Path $PWD 'work/packages')
 
@@ -132,18 +132,18 @@ jobs:
         run: |
           set -euo pipefail
           # Exactly one of each output of scripts/Package.ps1; the version is already checked against the tag.
-          for pattern in 'TekstilCAD-*-source-*.zip' 'TekstilCAD-*-Windows-x64-*.zip' 'TekstilCAD-*-symbols-*.zip' 'TekstilCAD-*-manifest-*.json'; do
+          for pattern in 'TekstilCAD-*-source-*.zip' 'TekstilCAD-*-Windows-x64-*.zip' 'TekstilCAD-*-manifest-*.json'; do
             count=$(find packages -maxdepth 1 -type f -name "$pattern" | wc -l)
             if [ "$count" -ne 1 ]; then echo "Expected exactly one $pattern, found $count." >&2; exit 1; fi
           done
           count=$(find packages -maxdepth 1 -type f | wc -l)
-          if [ "$count" -ne 4 ]; then echo "Expected four package files, found $count." >&2; exit 1; fi
+          if [ "$count" -ne 3 ]; then echo "Expected three package files, found $count." >&2; exit 1; fi
           cat > notes.md <<'NOTES'
           Windows x64 geliştirme önizlemesi. Ticari üretim için tamamlanmış veya sertifikalı değildir.
 
           - `TekstilCAD-<sürüm>-Windows-x64-<commit>.zip`: ayrı bir klasöre açıp `TekstilCAD.Studio.exe` çalıştırın; .NET kurulumu gerekmez. Kısa Türkçe bilgi ZIP içindeki `OKUBENI.txt` dosyasındadır.
           - Paket imzasızdır; Windows SmartScreen veya Akıllı Uygulama Denetimi uyarı verebilir ya da çalıştırmayı engelleyebilir.
-          - `TekstilCAD-<sürüm>-source-<commit>.zip`: aynı commit'in kaynak kodu. `TekstilCAD-<sürüm>-symbols-<commit>.zip`: hata ayıklama sembolleri (.pdb); çalıştırmak için gerekmez.
+          - `TekstilCAD-<sürüm>-source-<commit>.zip`: aynı commit'in kaynak kodu.
           - `TekstilCAD-<sürüm>-manifest-<commit>.json` arşivlerin SHA-256 özetlerini içerir.
           - Bilinen sınırlar: depodaki `KNOWN_ISSUES.md`.
           NOTES
