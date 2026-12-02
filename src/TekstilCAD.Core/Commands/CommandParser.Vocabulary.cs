@@ -78,6 +78,9 @@ public static partial class CommandParser
     private static readonly HashSet<string> UndoAllowed = Union(UndoWords, Set("al", "ve"));
 
     private static readonly HashSet<string> SeamAllowed = Union(SeamWords, GlueWords, Set("ekle", "birak", "olarak"));
+    // "dikiş payı penceresi 10 mm": asks for the Tekstil araçları window itself (the button of a refused seam command fills it).
+    private static readonly HashSet<string> SeamWindowWords = Set("pencere", "penceresi", "penceresini", "penceresinde");
+    private static readonly HashSet<string> SeamWindowAllowed = Union(SeamAllowed, SeamWindowWords, Set("ac"));
 
     private static readonly HashSet<string> MarkerAllowed = Union(MarkerWords, GlueWords,
         Set("eni", "en", "hazirla", "parcalari", "kumasin", "genisligi"));

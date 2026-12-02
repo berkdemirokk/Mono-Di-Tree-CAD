@@ -130,7 +130,7 @@ internal static class CommandCatalogueData
             "adıyla seç", "seçimi kaldır", "bul"));
         all.Add(D("piece.rot-left", GPiece, "Parçayı 90° sola döndür",
             "Seçili parçayı kendi ortası etrafında saat yönünün tersine çeyrek tur çevirir.",
-            "90° sola", ["sola döndür", "90 sola"],
+            "90° sola", ["sola döndür", "90 sola döndür"],
             ["saat yönünün tersine", "ters yöne çevir", "çeyrek tur sola"],
             "Parçayı saat yönünün tersine 90 derece döndür"));
         all.Add(D("piece.rot-right", GPiece, "Parçayı 90° sağa döndür",
@@ -201,7 +201,7 @@ internal static class CommandCatalogueData
 
         // ---- Ölçü, beden ve pastal ----
         all.Add(F("size.seam", GSize, "Dikiş payı ver…",
-            "Parçanın dış kenarına eşit genişlikte pay ekler ve sonucu ayrı bir parça yapar; Tekstil araçları penceresi açılır.",
+            "Parçanın dış kenarına eşit genişlikte pay ekler ve sonucu ayrı bir parça yapar; kaynak parça değişmez. Uygun parçada önce önizleme gösterilir, gerekirse pencere açılır.",
             ["1 cm dikiş payı", "dikiş payı 1", "bir buçuk santim pay ver"],
             "pay", "pay ekle", "dikiş", "kenar payı", "dikiş payı ekle"));
         all.Add(F("size.dart", GSize, "İç pens ekle",
@@ -214,7 +214,7 @@ internal static class CommandCatalogueData
             "serileme", "beden", "büyük beden", "küçük beden", "başka beden"));
         all.Add(F("size.nest", GSize, "Pastal yerleştir…",
             "Parçaları belirtilen kumaş eninde, parça arası boşluk ve kumaş kenar payıyla adetli pastal önizlemesine aktarır; değerler gerçek yerleşime uygulanır.",
-            ["pastal yap", "parçaları yerleştir", "150cm kumaşa 2 Ön, parça boşluğu 5mm, kenar payı 10mm diz"],
+            ["pastal yap", "parçaları yerleştir", "150cm kumaşa 2 Kol, parça boşluğu 5mm, kenar payı 10mm diz"],
             "pastal", "kumaşa diz", "fire", "yerleşim", "kumaş eni"));
         all.Add(D("size.textile-tools", GSize, "Tekstil araçlarını aç…",
             "Dikiş payı, beden ve pastal işlerinin hepsini tek pencerede açar.",

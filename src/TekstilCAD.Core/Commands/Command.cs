@@ -98,9 +98,11 @@ public enum HandoffTarget
 /// <summary>
 /// A request that an existing window or flow does the work (C18, C42, C48-C60, C62, C64, C65). <see cref="Tab"/> is the
 /// tool-window tab (1 grading, 2 seam allowance, 3 marker) and <see cref="Value"/> a number to prefill: millimetres for
-/// seam allowance and fabric width, a count for piece metadata ("adet 2").
+/// seam allowance and fabric width, a count for piece metadata ("adet 2"). <see cref="WindowRequested"/> is true when the text
+/// asked for the window itself ("dikiş payı penceresi 10 mm"): the planner then never turns the hand-off into a box edit.
 /// </summary>
-public sealed record HandoffCommand(HandoffTarget Target, int? Tab = null, double? Value = null, MeasuredNestingRequest? NestingRequest = null) : Command;
+public sealed record HandoffCommand(HandoffTarget Target, int? Tab = null, double? Value = null, MeasuredNestingRequest? NestingRequest = null,
+    bool WindowRequested = false) : Command;
 
 /// <summary>A measured fabric marker request with explicit copy counts and clearance values in millimetres.</summary>
 public sealed record MeasuredNestingRequest(double FabricWidthMm, IReadOnlyList<NestingPieceCount> Pieces,

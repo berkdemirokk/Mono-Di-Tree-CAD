@@ -25,6 +25,12 @@ public sealed class DocumentSession
     public long StoredPointCount => history.StoredPointCount;
     /// <summary>Snapshots discarded for history capacity during this session's lifetime; loading a document does not reset this monotonic counter.</summary>
     public long CapacityDiscardedSnapshots => history.CapacityDiscardedSnapshots;
+    /// <summary>Committed content changes (an <see cref="Execute"/> that changed the document) during this session's lifetime. Monotonic; loading does not reset it.</summary>
+    public long CommittedEdits { get; private set; }
+    /// <summary>Successful <see cref="Undo"/> steps during this session's lifetime. Monotonic; unlike <see cref="UndoCount"/> it also moves when the history is at capacity.</summary>
+    public long UndoneSteps { get; private set; }
+    /// <summary>Successful <see cref="Redo"/> steps during this session's lifetime. Monotonic; unlike <see cref="RedoCount"/> it also moves when the history is at capacity.</summary>
+    public long RedoneSteps { get; private set; }
     public bool CanRetainCurrentUndoSnapshot => history.CanRetainSnapshot(Document);
     /// <summary>Checks whether a prospective document fits a single undo or redo snapshot.</summary>
     public bool CanRetainUndoSnapshot(ProjectDocument document) => history.CanRetainSnapshot(document);
@@ -75,6 +81,7 @@ public sealed class DocumentSession
             if (changed) history.Record(before, beforeSelection);
             Document = committed;
             NormalizeSelection();
+            if (changed) CommittedEdits++;
             return changed;
         }
         catch
@@ -104,13 +111,17 @@ public sealed class DocumentSession
     public bool Undo()
     {
         EnsureNotExecuting();
-        return Restore(history.UndoState(Document, selectedId));
+        if (!Restore(history.UndoState(Document, selectedId))) return false;
+        UndoneSteps++;
+        return true;
     }
 
     public bool Redo()
     {
         EnsureNotExecuting();
-        return Restore(history.RedoState(Document, selectedId));
+        if (!Restore(history.RedoState(Document, selectedId))) return false;
+        RedoneSteps++;
+        return true;
     }
 
     private bool Restore(DocumentHistoryState? state)

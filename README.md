@@ -44,7 +44,7 @@ AAMA/ASTM beden, çentik ve iplik yönü semantiği henüz doğrulanmamıştır.
 
 ## Dağıtım
 
-`scripts/Package.ps1` temiz Git HEAD üzerinden kaynak ZIP ve .NET çalışma zamanı içeren Windows x64 ZIP üretir. Windows ZIP'i ayrı bir klasöre açıp TekstilCAD.Studio.exe çalıştırın; ayrıca SDK kurulumu gerekmez. Kurtarma, projeler ve simülasyon verileri %LOCALAPPDATA%\TekstilCAD\Studio altında tutulur; geliştirme kontrolleri ayrı work klasöründe yalıtılır. Paketler yazılım imzası/üretim sertifikası taşımaz.
+`scripts/Package.ps1` temiz Git HEAD üzerinden kaynak ZIP ve .NET çalışma zamanı içeren Windows x64 ZIP üretir. Windows ZIP'i (ör. `TekstilCAD-0.4.0-Windows-x64-<commit>.zip`) ayrı bir klasöre açıp TekstilCAD.Studio.exe çalıştırın; kısa bilgi ZIP içindeki OKUBENI.txt dosyasındadır; ayrıca SDK kurulumu gerekmez. Projeler varsayılan olarak Belgeler\Kalıplarım klasörüne kaydedilir; kurtarma, günlük, tercih ve simülasyon verileri %LOCALAPPDATA%\TekstilCAD\Studio altında tutulur; geliştirme kontrolleri ayrı work klasöründe yalıtılır. Paketler yazılım imzası/üretim sertifikası taşımaz.
 
 Bézier: başlangıç, iki kontrol noktası, bitiş olmak üzere dört tıklama. Yay: merkez, başlangıç ve bitiş yönü olmak üzere üç tıklama; ekranda saat yönünde örneklenir. Seçim aracında düğüm veya parça sürüklenebilir; parametrik konturun örneklenmiş noktalarını değiştiren işlemler kayıt doğrulamasında reddedilir; önce kontrol penceresi veya açık poliline dönüştürme kullanılır.
 

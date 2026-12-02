@@ -34,6 +34,7 @@ internal static partial class CommandVerification
         VerifyVoiceButton(checks,reportPath);
         VerifyOpenTextileToolsAt(checks);
         VerifyCommandCoverage(checks, reportPath);
+        VerifySeamAllowanceCommand(checks);
         VerifyThemeButton(checks);
     }
 

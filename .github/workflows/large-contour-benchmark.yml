@@ -1,0 +1,48 @@
+name: Large contour benchmark
+
+# Manual only. Timings depend on the runner, so this is a repeatable measurement,
+# never a pass/fail timing gate; the normal test run keeps skipping it.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.403
+          roll-forward: latestPatch
+
+      - name: Build tests (Release)
+        run: dotnet build tests/TekstilCAD.Tests/TekstilCAD.Tests.csproj -c Release --nologo
+
+      - name: Run large contour comparison
+        shell: pwsh
+        env:
+          TEKSTILCAD_LARGE_CONTOUR_BENCH: '1'
+        run: |
+          New-Item -ItemType Directory -Force bench | Out-Null
+          dotnet test tests/TekstilCAD.Tests/TekstilCAD.Tests.csproj -c Release --no-build --nologo `
+            --filter "FullyQualifiedName~LargeContourPerformanceComparisonTests" `
+            --logger "console;verbosity=detailed" | Tee-Object -FilePath bench/large-contour.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path bench/large-contour.txt -Pattern 'current full validation median' -Quiet)) {
+            Write-Error 'Benchmark output missing: the comparison did not run.'
+            exit 1
+          }
+
+      - name: Upload benchmark output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: large-contour-benchmark
+          path: bench
+          retention-days: 30

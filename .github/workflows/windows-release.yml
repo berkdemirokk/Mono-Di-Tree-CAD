@@ -22,7 +22,8 @@ concurrency:
 jobs:
   package:
     runs-on: windows-latest
-    timeout-minutes: 45
+    # Two desktop verification passes (up to 15 minutes each) plus build, tests and publish.
+    timeout-minutes: 60
     steps:
       # Full history is needed to check that a tagged commit is on main. The token is not kept in
       # the checkout: nothing in this job may write to the repository.
@@ -57,24 +58,44 @@ jobs:
       - name: Run unit tests
         run: dotnet test tests/TekstilCAD.Tests/TekstilCAD.Tests.csproj -c Release --no-build --nologo
 
-      # The same gate docs/RELEASE_CHECKLIST.md lists: no package unless the desktop checks pass.
+      # The same gate docs/RELEASE_CHECKLIST.md lists: no package unless the desktop checks pass, in
+      # the runner's default culture and in tr-TR, as windows-ci.yml runs them.
       - name: Run headless desktop verification
         shell: pwsh
         run: |
-          $out = Join-Path $PWD 'work\release-verify'
-          New-Item -ItemType Directory -Force $out | Out-Null
-          $report = Join-Path $out 'report.json'
-          $exe = Join-Path $PWD 'src\TekstilCAD.Desktop\bin\Release\net10.0-windows\TekstilCAD.Studio.exe'
-          $process = Start-Process -FilePath $exe -ArgumentList '--verify', "`"$report`"" -WorkingDirectory $PWD -PassThru
-          $null = $process.Handle   # keeps ExitCode readable after the process ends
-          if (!$process.WaitForExit(15 * 60 * 1000)) { $process.Kill(); throw 'Desktop verification did not finish within 15 minutes.' }
-          if (!(Test-Path -LiteralPath $report)) { throw "Desktop verification wrote no report (exit code $($process.ExitCode))." }
-          $result = Get-Content -LiteralPath $report -Raw -Encoding UTF8 | ConvertFrom-Json
-          Write-Host "status=$($result.status) checks=$($result.checks.Count) exit=$($process.ExitCode)"
-          if ($result.status -ne 'PASS' -or $process.ExitCode -ne 0) {
-            Write-Host $result.failure
-            throw 'Desktop verification failed; nothing is packaged.'
+          foreach ($culture in 'default', 'tr-TR') {
+            $out = Join-Path $PWD 'work\release-verify'
+            if ($culture -eq 'tr-TR') {
+              $env:TEKSTILCAD_VERIFY_CULTURE = $culture
+              $out = Join-Path $out $culture
+            }
+            New-Item -ItemType Directory -Force $out | Out-Null
+            $report = Join-Path $out 'report.json'
+            $exe = Join-Path $PWD 'src\TekstilCAD.Desktop\bin\Release\net10.0-windows\TekstilCAD.Studio.exe'
+            $process = Start-Process -FilePath $exe -ArgumentList '--verify', "`"$report`"" -WorkingDirectory $PWD -WindowStyle Hidden -PassThru
+            $null = $process.Handle   # keeps ExitCode readable after the process ends
+            if (!$process.WaitForExit(15 * 60 * 1000)) { $process.Kill(); throw "Desktop verification ($culture) did not finish within 15 minutes." }
+            if (!(Test-Path -LiteralPath $report)) { throw "Desktop verification ($culture) wrote no report (exit code $($process.ExitCode))." }
+            $result = Get-Content -LiteralPath $report -Raw -Encoding UTF8 | ConvertFrom-Json
+            Write-Host "culture=$culture status=$($result.status) checks=$($result.checks.Count) exit=$($process.ExitCode)"
+            if ($result.status -ne 'PASS' -or $process.ExitCode -ne 0) {
+              Write-Host "Last passed check: $($result.checks | Select-Object -Last 1)"
+              Write-Host $result.failure
+              throw "Desktop verification ($culture) failed; nothing is packaged."
+            }
+            if ($culture -eq 'tr-TR' -and ($result.culture -cne 'tr-TR' -or $result.uiCulture -cne 'tr-TR' -or $result.decimalSeparator -ne ',')) {
+              throw "Unexpected Turkish pass culture: $($result.culture), $($result.uiCulture), decimal separator '$($result.decimalSeparator)'; nothing is packaged."
+            }
           }
+
+      - name: Upload desktop verification report and renders
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-verification
+          path: ./work/release-verify
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Package source and Windows x64 archives
         shell: pwsh
@@ -110,15 +131,21 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
+          # Exactly one of each output of scripts/Package.ps1; the version is already checked against the tag.
+          for pattern in 'TekstilCAD-*-source-*.zip' 'TekstilCAD-*-Windows-x64-*.zip' 'TekstilCAD-*-manifest-*.json'; do
+            count=$(find packages -maxdepth 1 -type f -name "$pattern" | wc -l)
+            if [ "$count" -ne 1 ]; then echo "Expected exactly one $pattern, found $count." >&2; exit 1; fi
+          done
           count=$(find packages -maxdepth 1 -type f | wc -l)
-          if [ "$count" -lt 3 ]; then echo "Expected source archive, Windows archive and manifest." >&2; exit 1; fi
+          if [ "$count" -ne 3 ]; then echo "Expected three package files, found $count." >&2; exit 1; fi
           cat > notes.md <<'NOTES'
           Windows x64 geliştirme önizlemesi. Ticari üretim için tamamlanmış veya sertifikalı değildir.
 
-          - `TekstilCAD-Windows-x64-*.zip`: ayrı bir klasöre açıp `TekstilCAD.Studio.exe` çalıştırın; .NET kurulumu gerekmez.
+          - `TekstilCAD-<sürüm>-Windows-x64-<commit>.zip`: ayrı bir klasöre açıp `TekstilCAD.Studio.exe` çalıştırın; .NET kurulumu gerekmez. Kısa Türkçe bilgi ZIP içindeki `OKUBENI.txt` dosyasındadır.
           - Paket imzasızdır; Windows SmartScreen veya Akıllı Uygulama Denetimi uyarı verebilir ya da çalıştırmayı engelleyebilir.
-          - `TekstilCAD-manifest-*.json` arşivlerin SHA-256 özetlerini içerir.
+          - `TekstilCAD-<sürüm>-source-<commit>.zip`: aynı commit'in kaynak kodu.
+          - `TekstilCAD-<sürüm>-manifest-<commit>.json` arşivlerin SHA-256 özetlerini içerir.
           - Bilinen sınırlar: depodaki `KNOWN_ISSUES.md`.
           NOTES
-          gh release create "$TAG" packages/* --repo "$REPOSITORY" --prerelease --verify-tag \
+          gh release create "$TAG" packages/TekstilCAD-* --repo "$REPOSITORY" --prerelease --verify-tag \
             --title "Mono Di Tree CAD $TAG (önizleme)" --notes-file notes.md

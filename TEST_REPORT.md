@@ -1,6 +1,14 @@
 # Test raporu
 
-## Güncel durum (15 Kasım 2026)
+## Güncel durum (1 Aralık 2026)
+
+- `main` `bad8bba`: [Windows CI 46258938259](https://github.com/berkdemirokk/Mono-Di-Tree-CAD/actions/runs/46258938259) — Release derlemesi 0 hata, 39 uyarı; `TekstilCAD.Tests` **5849 başarılı, 0 başarısız, 2 atlanan**; penceresiz masaüstü doğrulaması varsayılan kültür ve tr-TR'de `PASS`, her biri 2805 kontrol.
+- iPhone: [iPhone CI 46443845560](https://github.com/berkdemirokk/Mono-Di-Tree-CAD/actions/runs/46443845560) (#79 dalı, `942da91`) — 136 birim, 90 UI testi başarılı.
+- Uyarı temizliği (PR #80, `09b4b01`): [Windows CI 46707863810](https://github.com/berkdemirokk/Mono-Di-Tree-CAD/actions/runs/46707863810) — **0 uyarı**, 5849/0/2, iki kültürde `PASS` 2805.
+- Linux (.NET 10.0.115, yalnız yardımcı kanıt): 5818 başarılı, 31 başarısız, 2 atlanan; 31 başarısızlığın tamamı Windows'a özgü (C:\ yolları, adlandırılmış mutex, dosya kilidi). Linux sonucu Windows CI'ın yerine geçmez.
+- İş akışı başarısı gerçek cihaz, gerçek kullanıcı, ekran okuyucu, fabrika veya fiziksel plotter kabulü **değildir**.
+
+### 15 Kasım 2026 (tarihsel)
 
 - GitHub Actions API ile 15 Kasım 2026'da kontrol edildi: **"Windows build and test"** iş akışı `main` dalında `f440bd8` commit'inde 15 Kasım 2026'da başarıyla tamamlandı. Bu çalışmadaki test sayısı bu raporda bilinmiyor; sayı uydurulmamıştır.
 - **"Upload iOS to TestFlight"** iş akışı `fix/ios-library-save-conflicts-20261114` dalında (`521f559`) 15 Kasım 2026'da ve `main` dalında (`b6785ae`) 14 Kasım 2026'da başarıyla tamamlandı. Bu yalnız derleme, imzalama ve App Store Connect'e yükleme adımlarının bittiğini gösterir.

@@ -88,8 +88,8 @@ public sealed class RecoveryDraftTests
         using var observer = new RecoveryStore(directory);
         var scan = observer.Scan();
         Assert.Equal(2, scan.Candidates.Count);
-        Assert.True(Assert.Single(scan.Candidates.Where(c => c.Path == good)).IsRecoverable);
-        Assert.False(Assert.Single(scan.Candidates.Where(c => c.Path == bad)).IsRecoverable);
+        Assert.True(Assert.Single(scan.Candidates, c => c.Path == good).IsRecoverable);
+        Assert.False(Assert.Single(scan.Candidates, c => c.Path == bad).IsRecoverable);
         Assert.Single(scan.Errors);
         Assert.Equal("Taslaklı çalışma", observer.LoadCandidate(good).Document.Name);
         Assert.True(File.Exists(bad));

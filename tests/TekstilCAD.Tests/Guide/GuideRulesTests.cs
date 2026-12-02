@@ -130,6 +130,49 @@ public sealed class GuideRulesTests
         { "preview beats unsaved work with a selection", Rect with { HasPendingPreview = true, HasUnsavedChanges = true, FilePathKnown = true, HasTriedEditing = true }, "pending-preview" },
     };
 
+    // Plan item 3.7: the situations in which the first steps continue (name, seam allowance, output). They live in their own table
+    // because GuideContinuationTests re-checks every row of Situations with NextFirstStep replaced by null or one of the first six
+    // items, which must not change the answer; these rows depend on NextFirstStep by design.
+    private static readonly GuideSituation Continuing = Picked with { FilePathKnown = true, HasTriedEditing = true };
+
+    public static TheoryData<string, GuideSituation, string> ContinuationSituations => new()
+    {
+        { "six done, saved, piece selected: name it", Continuing with { NextFirstStep = FirstStep.NamePiece }, "continue-name" },
+        { "named, saved, piece selected: seam allowance", Continuing with { NextFirstStep = FirstStep.AddSeamAllowance }, "continue-seam" },
+        { "seam allowance given, saved, piece selected: output", Continuing with { NextFirstStep = FirstStep.Export }, "continue-output" },
+        { "continuation on a resizable piece", Rect with { FilePathKnown = true, HasTriedEditing = true, NextFirstStep = FirstStep.NamePiece }, "continue-name" },
+        { "continuation on a big project", Continuing with { PieceCount = int.MaxValue, NextFirstStep = FirstStep.Export }, "continue-output" },
+        { "continuation, first launch flag ignored", Continuing with { IsFirstLaunch = true, NextFirstStep = FirstStep.AddSeamAllowance }, "continue-seam" },
+        { "continuation on an example that was saved", Continuing with { ExampleLoaded = true, NextFirstStep = FirstStep.NamePiece }, "continue-name" },
+        { "continuation after selecting an imported piece", Continuing with { ImportedWithWarnings = true, NextFirstStep = FirstStep.Export }, "continue-output" },
+        { "continuation needs a selection", Some with { FilePathKnown = true, HasTriedEditing = true, NextFirstStep = FirstStep.NamePiece }, "pick-piece" },
+        { "continuation waits for unsaved work to be saved", Continuing with { HasUnsavedChanges = true, NextFirstStep = FirstStep.NamePiece }, "save-changes" },
+        { "continuation waits for a first save", Continuing with { HasUnsavedChanges = true, FilePathKnown = false, NextFirstStep = FirstStep.AddSeamAllowance }, "save-first-time" },
+        { "continuation without a file is not offered", Continuing with { FilePathKnown = false, NextFirstStep = FirstStep.Export }, "selected-edit" },
+        { "continuation waits for a drawing tool to be left", Continuing with { ActiveToolName = "Çizgi", NextFirstStep = FirstStep.NamePiece }, "tool-leave" },
+        { "continuation waits for a recovery notice", Continuing with { HasRecoveryNotice = true, NextFirstStep = FirstStep.NamePiece }, "recovery-notice" },
+        { "continuation waits for a drawing", Continuing with { HasPendingDrawing = true, ActiveToolName = "Yay", NextFirstStep = FirstStep.AddSeamAllowance }, "drawing-arc" },
+        { "continuation waits for a preview", Continuing with { HasPendingPreview = true, NextFirstStep = FirstStep.Export }, "pending-preview" },
+        { "continuation on an empty project is not offered", Empty with { FilePathKnown = true, HasTriedEditing = true, NextFirstStep = FirstStep.NamePiece }, "empty-project" },
+        { "reopen still pending keeps the saved sentence", Continuing with { NextFirstStep = FirstStep.ReopenFile }, "selected-saved" },
+        { "all nine done keeps the saved sentence", Continuing with { NextFirstStep = null }, "selected-saved" },
+        { "an unknown next item keeps the saved sentence", Continuing with { NextFirstStep = (FirstStep)99 }, "selected-saved" },
+        { "a piece already called ön beden is offered another name", Continuing with { NextFirstStep = FirstStep.NamePiece, SelectedPieceName = "ön beden" }, "continue-name-other" },
+        { "ön beden is compared without case or accents", Continuing with { NextFirstStep = FirstStep.NamePiece, SelectedPieceName = "  ON   BEDEN " }, "continue-name-other" },
+        { "another name keeps the ön beden suggestion", Continuing with { NextFirstStep = FirstStep.NamePiece, SelectedPieceName = "Parça 1" }, "continue-name" },
+        { "a longer name containing ön beden keeps the suggestion", Continuing with { NextFirstStep = FirstStep.NamePiece, SelectedPieceName = "ön beden sol" }, "continue-name" },
+        { "the piece name is ignored for the seam step", Continuing with { NextFirstStep = FirstStep.AddSeamAllowance, SelectedPieceName = "ön beden" }, "continue-seam" },
+        { "the piece name is ignored without a selection", Some with { FilePathKnown = true, HasTriedEditing = true, NextFirstStep = FirstStep.NamePiece, SelectedPieceName = "ön beden" }, "pick-piece" },
+    };
+
+    [Theory]
+    [MemberData(nameof(ContinuationSituations))]
+    public void Continuation_situation_gives_the_expected_single_step(string name, GuideSituation situation, string expectedId)
+    {
+        var step = GuideRules.NextStep(situation);
+        Assert.True(expectedId == step.Id, $"{name}: expected '{expectedId}' but got '{step.Id}'.");
+    }
+
     [Theory]
     [MemberData(nameof(Situations))]
     public void Situation_gives_the_expected_single_step(string name, GuideSituation situation, string expectedId)
@@ -142,7 +185,7 @@ public sealed class GuideRulesTests
     public void Table_has_at_least_sixty_situations_and_touches_every_rule()
     {
         Assert.True(Situations.Count() >= 60, $"Only {Situations.Count()} situations.");
-        var covered = Situations.Select(r => (string)r[2]).ToHashSet();
+        var covered = Situations.Concat(ContinuationSituations).Select(r => (string)r[2]).ToHashSet();
         var missing = GuideRules.Rules.Select(r => r.Id).Where(id => !covered.Contains(id)).ToArray();
         Assert.True(missing.Length == 0, "Rules without a table row: " + string.Join(", ", missing));
     }
@@ -161,7 +204,7 @@ public sealed class GuideRulesTests
             "save-changes", "save-first-time",
             "tool-leave",
             "example-pick", "example-try",
-            "selected-first-edit", "selected-saved", "selected-edit",
+            "selected-first-edit", "continue-name", "continue-name-other", "continue-seam", "continue-output", "selected-saved", "selected-edit",
             "pick-piece",
         ];
         Assert.Equal(expected, GuideRules.Rules.Select(r => r.Id).ToArray());
@@ -196,6 +239,10 @@ public sealed class GuideRulesTests
         var known = new HashSet<string>(StringComparer.Ordinal)
         {
             "120 x 80 dikdörtgen", "150 çizgi", "25 sağa taşı", "genişliği 95 yap", "projeyi kaydet", "80 x 60 dikdörtgen",
+            // Plan item 3.7 (C17 rename, seam allowance, selected-piece A4); GuideContinuationTests parses each with CommandParser.
+            "adı ön beden olsun", "1 cm dikiş payı", "a4 pdf yap",
+            // For a piece already called "ön beden" (GuideContinuationNamingTests parses it with CommandParser).
+            "adı arka beden olsun",
         };
         foreach (var rule in GuideRules.Rules.Where(r => r.SuggestedCommand is not null))
         {
@@ -207,12 +254,15 @@ public sealed class GuideRulesTests
         }
     }
 
-    // Every combination of the situation facts: 2 counts x 7 tools x 2^11 booleans x resize x 3 preview kinds.
+    // Every combination of the situation facts: 2 counts x 7 tools x 2^11 booleans x resize x 3 preview kinds x 5 (next first step, selected name) pairs.
     private static IEnumerable<GuideSituation> AllSituations()
     {
         string?[] tools = [null, "Seç", "Çizgi", "Nokta nokta çiz", "Dikdörtgen", "Eğri", "Yay"];
         int[] counts = [-1, 2];
         GuidePreviewKind[] kinds = [GuidePreviewKind.Normal, GuidePreviewKind.Danger, GuidePreviewKind.Question];
+        (FirstStep? Next, string? Name)[] nexts =
+            [(null, null), (FirstStep.NamePiece, null), (FirstStep.NamePiece, "Ön beden"), (FirstStep.AddSeamAllowance, null), (FirstStep.Export, null)];
+        foreach (var (next, pieceName) in nexts)
         foreach (var count in counts)
         foreach (var tool in tools)
         foreach (var kind in kinds)
@@ -236,11 +286,13 @@ public sealed class GuideRulesTests
                 IsEmptyProject = (bits & 256) != 0,
                 ExampleLoaded = (bits & 512) != 0,
                 HasTriedEditing = (bits & 1024) != 0,
+                NextFirstStep = next,
+                SelectedPieceName = pieceName,
             };
         }
     }
 
-    private const int AllSituationCount = 2 * 7 * 3 * 2 * (1 << 11);
+    private const int AllSituationCount = 5 * 2 * 7 * 3 * 2 * (1 << 11);
 
     [Fact]
     public void Every_situation_maps_to_exactly_one_known_step_deterministically()
@@ -317,6 +369,28 @@ public sealed class GuideRulesTests
             {
                 Assert.False(s.FilePathKnown);
                 Assert.False(noPieces);
+            }
+
+            // The first-steps continuation is offered only for a selected piece with everything saved to a file, and only for its own item.
+            if (id.StartsWith("continue-", StringComparison.Ordinal))
+            {
+                Assert.True(selected && !s.HasUnsavedChanges && s.FilePathKnown);
+                Assert.Equal(id switch { "continue-name" or "continue-name-other" => FirstStep.NamePiece, "continue-seam" => FirstStep.AddSeamAllowance, _ => FirstStep.Export }, s.NextFirstStep);
+                Assert.Equal(id == "continue-name-other", s.SelectedPieceName is not null && s.NextFirstStep == FirstStep.NamePiece);
+            }
+            // The selected piece's name only ever switches the naming suggestion to its other wording.
+            if (!selected)
+            {
+                Assert.Equal(id, GuideRules.NextStep(s with { SelectedPieceName = s.SelectedPieceName is null ? "Ön beden" : null }).Id);
+            }
+            else if (s.SelectedPieceName is null)
+            {
+                Assert.Equal(id == "continue-name" ? "continue-name-other" : id, GuideRules.NextStep(s with { SelectedPieceName = "Ön beden" }).Id);
+            }
+            // Without a next item after the first six, NextFirstStep changes nothing.
+            if (s.NextFirstStep is null)
+            {
+                Assert.Equal(id, GuideRules.NextStep(s with { NextFirstStep = FirstStep.ReopenFile }).Id);
             }
 
             // The selection and the resize flag never matter while there are no pieces.
