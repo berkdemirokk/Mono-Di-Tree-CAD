@@ -13,7 +13,8 @@ internal sealed class LargeContourBenchmarkAttribute : FactAttribute
     }
 }
 
-// Opt in explicitly on the designated benchmark machine; never a timing gate in CI.
+// Opt in explicitly on the designated benchmark machine, or run the manual "Large contour benchmark"
+// workflow (.github/workflows/large-contour-benchmark.yml); never a timing gate in CI.
 public sealed class LargeContourPerformanceComparisonTests(ITestOutputHelper output)
 {
     [LargeContourBenchmark]
