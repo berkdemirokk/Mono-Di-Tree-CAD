@@ -196,6 +196,8 @@ public sealed class GuideRulesTests
         var known = new HashSet<string>(StringComparer.Ordinal)
         {
             "120 x 80 dikdörtgen", "150 çizgi", "25 sağa taşı", "genişliği 95 yap", "projeyi kaydet", "80 x 60 dikdörtgen",
+            // Plan item 3.7 (C17 rename, seam allowance, selected-piece A4); GuideContinuationTests parses each with CommandParser.
+            "adı ön beden olsun", "1 cm dikiş payı", "a4 pdf yap",
         };
         foreach (var rule in GuideRules.Rules.Where(r => r.SuggestedCommand is not null))
         {

@@ -10,6 +10,12 @@ public sealed class FirstStepsTrackerTests
         FirstStepEvent.UndoDone, FirstStepEvent.ProjectSaved, FirstStepEvent.ProjectReopened,
     ];
 
+    // Plan item 3.7: the list continues after the six steps above with name, seam allowance and output (GuideContinuationTests).
+    private static readonly FirstStepEvent[] All =
+    [
+        .. Real, FirstStepEvent.PieceRenamed, FirstStepEvent.SeamAllowanceAdded, FirstStepEvent.ExportCompleted,
+    ];
+
     private static FirstStepsTracker Apply(FirstStepsTracker t, params FirstStepEvent[] events) =>
         events.Aggregate(t, (s, e) => s.Observe(e));
 
@@ -18,13 +24,13 @@ public sealed class FirstStepsTrackerTests
     {
         var t = FirstStepsTracker.Fresh;
         Assert.Equal(0, t.DoneCount);
-        Assert.Equal(6, FirstStepsTracker.Total);
+        Assert.Equal(9, FirstStepsTracker.Total);
         Assert.True(t.IsVisible);
         Assert.False(t.IsComplete);
         Assert.False(t.IsDismissed);
         Assert.False(t.HasTriedEditing);
         Assert.Equal(FirstStep.DrawPiece, t.NextPending);
-        Assert.Equal("İlk adımlar 0/6", t.Heading);
+        Assert.Equal("İlk adımlar 0/9", t.Heading);
         foreach (var step in Enum.GetValues<FirstStep>())
         {
             Assert.False(t.IsDone(step));
@@ -45,7 +51,7 @@ public sealed class FirstStepsTrackerTests
         {
             Assert.Equal(step == expected, t.IsDone(step));
         }
-        Assert.Equal("İlk adımlar 1/6", t.Heading);
+        Assert.Equal("İlk adımlar 1/9", t.Heading);
     }
 
     [Fact]
@@ -112,12 +118,12 @@ public sealed class FirstStepsTrackerTests
     [Fact]
     public void Completing_everything_hides_the_list()
     {
-        var t = Apply(FirstStepsTracker.Fresh, Real);
+        var t = Apply(FirstStepsTracker.Fresh, All);
         Assert.True(t.IsComplete);
         Assert.False(t.IsVisible);
-        Assert.Equal(6, t.DoneCount);
+        Assert.Equal(9, t.DoneCount);
         Assert.Null(t.NextPending);
-        Assert.Equal("İlk adımlar 6/6", t.Heading);
+        Assert.Equal("İlk adımlar 9/9", t.Heading);
     }
 
     [Fact]
@@ -168,9 +174,9 @@ public sealed class FirstStepsTrackerTests
     }
 
     [Fact]
-    public void Labels_are_six_and_ordered()
+    public void Labels_are_nine_and_ordered()
     {
-        Assert.Equal(6, FirstStepsTracker.AllLabels.Count);
+        Assert.Equal(9, FirstStepsTracker.AllLabels.Count);
         foreach (var step in Enum.GetValues<FirstStep>())
         {
             Assert.Equal(FirstStepsTracker.AllLabels[(int)step], FirstStepsTracker.LabelOf(step));
