@@ -26,7 +26,7 @@ Mono Di Tree CAD 0.4.0 Windows önizlemesi için. Bu bir üretim onayı kılavuz
 | Taşı | `25 sağa taşı`, `1 cm sola kaydır`, `20 sağa 10 yukarı` | Seçili parça kaydırılır (25 = 25 cm). |
 | Döndür | `90 sağa döndür`, `sola döndür`, `180 derece` | Yalnız 90, 180 ve 270 derece. |
 | Aynala | `aynala` (sağ-sol), `alt üst aynala` | Seçili parça aynalanır. |
-| Dikiş payı | `1 cm dikiş payı` | Seçili kapalı parçanın çevresine 10 mm pay tuvalde önizlenir; Uygula ile **ayrı yeni bir parça** olarak eklenir, asıl parça değişmez, Ctrl+Z tek adımda geri alır. Çok noktalı ya da desteklenmeyen parçada Tekstil araçları penceresini açan düğme çıkar. |
+| Dikiş payı | `1 cm dikiş payı` | Seçili kapalı parçanın çevresine 10 mm pay tuvalde önizlenir; Uygula ile **ayrı yeni bir parça** olarak eklenir, asıl parça değişmez, Ctrl+Z tek adımda geri alır. 256 noktadan fazla, pens ya da çentikli ya da hesaplanamayan parçada Tekstil araçları penceresini açan düğme çıkar. |
 | Geri al / yinele | `geri al`, `3 adım geri`, `yinele` | |
 | Projeye ad ver | `projenin adı Yaz Koleksiyonu olsun` | Projenin adı değişir; ilk kayıtta dosya adı olarak önerilir. (Adı verilmemiş proje, ilk kayıtta seçtiğiniz dosya adını alır.) |
 | Kaydet | `kaydet` | İlk kayıtta dosya adı sorulur (`.tcad`). Başka adla: `farklı kaydet`. |

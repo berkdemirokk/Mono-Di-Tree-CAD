@@ -39,8 +39,8 @@ Penceresiz masaüstü doğrulaması CI'da da çalışır: `windows-ci.yml` her `
 
 | Kapı | `main` `bad8bba` sonucu | Kanıt |
 | --- | --- | --- |
-| Derleme | 0 hata, **39 uyarı** (nullable ve xUnit analizörü; sınıflandırma ve düzeltme PR #80'de: 0 uyarı) | [Windows CI 46258938259](https://github.com/berkdemirokk/Mono-Di-Tree-CAD/actions/runs/46258938259) |
-| Birim testleri | 5849 başarılı, 0 başarısız, 2 atlanan (boş katalog testi — PR #81 gerçek testle değiştiriyor; isteğe bağlı benchmark) | aynı çalışma |
+| Derleme | 0 hata, **39 uyarı** (nullable ve xUnit analizörü; #80 ile 0'a indi) | [Windows CI 46258938259](https://github.com/berkdemirokk/Mono-Di-Tree-CAD/actions/runs/46258938259) |
+| Birim testleri | 5849 başarılı, 0 başarısız, 2 atlanan (boş katalog testi — #81 ile gerçek testle değiştirildi; isteğe bağlı benchmark) | aynı çalışma |
 | Penceresiz masaüstü doğrulaması | Varsayılan kültür ve tr-TR: `PASS`, her biri 2805 kontrol | aynı çalışma, `desktop-verification` çıktısı |
 | iPhone simülatör | 136 birim, 90 UI testi başarılı (son çalışma #79 dalında, `942da91`) | [iPhone CI 46443845560](https://github.com/berkdemirokk/Mono-Di-Tree-CAD/actions/runs/46443845560) |
 | Paket | `workflow_dispatch` ile üretildi; yayın oluşturulmadı. Manifest SHA-256'ları iki ZIP ile, 966 kaynak + 415 çalışma dosyasının üye hash'leri manifestle birebir; zorunlu dosyalar mevcut; yasaklı içerik yok; Clipper2 bildirimleri kaynakla aynı (1 Aralık'ta bağımsız olarak yeniden doğrulandı). | [Windows preview release 46344226843](https://github.com/berkdemirokk/Mono-Di-Tree-CAD/actions/runs/46344226843) |

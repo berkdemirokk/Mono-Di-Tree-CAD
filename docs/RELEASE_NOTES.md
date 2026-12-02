@@ -1,6 +1,6 @@
 # Sürüm notları — Mono Di Tree CAD 0.4.0 Windows önizleme (aday)
 
-Durum: **yayın adayı hazırlığı, yayımlanmadı.** Etiket, yayın ve birleştirme kararı depo sahibindedir. Bu belge 1 Aralık 2026'da `main` `bad8bba` ve açık PR'lar (#80–#82) için yazıldı; yeni commit'ler test edilmeden bu notlar onlara genişletilmez.
+Durum: **yayın adayı hazırlığı, yayımlanmadı.** Etiket, yayın ve birleştirme kararı depo sahibindedir. Bu belge 2 Aralık 2026 itibarıyla `main` (birleşen #79–#89) için güncellendi; açık #84, #90 ve sonraki commit'ler test edilmeden bu notlar onlara genişletilmez.
 
 ## Bu önizlemede neler var
 
@@ -10,14 +10,14 @@ Durum: **yayın adayı hazırlığı, yayımlanmadı.** Etiket, yayın ve birle�
 - **Düzenleme:** ölçü değiştirme (dikdörtgenler ve güvenli kapalı doğrusal çokgenler), taşıma, 90/180/270° döndürme, aynalama, ad verme, silme, analitik eğri düzenleme komutları.
 - **Proje:** ad verme (komutla ya da ilk kayıtta dosya adından), kaydetme, yeniden açma, kurtarma kayıtları.
 - **Çıktı:** seçili parçanın A4 PDF'i ve seçilen parçaların DXF'i (özel katmandakiler dahil); tüm proje için dışa aktarım penceresi.
-- **Dikiş payı:** `1 cm dikiş payı` seçili düz kenarlı kapalı parçada tuvalde önizlenir, onayla ayrı yeni parça olarak eklenir, tek adımda geri alınır; asıl parça korunur. Büyük (256 noktadan fazla) ya da desteklenmeyen parçalarda gerekçeli retle Tekstil araçları penceresine yönlendirir.
+- **Dikiş payı:** `1 cm dikiş payı` seçili parçanın çevresini tuvalde önizler, onayla ayrı yeni parça olarak ekler, tek adımda geri alınır; asıl parça korunur. Kapsam: kapalı parçalarda, en çok 256 nokta; eğriler noktalara çevrilerek hesaplanır, yeni parçada eğri yoktur. 256 noktadan büyük, pens ya da çentikli, kenarları kesişen ya da hesaplanamayan parçada gerekçeli ret ve Tekstil araçları penceresini açan düğme; açık parçada ret.
 - **Rehber:** “İlk adımlar” 9 adım: çiz, ölçü değiştir, taşı, geri al, kaydet, yeniden aç, ad ver, dikiş payı, çıktı al.
 - **Tekstil araçları:** pens önizlemesi, beden oluşturma, pastal (parça aralığı ve kumaş kenar payıyla).
 - Açık/koyu tema, basit ve ayrıntılı görünüm.
 
 ## Bilinen sınırlar
 
-- **Dikiş payı** yalnız düz kenarlı kapalı parçalarda çalışır; eğri kenarlı gerçek kalıplarda ve DXF'ten gelen çok noktalı parçalarda yazılı komut pencereye yönlendirir.
+- **Dikiş payı** eğri kenarları noktalara çevirerek hesaplar; yeni parçada analitik eğri bulunmaz. DXF'ten gelen çok noktalı (256'dan fazla) parçalarda yazılı komut pencereye yönlendirir.
 - Kapalı analitik konturlar (kol evi, yaka), tam AAMA/ASTM uyumu, gelişmiş poligon pastal, fotoğraftan kalıp ve 3D prova bu sürümün kapsamında **değildir**.
 - Ses: yalnız Windows'un Win+H dikte özelliği; Türkçe gerçek konuşmayla denenmedi.
 - Fiziksel plotter/kesici uyumu doğrulanmadı; uygulama gerçek makineye iş göndermez.
