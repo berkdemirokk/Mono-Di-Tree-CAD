@@ -15,7 +15,7 @@ public class ContourPathExtractionTests
     {
         var source=Source(repeated);var before=source.Clone();var result=ContourPathExtraction.Extract(source,3,1);
         Assert.True(result.CrossesClosure);Assert.Equal(new[] { new Point2(0,10),new Point2(0,0),new Point2(10,0) },result.Piece.Points);
-        Assert.Equal(1,result.Piece.Notches!.Single().VertexIndex);Assert.Equal(1,result.OmittedMarks);Assert.False(result.Piece.Closed);
+        Assert.NotNull(result.Piece.Notches);Assert.Equal(1,result.Piece.Notches.Single().VertexIndex);Assert.Equal(1,result.OmittedMarks);Assert.False(result.Piece.Closed);
         Assert.Null(result.Piece.Metadata);Assert.Null(result.Piece.Grainline);Assert.NotSame(source.Notches![0],result.Piece.Notches[0]);
         result.Piece.Notches[0].Position=new(99,99);Assert.True(DocumentSession.ContentEquals(new ProjectDocument { Pieces=[source] },new ProjectDocument { Pieces=[before] }));
     }
@@ -86,7 +86,8 @@ public class ContourPathExtractionTests
         var result=ContourPathExtraction.Extract(source,0,2,true);
         Assert.True(result.Reversed);Assert.False(result.CrossesClosure);
         Assert.Equal(new[] { source.Points[2],source.Points[1],source.Points[0] },result.Piece.Points);
-        Assert.Equal(2,result.Piece.Notches!.Single(mark=>mark.Position==source.Points[0]).VertexIndex);
+        Assert.NotNull(result.Piece.Notches);
+        Assert.Equal(2,result.Piece.Notches.Single(mark=>mark.Position==source.Points[0]).VertexIndex);
         Assert.Equal(0,result.Piece.Notches.Single(mark=>mark.Position==source.Points[2]).VertexIndex);
         var mapped=ContourPathExtraction.ExtractGrading(source,rule,result)!;
         Assert.Equal(new[] { deltas[2],deltas[1],deltas[0] },mapped.Deltas);

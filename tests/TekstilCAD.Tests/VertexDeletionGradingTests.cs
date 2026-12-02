@@ -40,7 +40,8 @@ public class VertexDeletionGradingTests
         var edited=PatternTools.DeletePoint(piece,0);edited.Id=piece.Id;
         var mapped=rule.WithVertexDeletionFor(piece,edited,0);
         Assert.NotNull(mapped);Assert.Equal(long.MinValue,BitConverter.DoubleToInt64Bits(mapped!.Deltas[0].X));
-        Assert.Equal(1,edited.Notches!.Single().VertexIndex);Assert.Equal(edited.Points[1],edited.Notches[0].Position);
+        Assert.NotNull(edited.Notches);
+        Assert.Equal(1,edited.Notches.Single().VertexIndex);Assert.Equal(edited.Points[1],edited.Notches[0].Position);
     }
     [Fact]
     public void StaleOrConflictingRulesAndEditedGeometryAreRejected()

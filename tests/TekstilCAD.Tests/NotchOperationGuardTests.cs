@@ -27,7 +27,8 @@ public class NotchOperationGuardTests
         var source=Closed();var before=source.Clone();
         var result=PatternTools.MovePoint(source,0,new(-1,0));
         Assert.Equal(new Point2(-1,0),result.Points[0]);
-        Assert.Equal(1,result.Notches!.Single().VertexIndex);
+        Assert.NotNull(result.Notches);
+        Assert.Equal(1,result.Notches.Single().VertexIndex);
         Assert.Equal(source.Points[1],result.Notches.Single().Position);
         Assert.NotSame(source.Notches,result.Notches);
         Assert.True(DocumentSession.ContentEquals(new ProjectDocument { Pieces=[before] },new ProjectDocument { Pieces=[source] }));
@@ -112,7 +113,8 @@ public class NotchOperationGuardTests
         var source=Closed();source.Points.Add(source.Points[0]);source.Notches![0].Position=new Point2(20,BitConverter.Int64BitsToDouble(long.MinValue));var before=source.Clone();
         var newPoint=afterIndex is 0 or 4 ? new Point2(10,0) : afterIndex==1 ? new Point2(20,10) : new Point2(0,10);
         var result=PatternTools.InsertPoint(source,afterIndex,newPoint);
-        Assert.Equal(expectedIndex,result.Notches!.Single().VertexIndex);
+        Assert.NotNull(result.Notches);
+        Assert.Equal(expectedIndex,result.Notches.Single().VertexIndex);
         Assert.Equal(source.Notches!.Single().Position,result.Notches.Single().Position);
         Assert.Equal(long.MinValue,BitConverter.DoubleToInt64Bits(result.Notches.Single().Position.Y));
         Assert.Equal(result.Points[result.Notches.Single().VertexIndex],result.Notches.Single().Position);
@@ -153,7 +155,8 @@ public class NotchOperationGuardTests
     public void MarkedOpenInsertionAndInvalidOrCancelledInsertionAreSafe()
     {
         var source=Open();var before=source.Clone();var result=PatternTools.InsertPoint(source,0,new(5,0));
-        Assert.Equal(2,result.Notches!.Single().VertexIndex);Assert.Equal(source.Notches!.Single().Position,result.Notches.Single().Position);
+        Assert.NotNull(result.Notches);
+        Assert.Equal(2,result.Notches.Single().VertexIndex);Assert.Equal(source.Notches!.Single().Position,result.Notches.Single().Position);
         Assert.ThrowsAny<ArgumentException>(()=>PatternTools.InsertPoint(source,0,source.Points[0]));
         using var canceled=new CancellationTokenSource();canceled.Cancel();
         Assert.Throws<OperationCanceledException>(()=>PatternTools.InsertPoint(source,0,new(5,0),canceled.Token));

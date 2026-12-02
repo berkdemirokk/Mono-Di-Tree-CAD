@@ -48,7 +48,8 @@ public class ExtraClosureCleanupTests
         source.Notches=[new NotchMark { VertexIndex=2,Position=source.Points[2] },new NotchMark { VertexIndex=5,Position=source.Points[5] }];
         source.Grainline=new Grainline { Start=new(BitConverter.Int64BitsToDouble(long.MinValue),1),End=new(1,8) };var before=source.Clone();
         var result=PatternTools.RemoveConsecutiveDuplicateVertices(source);
-        Assert.Equal(new[] { 1,0 },result.Notches!.Select(mark=>mark.VertexIndex));
+        Assert.NotNull(result.Notches);
+        Assert.Equal(new[] { 1,0 },result.Notches.Select(mark=>mark.VertexIndex));
         Assert.Equal(source.Notches.Select(mark=>mark.Position),result.Notches.Select(mark=>mark.Position));
         Assert.True(result.Grainline!.NeedsReview);Assert.Equal(source.Grainline.Start,result.Grainline.Start);Assert.Equal(source.Grainline.End,result.Grainline.End);
         Assert.Equal(long.MinValue,BitConverter.DoubleToInt64Bits(result.Grainline.Start.X));

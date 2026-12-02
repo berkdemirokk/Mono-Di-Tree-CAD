@@ -5,8 +5,13 @@ namespace TekstilCAD.Tests;
 
 public sealed class ProjectWriteLeaseCancellationTests
 {
+    // The lease is held and released on dedicated threads; the test only observes those tasks,
+    // so awaiting them keeps the bounded waits without blocking the test thread.
+    private static async Task<bool> CompletesWithin(Task task,TimeSpan timeout)=>
+        await Task.WhenAny(task,Task.Delay(timeout))==task;
+
     [Fact]
-    public void CancellationInterruptsContendedLeaseAndDoesNotPreventLaterSave()
+    public async Task CancellationInterruptsContendedLeaseAndDoesNotPreventLaterSave()
     {
         var path=Path.Combine(AppContext.BaseDirectory,$"lease-cancel-{Guid.NewGuid():N}.tcad");
         using var locked=new ManualResetEventSlim();using var release=new ManualResetEventSlim();
@@ -32,8 +37,8 @@ public sealed class ProjectWriteLeaseCancellationTests
             },CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
             Assert.True(waiting.Wait(TimeSpan.FromSeconds(5)));
             cancellation.Cancel();
-            Assert.True(waiter.Wait(TimeSpan.FromSeconds(5)));
-            Assert.True(waiter.Result);
+            Assert.True(await CompletesWithin(waiter,TimeSpan.FromSeconds(5)));
+            Assert.True(await waiter);
             Assert.Equal(bytes,File.ReadAllBytes(path));
             using(var saveCancellation=new CancellationTokenSource())
             using(var saveStarted=new ManualResetEventSlim())
@@ -48,24 +53,24 @@ public sealed class ProjectWriteLeaseCancellationTests
                 {
                     Assert.True(saveStarted.Wait(TimeSpan.FromSeconds(5)));
                     saveCancellation.Cancel();
-                    Assert.True(save.Wait(TimeSpan.FromSeconds(5)) && save.Result);
+                    Assert.True(await CompletesWithin(save,TimeSpan.FromSeconds(5)) && await save);
                     Assert.Equal(bytes,File.ReadAllBytes(path));
                 }
                 finally
                 {
                     saveCancellation.Cancel();release.Set();
-                    save.GetAwaiter().GetResult();
+                    await save;
                 }
             }
-            release.Set();Assert.True(holder.Wait(TimeSpan.FromSeconds(5)));
+            release.Set();Assert.True(await CompletesWithin(holder,TimeSpan.FromSeconds(5)));
             ProjectStorage.SaveIfUnchanged(new ProjectDocument { Name="After" },path,expected);
             Assert.Equal("After",ProjectStorage.Load(path).Name);
         }
         finally
         {
             cancellation.Cancel();release.Set();
-            if(holder is not null)holder.GetAwaiter().GetResult();
-            if(waiter is not null)waiter.GetAwaiter().GetResult();
+            if(holder is not null)await holder;
+            if(waiter is not null)await waiter;
             if(File.Exists(path))File.Delete(path);
         }
     }

@@ -22,7 +22,8 @@ public sealed class GradingMarkedVertexTests
         var source = Source(); var before = source.Clone();
         Point2[] increments = [new(0,0),new(2,0),new(2,1),new(0,1),new(0,0)];
         var generated = GradingEngine.Generate(source, increments, steps, "M");
-        Assert.Equal(new[] { 0,2 }, generated.Notches!.Select(m => m.VertexIndex));
+        Assert.NotNull(generated.Notches);
+        Assert.Equal(new[] { 0,2 }, generated.Notches.Select(m => m.VertexIndex));
         Assert.Equal(generated.Points[0], generated.Notches[0].Position);
         Assert.Equal(generated.Points[2], generated.Notches[1].Position);
         Assert.Equal(long.MinValue,BitConverter.DoubleToInt64Bits(generated.Points[0].X));
@@ -58,7 +59,8 @@ public sealed class GradingMarkedVertexTests
         var before = source.Clone();
         var result = GradingEngine.Generate(source,[new(0,0),new(1,0),new(1,2)],1,"L");
         Assert.False(result.Closed);
-        Assert.Equal(new[] { 0,2 },result.Notches!.Select(m=>m.VertexIndex));
+        Assert.NotNull(result.Notches);
+        Assert.Equal(new[] { 0,2 },result.Notches.Select(m=>m.VertexIndex));
         Assert.Equal(new Point2(21,22),result.Notches[1].Position);
         var document = new ProjectDocument { Pieces = [source,result] };
         var text = ProjectStorage.SerializeProject(document);
@@ -101,10 +103,12 @@ public sealed class GradingMarkedVertexTests
             GradeBatchInput.ApplyMetadata(generated[i],source,entries[i],true,true);
             Assert.Equal(entries[i].Quantity,generated[i].Metadata!.Quantity);
             Assert.Equal("Pamuk",generated[i].Metadata!.Material);
-            Assert.NotSame(source.Grainline,generated[i].Grainline);
-            Assert.Equal(source.Grainline.Start,generated[i].Grainline!.Start);
-            Assert.Equal(source.Grainline.End,generated[i].Grainline.End);
-            Assert.True(generated[i].Grainline.NeedsReview);
+            var grainline=generated[i].Grainline;
+            Assert.NotNull(grainline);
+            Assert.NotSame(source.Grainline,grainline);
+            Assert.Equal(source.Grainline.Start,grainline.Start);
+            Assert.Equal(source.Grainline.End,grainline.End);
+            Assert.True(grainline.NeedsReview);
         }
         var document = new ProjectDocument { Pieces = [source, .. generated] };
         var text = ProjectStorage.SerializeProject(document);

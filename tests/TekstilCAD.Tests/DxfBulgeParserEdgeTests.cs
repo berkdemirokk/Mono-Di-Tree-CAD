@@ -26,7 +26,7 @@ public sealed class DxfBulgeParserEdgeTests
         var source=Poly(classic,false,Vertex("0","0"),Vertex("10","0","1"),Vertex("20","0"));
         var points=Assert.Single(Read(source).Project.Pieces).Points;
         Assert.Equal(new Point2(0,0),points[0]);Assert.Equal(new Point2(10,0),points[1]);Assert.Equal(new Point2(20,0),points[^1]);
-        Assert.True(points.Count>3);Assert.True(points.Skip(2).SkipLast(1).Any(p=>p.Y<0));
+        Assert.True(points.Count>3);Assert.Contains(points.Skip(2).SkipLast(1),p=>p.Y<0);
         Assert.All(points.Skip(1),p=>Assert.InRange(p.X,10-1e-9,20+1e-9));
     }
 
@@ -39,7 +39,7 @@ public sealed class DxfBulgeParserEdgeTests
         var piece=Assert.Single(Read(source).Project.Pieces);
         Assert.True(piece.Closed);Assert.Equal(new Point2(0,0),piece.Points[0]);
         Assert.Equal(new Point2(10,0),piece.Points[1]);Assert.Equal(new Point2(10,10),piece.Points[2]);
-        Assert.True(piece.Points.Skip(3).Any(p=>p.X<5 && p.Y>5));
+        Assert.Contains(piece.Points.Skip(3),p=>p.X<5 && p.Y>5);
         Assert.NotEqual(piece.Points[0],piece.Points[^1]);
     }
 

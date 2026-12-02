@@ -2306,8 +2306,8 @@ internal static class DesktopVerification
         Check(session.Undo() && DocumentSession.ContentEquals(markedBefore,studio.Document),"Undo restores the moved large marked vertex",checks);
         canvas.StartLargeVertexValidation(marked.Id,true,original,valid,0);
         var markedTask=canvas.LargeVertexValidationTask!;PumpUntil(()=>markedTask.IsCompleted);markedTask.GetAwaiter().GetResult();
-        Check(studio.Selected!.Points.SequenceEqual(valid) && studio.Selected.Notches!.Single().VertexIndex==2 &&
-            studio.Selected.Notches.Single().Position==original[2] && session.UndoCount==1,
+        Check(studio.Selected!.Points.SequenceEqual(valid) && studio.Selected.Notches is { } validNotches && validNotches.Single().VertexIndex==2 &&
+            validNotches.Single().Position==original[2] && session.UndoCount==1,
             "Large unmarked vertex moves while marker stays on its exact source vertex",checks);
         Check(session.Undo() && DocumentSession.ContentEquals(markedBefore,studio.Document),
             "Undo restores the large marked contour and marker",checks);
@@ -3472,9 +3472,9 @@ internal static class DesktopVerification
         }
         studio.EnsureSeparateBlockDefinitionDestination(savedPath,sourcePath);ProjectStorage.SaveIfUnchanged(result.WorkingCopy,savedPath,version);
         var reopened=ProjectStorage.Load(savedPath);
-        Check(DocumentSession.ContentEquals(result.WorkingCopy,reopened) && reopened.ImportProvenance?.SourceSha256==import.SourceSha256 &&
-            reopened.ImportProvenance.Warnings.Any(w=>w.Contains("yerleştirilmemiş",StringComparison.OrdinalIgnoreCase)) &&
-            import.CapturedWarnings.All(w=>reopened.ImportProvenance.Warnings.Contains(w)) &&
+        Check(DocumentSession.ContentEquals(result.WorkingCopy,reopened) && reopened.ImportProvenance is { } reopenedProvenance && reopenedProvenance.SourceSha256==import.SourceSha256 &&
+            reopenedProvenance.Warnings.Any(w=>w.Contains("yerleştirilmemiş",StringComparison.OrdinalIgnoreCase)) &&
+            import.CapturedWarnings.All(w=>reopenedProvenance.Warnings.Contains(w)) &&
             File.ReadAllBytes(sourcePath).SequenceEqual(originalSource),"Block copy save preserves source and historical unplaced provenance",checks);
         var conflictPath=Path.Combine(work,$"block-conflict-{Guid.NewGuid():N}.tcad");var absent=ProjectStorage.CaptureVersion(conflictPath);
         File.WriteAllText(conflictPath,"korunan");bool conflict=false;
@@ -3882,13 +3882,14 @@ internal static class DesktopVerification
                 "Retrying an unchanged DXF review applies the captured project without changing its source",checks);
             var savedImport=Path.Combine(work,"dxf-provenance-"+Guid.NewGuid().ToString("N")+".tcad");
             Invoke(studio,"SaveTo",savedImport);
-            Check(DocumentSession.ContentEquals(Expected(incoming),ProjectStorage.Load(savedImport)) &&
-                studio.Document.ImportProvenance!.SourceSha256==Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)) &&
-                studio.Document.ImportProvenance.SourceByteLength==bytes.Length,
+            var savedProvenance=studio.Document.ImportProvenance;
+            Check(DocumentSession.ContentEquals(Expected(incoming),ProjectStorage.Load(savedImport)) && savedProvenance is not null &&
+                savedProvenance.SourceSha256==Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)) &&
+                savedProvenance.SourceByteLength==bytes.Length,
                 "Imported DXF source identity and warnings survive project save and reopen",checks);
-            var savedWarningCount=studio.Document.ImportProvenance.Warnings.Count;
+            var savedWarningCount=savedProvenance?.Warnings.Count ?? -1;
             incoming.Warnings.Add("sonradan değişen kaynak listesi");
-            Check(studio.Document.ImportProvenance.Warnings.Count==savedWarningCount,
+            Check(savedWarningCount>=0 && studio.Document.ImportProvenance?.Warnings.Count==savedWarningCount,
                 "Imported DXF provenance owns an independent warning list",checks);
 
             incoming=Prepare();original=studio.Document.Clone();selected=studio.SelectedId;
@@ -4753,7 +4754,7 @@ internal static class DesktopVerification
                 status.Text.Contains("serileme kuralı eski",StringComparison.Ordinal) && status.Text.Contains(second.Id.ToString("D"),StringComparison.Ordinal),
                 "Basic nesting moves matching grading and identifies an unchanged stale rule",checks);
             var marked=moved.Pieces.Single(p=>p.Id==first.Id);
-            Check(marked.Notches!.Single().VertexIndex==1 && marked.Notches.Single().Position==marked.Points[1] &&
+            Check(marked.Notches is { } markedNotches && markedNotches.Single().VertexIndex==1 && markedNotches.Single().Position==marked.Points[1] &&
                 status.Text.Contains("Köşe işaretleri",StringComparison.Ordinal) &&
                 ProductionNestingWindow.FormatLayoutSaveConfirmation(moved).Contains("sürüm 6",StringComparison.Ordinal),
                 "Basic nesting carries the marked vertex and reports version 6 for marked layout saves",checks);
@@ -11233,8 +11234,8 @@ internal static class DesktopVerification
             {
                 var cleanup=tools.CleanConsecutiveAsync();PumpUntil(()=>cleanup.IsCompleted);cleanup.GetAwaiter().GetResult();
                 var markedAfter=studio.Document.Clone();var item=markedAfter.Pieces.Single();
-                Check(item.Points.Count==5 && item.Notches!.Select(mark=>mark.VertexIndex).SequenceEqual(new[] { 1,0 }) &&
-                    item.Notches.All(mark=>mark.Position==item.Points[mark.VertexIndex]) && item.Grainline is { NeedsReview:true } && session.UndoCount==1,
+                Check(item.Points.Count==5 && item.Notches is { } itemNotches && itemNotches.Select(mark=>mark.VertexIndex).SequenceEqual(new[] { 1,0 }) &&
+                    itemNotches.All(mark=>mark.Position==item.Points[mark.VertexIndex]) && item.Grainline is { NeedsReview:true } && session.UndoCount==1,
                     "Consecutive cleanup remaps interior and closing visual markers atomically",checks);
                 var path=Path.Combine(work,$"clean-marked-{Guid.NewGuid():N}.tcad");ProjectStorage.Save(markedAfter,path);
                 Check(DocumentSession.ContentEquals(markedAfter,ProjectStorage.Load(path)),"Cleaned marked contour survives version 6 save and reopen",checks);
@@ -11389,8 +11390,8 @@ internal static class DesktopVerification
             var cutTask=tools.InsertNotchAsync("0","0.5","4","2");PumpUntil(()=>cutTask.IsCompleted);cutTask.GetAwaiter().GetResult();
             var cutAfter=studio.Document.Clone();var cutResult=cutAfter.Pieces.Single();
             var cutMessage=(TextBlock)typeof(TextileToolsWindow).GetField("result",PrivateInstance)!.GetValue(tools)!;
-            Check(cutResult.Points.Count==8 && cutResult.Notches!.Select(m=>m.VertexIndex).SequenceEqual(new[] { 0,6 }) &&
-                cutResult.Notches.All(m=>cutResult.Points[m.VertexIndex]==m.Position) && cutResult.Grainline is { NeedsReview:true } &&
+            Check(cutResult.Points.Count==8 && cutResult.Notches is { } cutNotches && cutNotches.Select(m=>m.VertexIndex).SequenceEqual(new[] { 0,6 }) &&
+                cutNotches.All(m=>cutResult.Points[m.VertexIndex]==m.Position) && cutResult.Grainline is { NeedsReview:true } &&
                 cutAfter.GradingRules.Single().SourcePoints.SequenceEqual(cutBefore.GradingRules.Single().SourcePoints) && cutMessage.Text.Contains("serileme kuralı"),
                 "Physical notch preserves and remaps markers while retaining and flagging the old grading rule",checks);
             Check(session.Undo() && DocumentSession.ContentEquals(cutBefore,studio.Document) && session.Redo() && DocumentSession.ContentEquals(cutAfter,studio.Document),
@@ -11459,7 +11460,7 @@ internal static class DesktopVerification
                 var after=studio.Document.Clone();var moved=after.Pieces.Single();var actual=after.GradingRules.Single();
                 var message=(TextBlock)typeof(TextileToolsWindow).GetField("result",PrivateInstance)!.GetValue(tools)!;
                 Check(moved.Points[0]==new Point2(0,-1) && moved.Points[^1]==moved.Points[0] &&
-                    BitConverter.DoubleToInt64Bits(moved.Notches!.Single().Position.X)==long.MinValue && moved.Notches[0].Position.Y==-1 &&
+                    moved.Notches is { } movedNotches && BitConverter.DoubleToInt64Bits(movedNotches.Single().Position.X)==long.MinValue && movedNotches[0].Position.Y==-1 &&
                     actual.Deltas.SequenceEqual(before.GradingRules.Single().Deltas) &&
                     (mode=="matching" ? actual.SourcePoints.SequenceEqual(moved.Points) : actual.SourcePoints.SequenceEqual(before.GradingRules.Single().SourcePoints) && message.Text.Contains("serileme kuralı")) &&
                     (mode!="dirty" || grid.Items.Cast<TextileToolsWindow.GradeRow>().First().Dx=="99") && session.UndoCount==undo+1,
@@ -12819,7 +12820,7 @@ internal static class DesktopVerification
             void Calculate(){var t=window.CalculateAsync();PumpUntil(()=>t.IsCompleted);t.GetAwaiter().GetResult();}
             window.Entries.Text="S; -1; 2\nM; 0\nL; 1; 3";window.IncludeSize.IsChecked=true;window.CopyRole.IsChecked=true;Calculate();
             Check(window.Ready?.Count==3 && window.AddButton.IsEnabled && DocumentSession.ContentEquals(before,studio.Document),"Bulk grading previews three sizes without changing source project",checks);
-            Check(window.Ready!.Select(p=>p.Id).Distinct().Count()==3 && window.Ready.Select(p=>p.Metadata?.Quantity).SequenceEqual(new int?[]{2,null,3}) && window.Ready.All(p=>p.Metadata?.Role=="Kesim" && p.Metadata?.Material=="Pamuk") && window.Ready.Select(p=>p.Metadata!.Size).SequenceEqual(new[]{"S","M","L"}),"Bulk grading previews entered quantities and leaves missing quantity unset",checks);
+            Check(window.Ready is { } ready && ready.Select(p=>p.Id).Distinct().Count()==3 && ready.Select(p=>p.Metadata?.Quantity).SequenceEqual(new int?[]{2,null,3}) && ready.All(p=>p.Metadata?.Role=="Kesim" && p.Metadata?.Material=="Pamuk") && ready.Select(p=>p.Metadata?.Size).SequenceEqual(new[]{"S","M","L"}),"Bulk grading previews entered quantities and leaves missing quantity unset",checks);
             var quantityLabels=window.PreviewList.Items.Cast<string>().ToArray();
             Check(quantityLabels[0].Contains("adet 2") && quantityLabels[1].Contains("adet girilmedi") && quantityLabels[2].Contains("adet 3"),
                 "Bulk grading preview identifies entered and missing quantities",checks);
@@ -14067,7 +14068,7 @@ internal static class DesktopVerification
                 window.ApplyForVerification();var after=studio.Document.Clone();var copy=after.Pieces.Single(p=>p.Id!=source.Id);
                 var mapped=after.GradingRules.Single(r=>r.SourcePieceId==copy.Id);
                 Check(copy.Points.SequenceEqual(new[] { new Point2(30,0),new Point2(20,0),new Point2(20,20),new Point2(30,20) }) &&
-                    copy.Notches!.Single().VertexIndex==1 && copy.Notches[0].Position.X==20 && BitConverter.DoubleToInt64Bits(copy.Notches[0].Position.Y)==BitConverter.DoubleToInt64Bits(-0.0) &&
+                    copy.Notches is { } copyNotches && copyNotches.Single().VertexIndex==1 && copyNotches[0].Position.X==20 && BitConverter.DoubleToInt64Bits(copyNotches[0].Position.Y)==BitConverter.DoubleToInt64Bits(-0.0) &&
                     copy.Grainline is { NeedsReview:true } && copy.Grainline.Start==new Point2(28,3) && copy.Grainline.End==new Point2(27,8) &&
                     copy.Metadata is { Role:"Kesim",Size:"M",Material:"Pamuk",Quantity:null } &&
                     mapped.SourcePoints.SequenceEqual(copy.Points) && mapped.Deltas.SequenceEqual(new[] { new Point2(-1,2),new Point2(-2,3),new Point2(-3,4),new Point2(-4,5) }) &&

@@ -50,7 +50,12 @@ public static partial class CommandParser
         " dikdörtgen", " yukarı", " aşağı", " sağa", " konumuna taşı", " üst aynala", " aynala", " santim aşağı", "0 yukarı", "0 konumuna taşı", "0 çizgi", "0 sağa",
     };
 
-    private static readonly Lazy<string[]> PrefixVocabulary = new(() =>
+    // A named method instead of a field-initializer lambda: nullable analysis of a lambda in a field
+    // initializer treats static fields from other partial files as not yet assigned (CS8602). At run time
+    // the value is only read after type initialization, so there was never an ordering bug here.
+    private static readonly Lazy<string[]> PrefixVocabulary = new(BuildPrefixVocabulary);
+
+    private static string[] BuildPrefixVocabulary()
     {
         var all = new SortedSet<string>(KnownWords.Value, StringComparer.Ordinal);
         foreach (var unit in new[] { "mm", "milim", "milimetre", "cm", "santim", "santimetre", "metre", "tur", "bucuk", "yarim", "virgul",
@@ -58,7 +63,7 @@ public static partial class CommandParser
             "yetmis", "seksen", "doksan", "yuz", "bin" }) all.Add(unit);
         foreach (var d in DidYouMeanByFolded.Keys) all.Add(d);
         return all.ToArray();
-    });
+    }
 
     private static bool CouldGrowIntoCommand(ParseResult result, string text, ParserContext context)
     {
