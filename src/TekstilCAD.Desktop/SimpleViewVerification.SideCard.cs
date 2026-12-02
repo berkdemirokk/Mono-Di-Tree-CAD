@@ -48,7 +48,7 @@ internal static partial class SimpleViewVerification
         var chipsHidden = !InlineBox(fresh)!.ChipButtons.Any() && !Descendants<TextBlock>(root).Any(t => t.Text == "Deneyin:" && VisibleBoundsInRoot(t, root) is { IsEmpty: false });
         Check(card.StartTasksVisible && titles.SequenceEqual(["Ölçü yazarak başla", "Proje aç", "Hazır örneği aç"])
             && enabled.SequenceEqual([true, true, true]) && card.NextStepText.Length > 10 && chipsHidden
-            && card.StepsHeadingText == "İlk adımlar 0/6" && card.FirstStepsVisible && !card.PieceVisible,
+            && card.StepsHeadingText == "İlk adımlar 0/9" && card.FirstStepsVisible && !card.PieceVisible,
             "Empty project shows the three start tasks without the dead continue task and without suggestion chips, and the next step sentence", checks);
         Render(fresh, Temp("start-tasks-1440x900"), 1440, 900);
         Check(tasks.All(button => button.ActualHeight >= 48 - .5 && FullyVisible(button, root)), "Start task buttons are at least 48 px high and fully visible at 1440x900", checks);
@@ -114,7 +114,7 @@ internal static partial class SimpleViewVerification
         Invoke(fresh, "Refresh");
         var saved = fresh.FirstSteps.IsDone(FirstStep.Save) && !fresh.FirstSteps.IsDone(FirstStep.ReopenFile) && fresh.FirstSteps.DoneCount == 5;
         Render(fresh, Temp("first-steps-1440x900"), 1440, 900);
-        var heading = fresh.SideCard!.StepsHeadingText == "İlk adımlar 5/6" && fresh.RecentProjectFiles.SequenceEqual([path]);
+        var heading = fresh.SideCard!.StepsHeadingText == "İlk adımlar 5/9" && fresh.RecentProjectFiles.SequenceEqual([path]);
         var ok = drawn && sized && moved && undone && saved && heading;
         Check(ok, "First steps tick as the project is drawn, resized, moved, undone and saved"
             + (ok ? "" : $" [drawn={drawn} sized={sized} moved={moved} undone={undone} saved={saved} heading={heading} steps={fresh.FirstSteps} heading text={fresh.SideCard!.StepsHeadingText} recent={string.Join(';', fresh.RecentProjectFiles)}]"), checks);
