@@ -93,7 +93,11 @@ internal static partial class CommandVerification
         new("C49-PLT", "plotterda bastır", "piece", "Handoff.ExportHpgl", "ExportPlotter", true),
         new("C50", "seçili parçayı dxf yap", "piece", "Handoff.ExportSelectedDxf", "ExportSelectedDxf", true),
         new("C51", "a4 çıktı", "piece", "Handoff.ExportSelectedA4", "ExportSelectedA4", true),
-        new("C52", "1 cm dikiş payı", "piece", "Handoff.TextileTools", null, true),
+        // Stage 3.5: C52 is no longer a hand-off to the Tekstil araçları window but a command-box edit (preview, Enter, one undo
+        // step). The "piece" fixture carries notch marks, which the offset engine refuses, so the row uses the unmarked "plain"
+        // rectangle; it must reach no dialog and add exactly PatternTools.Offset(source, 10 mm). The window path stays covered by
+        // C53/C54 (Handoff.TextileTools), VerifyOpenTextileToolsAt and the engine-refusal button in VerifySeamAllowanceCommand.
+        new("C52", "1 cm dikiş payı", "plain", After: (window, _) => SeamCoverageApplied(window)),
         new("C53", "bir beden büyüt", "piece", "Handoff.TextileTools", null, true),
         new("C54", "pastal yap", "piece", "Handoff.TextileTools", null, true),
         new("C55", "makine dosyası hazırla", "empty", "Handoff.MachineCenter", "OpenMachineCenter", true),

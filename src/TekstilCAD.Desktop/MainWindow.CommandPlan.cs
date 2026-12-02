@@ -44,6 +44,8 @@ public partial class MainWindow
         NewPieceLayerId=NewPieceLayer()?.Id,
         FileName=filePath is null ? null : Path.GetFileName(filePath),
         HasUnsavedChanges=dirty,
+        // The Tekstil araçları window's own offset engine: "1 cm dikiş payı" previews and adds its result from the box.
+        SeamAllowance=TekstilCAD.Patterns.PatternTools.Offset,
     };
     internal Selection CommandSelection()=>new(selection.ToList());
 

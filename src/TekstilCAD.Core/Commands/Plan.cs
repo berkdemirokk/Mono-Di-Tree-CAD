@@ -11,6 +11,7 @@ public enum PlanKind
     View, Tool, FinishDrawing,
     File, Window,
     Help, CancelPreview, RenameProject,
+    AddSeamAllowance,
 }
 
 /// <summary>The approval class of FINAL_COMMANDS.md section 1, item 9.</summary>

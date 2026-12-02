@@ -181,6 +181,10 @@ internal sealed partial class PlannerContext
                 text = "Seçili parça gerçek boyutlu A4 sayfalarına PDF dosyası olarak yazılacak. Program yazıcıya göndermez; dosya yalnız inceleme içindir.";
                 break;
             case HandoffTarget.TextileTools:
+                // With the window's seam engine at hand, "1 cm dikiş payı" is a box edit (preview, one undo step), not a window.
+                if (c is { Tab: 2, WindowRequested: false, NestingRequest: null, Value: { } seamMm } && view.SeamAllowance is { } seamEngine
+                    && double.IsFinite(seamMm) && seamMm > 0 && seamMm <= CommandParser.MaxLengthMm)
+                    return PlanSeamAllowance(c, seamMm, seamEngine);
                 needsPiece = c.Tab != 3;
                 if (c.Tab == 3 && Doc.Pieces.Count == 0) return Refuse(Refusals.NoPiecesYet());
                 text = TextileToolsText(c);

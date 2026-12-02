@@ -67,4 +67,12 @@ public sealed class DocumentView
 
     /// <summary>The project has changes that were not saved.</summary>
     public bool HasUnsavedChanges { get; init; }
+
+    /// <summary>
+    /// The seam-allowance engine of the window that owns the view (the Desktop passes <c>PatternTools.Offset</c>; Core cannot
+    /// reference it). It gets a copy of the selected piece, the allowance in millimetres and a token, and returns the new piece,
+    /// or throws <see cref="ArgumentException"/> with a Turkish reason. With it, "1 cm dikiş payı" plans a box edit that adds
+    /// that piece; without it (null) the command stays the hand-off to the Tekstil araçları window. Not part of any stamp.
+    /// </summary>
+    public Func<PatternPiece, double, CancellationToken, PatternPiece>? SeamAllowance { get; init; }
 }

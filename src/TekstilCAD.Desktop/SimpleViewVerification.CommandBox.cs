@@ -65,6 +65,7 @@ internal static partial class SimpleViewVerification
                 && DocumentSession.ContentEquals(before, window.Document),
                 "Named marker quantities preview from the simple command box without changing the pattern", checks);
         });
+        VerifyBoxSeamAllowance(checks);
         VerifyBoxPreviewLeavesWithView(checks);
         VerifyBoxFills(checks);
         VerifyBoxChips(checks);
@@ -171,6 +172,38 @@ internal static partial class SimpleViewVerification
                     + (ghostClear && railClear ? "" : $" [ghost={ghostBox} card={card} canvas={canvasBox} railClear={railClear}]"), checks);
             });
     }
+
+    // Stage 3.5 (test-first): the simple view's own box turns "1 cm dikiş payı" into a canvas preview and one added piece, not a window.
+    // The expected outline is computed independently with the engine the Tekstil araçları window uses.
+    private static void VerifyBoxSeamAllowance(List<string> checks) => WithFresh(fresh =>
+    {
+        var source = new PatternPiece { Name = "Ön beden", Closed = true, Points = [new(20, 20), new(500, 20), new(500, 640), new(20, 640)] };
+        fresh.LoadDocument(new ProjectDocument { Pieces = [source] });
+        Simple(fresh, true);
+        Render(fresh, Temp("box-seam"), 1440, 900);
+        fresh.Select(source.Id);
+        var view = InlineBox(fresh)!; view.AutoPreview = false;
+        string? handed = null;
+        fresh.HandoffForVerification = (key, _) => handed = key;
+        var session = F<DocumentSession>(fresh, "session"); var canvas = F<CadCanvas>(fresh, "canvas");
+        var before = fresh.Document.Clone(); var undoBefore = session.UndoCount;
+        var expected = TekstilCAD.Patterns.PatternTools.Offset(before.Pieces[0].Clone(), 10);
+        view.SetText("1 cm dikiş payı");
+        view.HandleKey(Key.Enter, ModifierKeys.None);
+        var previewed = view.State == CommandBarState.Preview && handed is null && view.RowText.Contains("10 mm", StringComparison.Ordinal)
+            && canvas.Ghost is { } ghost && ghost.Polygons.Any(p => p.Points.SequenceEqual(expected.Points))
+            && DocumentSession.ContentEquals(before, fresh.Document) && session.UndoCount == undoBefore;
+        view.HandleKey(Key.Enter, ModifierKeys.None);
+        var added = fresh.Document.Pieces.Where(p => p.Id != source.Id).ToList();
+        var applied = handed is null && added.Count == 1 && added[0].Points.SequenceEqual(expected.Points) && added[0].Name == expected.Name
+            && fresh.Document.Pieces.Single(p => p.Id == source.Id).Points.SequenceEqual(before.Pieces[0].Points)
+            && fresh.Selected?.Id == added[0].Id && session.UndoCount == undoBefore + 1;
+        Invoke(fresh, "Undo");
+        var undone = DocumentSession.ContentEquals(before, fresh.Document) && session.UndoCount == undoBefore;
+        Check(previewed && applied && undone,
+            "Simple view command box: “1 cm dikiş payı” previews the seam outline on the canvas without a window, the second Enter adds exactly one seam-allowance piece and Undo removes it"
+            + (previewed && applied && undone ? "" : $" [previewed={previewed} applied={applied} undone={undone} state={view.State} handoff={handed ?? "none"} row=\"{view.RowText}\"]"), checks);
+    });
 
     // A preview left in the box must not outlive the simple view: the ghost goes when the detailed layout returns.
     private static void VerifyBoxPreviewLeavesWithView(List<string> checks) => WithFresh(fresh =>
