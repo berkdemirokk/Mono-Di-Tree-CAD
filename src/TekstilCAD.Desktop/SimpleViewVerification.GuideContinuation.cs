@@ -52,6 +52,7 @@ internal static partial class SimpleViewVerification
         VerifyGuideJourney(reportPath, checks);
         VerifyGuideRenameField(checks);
         VerifyGuideSeamFromAnyCommand(checks);
+        VerifyGuideSeamFromToolsWindow(checks);
         VerifyGuideOutput(reportPath, "selected-dxf", "seçili parçayı dxf yap", "Handoff.ExportSelectedDxf", ".dxf",
             (w, piece, path) => w.StartSelectedDxfForVerification([piece.Id], path, ProjectStorage.CaptureVersion(path)), checks);
         VerifyGuideOutput(reportPath, "project-a4", "projeyi yazdır", "Handoff.ExportProjectA4", ".pdf",
@@ -172,41 +173,26 @@ internal static partial class SimpleViewVerification
         Check(kept, "Guide continuation: undoing the rename brings the old name back and Parçaya ad verin stays ticked"
             + (kept ? "" : $" [undid={undid} restored={restored}]" + GuideState(fresh)), checks);
 
-        // 2. Seam allowance: suggested once the work is saved; typed, then created in the Tekstil araçları window it opens.
+        // 2. Seam allowance: suggested once the work is saved; typing it previews and Enter adds the seam piece in the box
+        //    (stage 3.5), without opening a window. The Tekstil araçları window path is checked in VerifyGuideSeamFromToolsWindow.
         GuideSave(fresh, project, source.Id);
         var seamOffered = card.NextStepText.Contains(GuideSeamExample, StringComparison.Ordinal) && GuideShows(fresh, 7, "Bekliyor: Dikiş payı verin");
         Check(seamOffered, "Guide continuation: once saved, Sıradaki adım says to type 1 cm dikiş payı"
             + (seamOffered ? "" : GuideState(fresh)), checks);
+        var before = fresh.Document.Pieces.Count;
+        var unticked = GuideShows(fresh, 7, "Bekliyor: Dikiş payı verin");
         string? seamKey = null;
         fresh.HandoffForVerification = (key, _) => seamKey = key;
         var seamTyped = GuideType(fresh, GuideSeamExample);
         fresh.HandoffForVerification = null;
-        var before = fresh.Document.Pieces.Count;
-        var unticked = GuideShows(fresh, 7, "Bekliyor: Dikiş payı verin");
-        // What the hand-off opens for "1 cm dikiş payı": the seam allowance tab (index 1) with 10 mm filled in.
-        var tools = fresh.CreateTextileToolsAt(1, "10");
-        var enabled = false; var toolResult = "";
-        try
-        {
-            var root = (FrameworkElement)tools.Content;
-            root.Measure(new Size(900, 700)); root.Arrange(new Rect(0, 0, 900, 700)); root.UpdateLayout();
-            var create = Descendants<Button>(root).Single(b => Equals(b.Content, "Dikiş payını ayrı parça oluştur"));
-            enabled = create.IsEnabled;
-            if (enabled)
-            {
-                GuideClick(create);
-                var busy = typeof(TextileToolsWindow).GetField("offsetBusy", Private)!;
-                PumpUntil(() => !(bool)busy.GetValue(tools)!);
-            }
-            toolResult = ((TextBlock)typeof(TextileToolsWindow).GetField("result", Private)!.GetValue(tools)!).Text;
-        }
-        finally { tools.Close(); }
         Invoke(fresh, "Refresh");
-        var seamAdded = fresh.Document.Pieces.Count == before + 1 && fresh.Document.Pieces.Any(p => p.Name.Contains("dikiş payı", StringComparison.Ordinal));
-        var seamDone = seamTyped && seamKey == "Handoff.TextileTools" && unticked && enabled && seamAdded && GuideShows(fresh, 8, "Tamamlandı: Dikiş payı verin");
+        var expectedSeam = PatternTools.Offset(fresh.Document.Pieces.Single(p => p.Id == source.Id), 10);
+        var added = fresh.Document.Pieces.Count == before + 1 ? fresh.Document.Pieces[^1] : null;
+        var seamAdded = added is not null && added.Name == expectedSeam.Name && added.Points.SequenceEqual(expectedSeam.Points);
+        var seamDone = seamTyped && seamKey is null && unticked && seamAdded && GuideShows(fresh, 8, "Tamamlandı: Dikiş payı verin");
         Render(fresh, Temp("guide-continuation-seam"), 1440, 900);
-        Check(seamDone, "Guide continuation: typing 1 cm dikiş payı and creating the seam piece in Tekstil araçları ticks Dikiş payı verin (İlk adımlar 8/9)"
-            + (seamDone ? "" : $" [typed={seamTyped} key={seamKey} untickedBefore={unticked} enabled={enabled} added={seamAdded} tool={toolResult}]" + GuideState(fresh)), checks);
+        Check(seamDone, "Guide continuation: typing 1 cm dikiş payı adds the seam piece from the command box and ticks Dikiş payı verin (İlk adımlar 8/9)"
+            + (seamDone ? "" : $" [typed={seamTyped} key={seamKey} untickedBefore={unticked} added={seamAdded} last={added?.Name}]" + GuideState(fresh)), checks);
         var seamUndone = GuideUndo(fresh);
         Invoke(fresh, "Refresh");
         var seamKept = seamUndone && fresh.Document.Pieces.Count == before && GuideShows(fresh, 8, "Tamamlandı: Dikiş payı verin");
@@ -257,6 +243,38 @@ internal static partial class SimpleViewVerification
         var ok = clickable && renamed && GuideShows(fresh, 7, "Tamamlandı: Parçaya ad verin");
         Check(ok, "Guide continuation: renaming through Parça adı and Konumu ve adı uygula ticks Parçaya ad verin"
             + (ok ? "" : $" [clickable={clickable} renamed={renamed}]" + GuideState(fresh)), checks);
+    });
+
+    // The Tekstil araçları window's own seam action also ticks the step (the window path the box offers for large or unsupported pieces).
+    private static void VerifyGuideSeamFromToolsWindow(List<string> checks) => WithFresh(fresh =>
+    {
+        var source = GuideSeed(fresh, null);
+        fresh.Select(source.Id);
+        Invoke(fresh, "Refresh");
+        var unticked = GuideShows(fresh, 6, "Bekliyor: Dikiş payı verin");
+        var before = fresh.Document.Pieces.Count;
+        var tools = fresh.CreateTextileToolsAt(1, "10");
+        var enabled = false; var toolResult = "";
+        try
+        {
+            var root = (FrameworkElement)tools.Content;
+            root.Measure(new Size(900, 700)); root.Arrange(new Rect(0, 0, 900, 700)); root.UpdateLayout();
+            var create = Descendants<Button>(root).Single(b => Equals(b.Content, "Dikiş payını ayrı parça oluştur"));
+            enabled = create.IsEnabled;
+            if (enabled)
+            {
+                GuideClick(create);
+                var busy = typeof(TextileToolsWindow).GetField("offsetBusy", Private)!;
+                PumpUntil(() => !(bool)busy.GetValue(tools)!);
+            }
+            toolResult = ((TextBlock)typeof(TextileToolsWindow).GetField("result", Private)!.GetValue(tools)!).Text;
+        }
+        finally { tools.Close(); }
+        Invoke(fresh, "Refresh");
+        var added = fresh.Document.Pieces.Count == before + 1 && SeamAllowanceName.IsCreatedByOffset(fresh.Document.Pieces[^1].Name);
+        var ok = unticked && enabled && added && GuideShows(fresh, 7, "Tamamlandı: Dikiş payı verin");
+        Check(ok, "Guide continuation: creating the seam piece in the Tekstil araçları window ticks Dikiş payı verin"
+            + (ok ? "" : $" [untickedBefore={unticked} enabled={enabled} added={added} tool={toolResult}]" + GuideState(fresh)), checks);
     });
 
     // Detection is on the document change, not on one window: a seam piece committed by any command counts; a plain piece does not.
