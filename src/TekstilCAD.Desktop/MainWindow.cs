@@ -3949,6 +3949,7 @@ public partial class MainWindow : Window
     }
     private async Task RunExportAsync(ProjectDocument snapshot,string path,int format,ProjectFileVersion expected,CancellationTokenSource? cancellation,DxfPreparationStamp? hpglStamp,Func<bool>? completionCurrent,Action? beforeSelectedWrite)
     {
+        var written=false;
         try
         {
             if(format==3)
@@ -3983,6 +3984,7 @@ public partial class MainWindow : Window
                 finally { if(!windowClosed)IsEnabled=previouslyEnabled; }
             }
             else await Task.Run(()=> { beforeSelectedWrite?.Invoke();switch(format) { case 1: DxfFormat.Export(snapshot,path,expected); break; case 2: SvgFormat.Export(snapshot,path,expected); break; case 4: PdfFormat.Export(snapshot,path,expected); break; case 5: PdfTiledFormat.Export(snapshot,path,expected); break; case 6: DxfFormat.ExportCanvasOrientation(snapshot,path,expected); break; } });
+            written=true;
             var stale=(completionCurrent is null ? !DocumentSession.ContentEquals(snapshot,Document) : !completionCurrent()) || propertyDrafts.Count>0 || canvas.HasPendingDrawing || canvas.LargeVertexValidationRunning || canvas.HasActiveDragPreview;
             exportNotice.Foreground=stale?StudioTheme.Warning:StudioTheme.Accent;
             exportNotice.Text=stale?(completionCurrent is null ? "Dosya hazırlandı; proje değiştiği için önceki kopya kullanıldı." : "Dosya hazırlandı; proje veya seçim değiştiği için önceki seçimin kopyası kullanıldı."):"Dosya dışa aktarıldı.";
@@ -4009,6 +4011,8 @@ public partial class MainWindow : Window
             exportCancel.IsEnabled=false; exportCancel.Visibility=Visibility.Collapsed;
             if(exportCommand is not null)exportCommand.IsEnabled=Document.Pieces.Count>0;
             if(grainReviewExportCommand is not null)grainReviewExportCommand.IsEnabled=Document.Pieces.Count>0;
+            // Only a file that was actually written is an output ("Çıktı alın"); cancelled, declined and failed exports never get here.
+            if(written)NoteOutputWritten();
         }
     }
     private void EnsureExportDoesNotReplaceOpenProject(string target)

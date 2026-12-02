@@ -27,7 +27,8 @@ public enum GuideTool
 /// 7. saving, once the person has tried editing (changes on a known file; or work never saved);
 /// 8. a drawing tool is still active over existing pieces (how to leave it);
 /// 9. the built-in example is loaded (invites trying things);
-/// 10. a piece is selected (teach resizing only when that is possible; then "saved"; then a general edit hint);
+/// 10. a piece is selected (teach resizing only when that is possible; then, with saved work, the first-steps continuation:
+///     name the piece, give it a seam allowance, take an output; then "saved"; then a general edit hint);
 /// 11. fallback: pieces exist and none is selected.
 /// Saving is gated on <see cref="GuideSituation.HasTriedEditing"/> so that the guide teaches before it nags,
 /// and so that a person who never edits is not told to save after every click.
@@ -35,7 +36,8 @@ public enum GuideTool
 /// How contradictions are read: <see cref="GuideSituation.HasNoPieces"/> wins over a selection;
 /// a pending preview wins over a pending drawing, which wins over every project fact;
 /// the example rules apply only while no file is known; <see cref="GuideSituation.IsFirstLaunch"/> only matters for
-/// an empty project; <see cref="GuideSituation.SelectedCanResize"/> and the selection are ignored without pieces.
+/// an empty project; <see cref="GuideSituation.SelectedCanResize"/> and the selection are ignored without pieces;
+/// <see cref="GuideSituation.NextFirstStep"/> only matters when it names one of the items after the first six.
 /// </summary>
 public static class GuideRules
 {
@@ -53,7 +55,8 @@ public static class GuideRules
         bool PendingPreview,
         GuidePreviewKind PreviewKind,
         bool Example,
-        bool Tried);
+        bool Tried,
+        FirstStep? Next);
 
     private sealed record Rule(string Id, string Condition, string Sentence, string? Command, Func<Facts, bool> Applies);
 
@@ -144,6 +147,17 @@ public static class GuideRules
         new("selected-first-edit", "A piece that can be resized is selected and the person has not tried editing yet.",
             "Ölçüyü değiştirmek için yazın: genişliği 95 yap.", "genişliği 95 yap",
             f => f.Selected && f.CanResize && !f.Tried),
+        // The first steps continue after the six basics. Each command acts on the selected piece, so a selection is required, and
+        // unsaved work is saved first (the save rules above win once editing was tried).
+        new("continue-name", "The first six steps are done, naming is next, a piece is selected and everything is saved to a file.",
+            "Parçaya ad vermek için yazın: adı ön beden olsun.", "adı ön beden olsun",
+            f => f.Selected && !f.Dirty && f.HasPath && f.Next == FirstStep.NamePiece),
+        new("continue-seam", "Naming is done, the seam allowance is next, a piece is selected and everything is saved to a file.",
+            "Dikiş payı vermek için yazın: 1 cm dikiş payı.", "1 cm dikiş payı",
+            f => f.Selected && !f.Dirty && f.HasPath && f.Next == FirstStep.AddSeamAllowance),
+        new("continue-output", "The seam allowance is done, an output is next, a piece is selected and everything is saved to a file.",
+            "Çıktı almak için yazın: a4 pdf yap.", "a4 pdf yap",
+            f => f.Selected && !f.Dirty && f.HasPath && f.Next == FirstStep.Export),
         new("selected-saved", "A piece is selected and everything is saved to a file.",
             "Projeniz kayıtlı. Yeni bir parça için yazın: 80 x 60 dikdörtgen.", "80 x 60 dikdörtgen",
             f => f.Selected && !f.Dirty && f.HasPath),
@@ -181,7 +195,8 @@ public static class GuideRules
             PendingPreview: situation.HasPendingPreview,
             PreviewKind: situation.PendingPreviewKind,
             Example: situation.ExampleLoaded && !situation.FilePathKnown && !noPieces,
-            Tried: situation.HasTriedEditing);
+            Tried: situation.HasTriedEditing,
+            Next: situation.NextFirstStep);
         foreach (var rule in Table)
         {
             if (rule.Applies(facts))

@@ -75,4 +75,12 @@ public sealed record GuideSituation
     /// saving afterwards.
     /// </summary>
     public bool HasTriedEditing { get; init; }
+
+    /// <summary>
+    /// The first "İlk adımlar" item that is not ticked yet (taken from <see cref="FirstStepsTracker.NextPending"/>), or null when
+    /// all are ticked or the window does not say. Only the items after the first six (name, seam allowance, output) change the
+    /// guide's answer: with a selected piece and saved work it suggests the matching written command. Null, or any of the first
+    /// six items, leaves every answer as it was before these items existed.
+    /// </summary>
+    public FirstStep? NextFirstStep { get; init; }
 }
