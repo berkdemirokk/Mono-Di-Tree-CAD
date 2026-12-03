@@ -44,6 +44,8 @@ public partial class MainWindow
         NewPieceLayerId=NewPieceLayer()?.Id,
         FileName=filePath is null ? null : Path.GetFileName(filePath),
         HasUnsavedChanges=dirty,
+        // Plan item 3.8: the simple view does not open the tools the catalogue hides from it (typed command answered with a refusal).
+        SimpleView=IsSimpleView,
         // The Tekstil araçları window's own offset engine: "1 cm dikiş payı" previews and adds its result from the box.
         SeamAllowance=TekstilCAD.Patterns.PatternTools.Offset,
     };

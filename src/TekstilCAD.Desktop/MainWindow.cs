@@ -735,9 +735,16 @@ public partial class MainWindow : Window
         parent.Children.Add(expander);
         return commands;
     }
+    // Plan item 3.8: the classic button of a catalogue entry marked Experimental says so in its tool tip; in the detailed view this is
+    // the only place the tools hidden from the simple view (machine simulator, design request) can show the label.
+    private const string ExperimentalToolTip = "Deneysel: bu aracın sonucu gerçek kullanımda henüz doğrulanmadı; çıktıyı üretimden önce kontrol edin.";
+    private static string? WithExperimentalNote(string text, string? tooltip)
+        => TekstilCAD.Core.Commands.CommandCatalogue.FindByClassicLabel(text) is { Experimental: true }
+            ? (string.IsNullOrEmpty(tooltip) ? ExperimentalToolTip : tooltip + "\n" + ExperimentalToolTip)
+            : tooltip;
     private static Button AddButton(System.Windows.Controls.Panel parent, string text, Action action, string? tooltip = null, bool projectSaveAction = false)
     {
-        var button = new Button { Content = text, Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(3), Cursor = Cursors.Hand, ToolTip = tooltip };
+        var button = new Button { Content = text, Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(3), Cursor = Cursors.Hand, ToolTip = WithExperimentalNote(text, tooltip) };
         button.Click += (_, _) =>
         {
             try { action(); }

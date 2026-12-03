@@ -142,6 +142,7 @@ internal sealed partial class PlannerContext
 
     private PlanResult PlanHandoff(HandoffCommand c)
     {
+        if (view.SimpleView && HiddenInSimpleView(c.Target) is { } hidden) return Refuse(HiddenToolRefusal(hidden));
         string text;
         var needsPiece = false;
         var planClass = PlanClass.Window;
@@ -255,6 +256,24 @@ internal sealed partial class PlannerContext
         }
         return Of(Window(PlanKind.Window, planClass, c, text, "Pencere"));
     }
+
+    /// <summary>The catalogue entry of a hand-off target the simple view does not offer (plan item 3.8), or null.</summary>
+    private static CommandCatalogueEntry? HiddenInSimpleView(HandoffTarget target)
+    {
+        var id = target switch
+        {
+            HandoffTarget.MachineCenter => "size.machine",
+            HandoffTarget.DesignRequest => "start.design-request",
+            _ => null,
+        };
+        return id is not null && CommandCatalogue.Find(id) is { HiddenInSimpleView: true } entry ? entry : null;
+    }
+
+    /// <summary>Why the simple view does not open the tool, and where it is: the detailed view's classic button.</summary>
+    private static Refusal HiddenToolRefusal(CommandCatalogueEntry entry) =>
+        Custom(Refusals.ExecutionFailed,
+            $"“{entry.ClassicButtonLabel}” deneysel bir araçtır; basit görünümde açılmaz. Ayrıntılı görünüme geçip “{entry.ClassicButtonLabel}” düğmesini kullanın.",
+            new RefusalButton("Ayrıntılı görünüm"));
 
     private static string TextileToolsText(HandoffCommand c)
     {
