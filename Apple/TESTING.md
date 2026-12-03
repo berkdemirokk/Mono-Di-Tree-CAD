@@ -147,7 +147,7 @@ Kimlik bilgilerini **kaynak koda, sohbete veya günlüklere asla eklemeyin**; Gi
 11. Parmaklarını sıkıştırarak yakınlaştır; çizim iki parmağın değil ekran alanının merkezine göre büyümeli. Boş kâğıdı sürükleyerek kaydır; çizimin bir kısmı her zaman görünür kalmalı. Yakınlaştırılmışken bir parçayı sürükle: parça parmağın altında kalmalı ve doğru konuma bırakılmalı.
 12. Parçayı seç: çizimin üstünde en ve boy (çizgide uzunluk) etiketleri milimetre olarak görünmeli ve girilen değerlerle tutmalı. Bir ölçüyü değiştirip uygula: etiket güncellenmeli. Klavye açılınca (çizim küçülünce) etiketlerin gizlenmesi, kapanınca geri gelmesi beklenir. Etiketler çizim alanının dışına taşmamalı.
 13. Parçayı seçerken ve sürükleyip bırakırken hafif titreşim hissedilmeli (yalnız gerçek iPhone'da; simülatörde titreşim yoktur).
-14. Ana ekranda "Nasıl çalışır?" altında üç adım görünmeli. Atölyede ipucu sırayla "Başlamak için bir şekil ekle", "Düzenlemek için parçaya dokun" ve "Ölçüleri milimetre olarak yaz" demeli.
+14. Ana ekranda "Nasıl çalışır?" altında üç adım görünmeli. Atölyede ipucu sırayla "Başlamak için bir şekil ekle", "Düzenlemek için parçaya dokun" ve "Kutulara mm, komutta cm yaz" demeli. Araçların altındaki not "Kutulardaki ölçüler milimetredir; komutta birimsiz sayı santimetre sayılır. Bu çizim üretim ya da kesim onayı değildir." demeli.
 15. Sistemi koyu moda al: uygulama yine açık temada kalmalı; yazılar okunabilir olmalı.
 
 `ViewerUITests.swift` başlangıç, ilk düzenleme yolu, yakınlaştırma düğmeleri ve ipucunu otomatik kontrol eder; testlerin varlığı fiziksel cihaz doğrulaması anlamına gelmez.

@@ -54,7 +54,7 @@ public static class Refusals
     public const string TemplateNumberMissing = "Kaç santimetre? Örnek: {örnek}";
     public const string TemplateNoSelection = "Önce bir parça seçin. Parçaya tıklayın ya da “ön bedeni seç” yazın.";
     public const string TemplateNoPieces = "Henüz parça yok. Önce bir parça çizin. Örnek: 120 x 80 dikdörtgen";
-    public const string TemplateOutOfRange = "Ölçü 1 ile 20000 mm arasında olmalı. Örnek: 120 x 80 dikdörtgen";
+    public const string TemplateOutOfRange = "Ölçü 1 ile 20000 mm arasında olmalı; birimsiz sayı santimetre sayılır. Örnek: 120 x 80 dikdörtgen";
     public const string TemplateAmbiguousNumber = "{sayı} iki türlü okunabilir. {a} ya da {b} yazın.";
     public const string TemplateUnitQuestion = "{yazı}: milimetre mi, santimetre mi?";
     public const string TemplateDrawingInProgress = "Önce çizimi bitirin (Enter) ya da iptal edin (Esc).";

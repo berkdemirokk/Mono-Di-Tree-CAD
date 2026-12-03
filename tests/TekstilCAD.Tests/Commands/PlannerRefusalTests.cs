@@ -51,6 +51,8 @@ public class PlannerRefusalTests
         var refusal = Refused(Plan(new RectangleCommand(side, 80), new ProjectDocument()));
         Assert.Equal("R04", refusal.Code);
         Assert.Equal(Refusals.TemplateOutOfRange, refusal.Message);
+        // K4: the planner turns the operation's millimetre-only range text into the command-box text (bare number = cm).
+        Assert.Equal("Ölçü 1 ile 20000 mm arasında olmalı; birimsiz sayı santimetre sayılır. Örnek: 120 x 80 dikdörtgen", refusal.Message);
         Assert.Equal("R04", Refused(Plan(new LineCommand(side, LineOrientation.Vertical), new ProjectDocument())).Code);
     }
 

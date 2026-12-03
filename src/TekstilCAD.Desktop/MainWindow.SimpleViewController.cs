@@ -546,8 +546,8 @@ public partial class MainWindow
             w.grainlineStatus.Visibility = selected?.Grainline is not null ? Visibility.Visible : Visibility.Collapsed;
 
             w.unitsText.Text = w.snap.IsChecked == true
-                ? "Ölçü birimi: milimetre (mm) · Fareyle çizerken 1 mm'lik adımlarla"
-                : "Ölçü birimi: milimetre (mm) · Fareyle çizerken adım sınırı yok";
+                ? "Ekrandaki ölçüler mm · komutta birimsiz sayı cm · fare adımı 1 mm"
+                : "Ekrandaki ölçüler mm · komutta birimsiz sayı cm · fare adımı serbest";
             AutomationProperties.SetName(w.unitsText, w.unitsText.Text);
 
             var unsaved = w.HasUnsavedWork;
