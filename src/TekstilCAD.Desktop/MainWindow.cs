@@ -4464,7 +4464,8 @@ public partial class MainWindow : Window
         }
         return true;
     }
-    private static ProjectDocument Sample() => new() { Name="İlk kalıp çalışması", Pieces=[new PatternPiece { Name="Ön beden · örnek", Points=[new(0,0),new(65,18),new(105,0),new(180,35),new(210,140),new(190,200),new(205,470),new(0,470)] },new PatternPiece { Name="Arka beden · örnek", Points=[new(270,10),new(350,20),new(395,10),new(455,45),new(485,145),new(460,205),new(475,470),new(270,470)] }] };
+    // The body sample of plan item 3.9 (Core SamplePatterns): the document a new window starts with.
+    private static ProjectDocument Sample() => TekstilCAD.Core.Guide.SamplePatterns.All[0].Build();
 }
 
 

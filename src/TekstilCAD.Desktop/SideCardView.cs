@@ -8,7 +8,8 @@ using TekstilCAD.Core.Guide;
 namespace TekstilCAD.Desktop;
 
 /// <summary>
-/// The side card of the simple view: "Sıradaki adım", the four start tasks of an empty project, the selected piece
+/// The side card of the simple view: "Sıradaki adım", the four start tasks of an empty project (or, after "Hazır örneği aç",
+/// the choice of ready-made samples in their place), the selected piece
 /// (name, size, position as tiles that fill the command box) and the "İlk adımlar" list. It only shows what it is
 /// given and reports clicks; the window decides what a click does.
 /// </summary>
@@ -16,15 +17,20 @@ internal sealed class SideCardView : Border
 {
     private readonly Action<string> fillBox;
     private readonly Action<StartTask> startTask;
+    private readonly Action<SamplePattern> chooseSample;
+    private readonly Action closeSamples;
     private readonly Action dismissFirstSteps;
     private readonly TextBlock nextStep = new(), pieceName = new(), noSelection = new(), stepsHeading = new();
     private readonly StackPanel startPanel = new(), piecePanel = new(), stepsPanel = new(), stepsList = new();
     private readonly Button widthTile = Tile(), heightTile = Tile(), positionTile = Tile(), dismiss = new();
     private string startKey = "";
 
-    internal SideCardView(Action<string> fillBox, Action<StartTask> startTask, Action dismissFirstSteps)
+    internal const string SampleHeading = "Hangi örneği açalım?";
+    internal const string SampleBackName = "Örnek seçmekten vazgeç";
+
+    internal SideCardView(Action<string> fillBox, Action<StartTask> startTask, Action<SamplePattern> chooseSample, Action closeSamples, Action dismissFirstSteps)
     {
-        this.fillBox = fillBox; this.startTask = startTask; this.dismissFirstSteps = dismissFirstSteps;
+        this.fillBox = fillBox; this.startTask = startTask; this.chooseSample = chooseSample; this.closeSamples = closeSamples; this.dismissFirstSteps = dismissFirstSteps;
         var stack = new StackPanel();
         // Next step: not a live region (the command bar owns the live row); focusable so it can be read by keyboard.
         nextStep.FontSize = 14; nextStep.TextWrapping = TextWrapping.Wrap; nextStep.Foreground = StudioTheme.Text; nextStep.Margin = new Thickness(0, 4, 0, 0); nextStep.Focusable = true;
@@ -87,12 +93,13 @@ internal sealed class SideCardView : Border
     internal Button PositionTile => positionTile;
     internal string PieceNameText => pieceName.Text;
 
-    internal void Update(GuideStep step, IReadOnlyList<StartTask> allTasks, PatternPiece? selected, int pieceCount, FirstStepsTracker steps)
+    /// <param name="samples">The samples to offer in place of the start tasks, or null to show the start tasks.</param>
+    internal void Update(GuideStep step, IReadOnlyList<StartTask> allTasks, IReadOnlyList<SamplePattern>? samples, PatternPiece? selected, int pieceCount, FirstStepsTracker steps)
     {
         nextStep.Text = step.Sentence;
         // A disabled "continue" task (no recent file) only shows a dead button, so it is not drawn at all.
         var tasks = allTasks.Where(task => task.Enabled || task.Id != "continue-last").ToList();
-        ShowTasks(tasks);
+        if (samples is not null && tasks.Count > 0) ShowSamples(samples); else ShowTasks(tasks);
         startPanel.Visibility = tasks.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         noSelection.Text = pieceCount == 0 ? "" : $"Projede {pieceCount} parça var. Seçili parça yok.";
@@ -133,6 +140,8 @@ internal sealed class SideCardView : Border
     {
         var key = string.Join('|', tasks.Select(t => $"{t.Id}/{t.Title}/{t.Description}/{t.Enabled}"));
         if (key == startKey) return;
+        // Back from the sample choice with the keyboard inside it: the focus returns to "Hazır örneği aç".
+        var refocus = startKey.StartsWith("samples|", StringComparison.Ordinal) && startPanel.IsKeyboardFocusWithin;
         startKey = key;
         startPanel.Children.Clear();
         if (tasks.Count == 0) return;
@@ -154,7 +163,56 @@ internal sealed class SideCardView : Border
             button.ToolTip = task.Enabled ? task.Description : task.DisabledReason;
             button.Click += (_, _) => startTask(task);
             startPanel.Children.Add(button);
+            if (refocus && task.Id == "try-example" && task.Enabled) button.Focus();
         }
+        // Coming back from the sample choice with "Hazır örneği aç" now off (the project changed meanwhile): keep keyboard focus
+        // in the card on the first task that can still be used instead of losing it with the removed choice button.
+        if (refocus && !startPanel.IsKeyboardFocusWithin)
+            startPanel.Children.OfType<Button>().FirstOrDefault(b => b.IsEnabled)?.Focus();
+    }
+
+    // The sample choice takes the place of the start tasks: a heading, one button per sample, then the way back. The buttons sit
+    // in their own panel, so TaskButtons lists only start tasks. A click only reports the sample; the window re-checks that the
+    // project is still clean and empty before it opens anything (a button can be clicked after the project changed).
+    private void ShowSamples(IReadOnlyList<SamplePattern> samples)
+    {
+        var key = "samples|" + string.Join('|', samples.Select(s => s.Id));
+        if (key == startKey) return;
+        startKey = key;
+        var refocus = startPanel.IsKeyboardFocusWithin;
+        startPanel.Children.Clear();
+        startPanel.Children.Add(new TextBlock { Text = SampleHeading, FontSize = 16, FontWeight = FontWeights.SemiBold, Foreground = StudioTheme.Text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8), Focusable = true });
+        var choices = new StackPanel();
+        AutomationProperties.SetName(choices, SampleHeading);
+        Button? first = null;
+        foreach (var sample in samples)
+        {
+            var content = new StackPanel();
+            content.Children.Add(new TextBlock { Text = sample.Label, FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+            content.Children.Add(new TextBlock { Text = sample.Description, FontSize = 14, Foreground = StudioTheme.Muted, TextTrimming = TextTrimming.CharacterEllipsis });
+            var button = new Button
+            {
+                Content = content, MinHeight = 48, Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 0, 8), HorizontalContentAlignment = HorizontalAlignment.Left,
+                HorizontalAlignment = HorizontalAlignment.Stretch, Cursor = Cursors.Hand, Tag = sample,
+            };
+            AutomationProperties.SetName(button, SamplePatterns.AutomationPrefix + sample.Label);
+            AutomationProperties.SetHelpText(button, sample.Description + "; yeni, kaydedilmemiş bir proje olarak açılır");
+            button.ToolTip = sample.Description;
+            button.Click += (_, _) => chooseSample(sample);
+            choices.Children.Add(button);
+            first ??= button;
+        }
+        var back = new Button
+        {
+            Content = new TextBlock { Text = SampleBackName, TextWrapping = TextWrapping.Wrap }, MinHeight = 40, Padding = new Thickness(14, 3, 14, 3),
+            HorizontalAlignment = HorizontalAlignment.Left, FontSize = 14, Cursor = Cursors.Hand,
+        };
+        AutomationProperties.SetName(back, SampleBackName);
+        AutomationProperties.SetHelpText(back, "Başlangıç seçeneklerine döner; projede hiçbir şey değişmez");
+        back.Click += (_, _) => closeSamples();
+        choices.Children.Add(back);
+        startPanel.Children.Add(choices);
+        if (refocus) first?.Focus();
     }
 
     /// <summary>

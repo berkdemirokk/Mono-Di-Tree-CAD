@@ -64,6 +64,10 @@ internal static partial class SimpleViewVerification
         Render(fresh, Temp("sample-task"), 1440, 900);
         var example = fresh.SideCard!.TaskButtons.Single(button => AutomationProperties.GetName(button) == "Hazır örneği aç");
         Click(example);
+        // Plan item 3.9: "Hazır örneği aç" may first offer a choice of samples; this body sample is the choice "Ön ve arka beden".
+        if (fresh.Document.Pieces.Count == 0
+            && Descendants<Button>((FrameworkElement)fresh.Content).FirstOrDefault(b => AutomationProperties.GetName(b) == "Hazır örnek: Ön ve arka beden" && b.IsEnabled) is { } body)
+            Click(body);
         var loaded = fresh.Document.Pieces.Count == 2 && fresh.Document.Pieces[0].Name.Contains("örnek", StringComparison.Ordinal) && !fresh.SideCard.StartTasksVisible;
 
         // A project with unsaved work is not touched: the task is off, says why, and a forced click changes nothing.
