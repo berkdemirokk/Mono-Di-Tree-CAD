@@ -3583,7 +3583,8 @@ public partial class MainWindow : Window
             machineQueue=loaded ?? throw new InvalidOperationException("Simülasyon kuyruğu oluşturulamadı.");
             if(machineQueueCommand is not null)machineQueueCommand.Content="Simülatörü aç";
             machineQueueMessage.Text="İş geçmişi hazır. Simülatörü aç düğmesine basın.";
-            SetStatus("Simülasyon iş geçmişi hazır. Makine simülatörünü açmak için düğmeye yeniden basın.");
+            // Plan item 3.8: a load finishing after a switch to the simple view must not point at a button that view does not have.
+            if(!IsSimpleView)SetStatus("Simülasyon iş geçmişi hazır. Makine simülatörünü açmak için düğmeye yeniden basın.");
         }
         catch(Exception ex) when(ex is not OutOfMemoryException and not StackOverflowException and not AccessViolationException)
         {
@@ -3591,7 +3592,7 @@ public partial class MainWindow : Window
             {
                 if(machineQueueCommand is not null)machineQueueCommand.Content="Simülatörü yeniden dene";
                 machineQueueMessage.Text="İş geçmişi yüklenemedi. Yeniden deneyin.\nAyrıntı: "+ex.Message;
-                SetStatus("Simülasyon iş geçmişi yüklenemedi. Yeniden denemek için simülatör düğmesine basın.");
+                if(!IsSimpleView)SetStatus("Simülasyon iş geçmişi yüklenemedi. Yeniden denemek için simülatör düğmesine basın.");
             }
         }
         finally

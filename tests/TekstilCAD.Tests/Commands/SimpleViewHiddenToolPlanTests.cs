@@ -47,6 +47,24 @@ public sealed class SimpleViewHiddenToolPlanTests
     }
 
     [Theory]
+    [InlineData("makine dosyası hazırla", false)]
+    [InlineData("hakkında", false)]
+    [InlineData("hakkında", true)]
+    [InlineData("120 x 80 dikdörtgen", false)]
+    [InlineData("120 x 80 dikdörtgen", true)]
+    public void PlanFromOneView_IsStaleInTheOther(string text, bool previewedInSimpleView)
+    {
+        // A plan previewed in the detailed view must not run after a switch to the simple view (and vice versa): the view is a stamp fact.
+        var document = new ProjectDocument();
+        DocumentView View(bool simple) => new(document, Epoch) { SimpleView = simple, UndoCount = 2 };
+        var plan = CommandPlanner.Plan(CommandParser.Parse(text, new ParserContext([])), View(previewedInSimpleView), Selection.None).Plan;
+        Assert.NotNull(plan);
+        Assert.Equal(StampState.Current, plan!.Stamp.Check(View(previewedInSimpleView), Selection.None));
+        Assert.NotEqual(StampState.Current, plan.Stamp.Check(View(!previewedInSimpleView), Selection.None));
+        Assert.False(plan.Stamp.IsCurrent(View(!previewedInSimpleView), Selection.None));
+    }
+
+    [Theory]
     [InlineData("tekstil araçları")]
     [InlineData("dışa aktar")]
     [InlineData("iplik yönü")]

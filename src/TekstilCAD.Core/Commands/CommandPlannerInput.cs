@@ -70,7 +70,8 @@ public sealed class DocumentView
 
     /// <summary>
     /// The command comes from the simple view (plan item 3.8). Tools the catalogue marks <see cref="CommandCatalogueEntry.HiddenInSimpleView"/>
-    /// are then refused with a sentence that names the detailed view instead of being opened. Not part of any stamp.
+    /// are then refused with a sentence that names the detailed view instead of being opened. Part of every stamp's facts,
+    /// so a plan previewed in one view is stale after a switch to the other.
     /// </summary>
     public bool SimpleView { get; init; }
 

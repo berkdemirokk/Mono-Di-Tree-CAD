@@ -194,7 +194,8 @@ public partial class MainWindow
         }
 
         // The title; an experimental entry gets its "Deneysel" label docked to the right, measured first so it is never cut,
-        // while the title wraps in the space left.
+        // while the title wraps in the space left. The label is 13 px (the simple view's smallest text) and about 80 px wide with
+        // its frame; the narrowest row (two columns at 1024 x 640) is well over twice that.
         private static FrameworkElement TitleLine(CommandCatalogueEntry entry)
         {
             var title = new TextBlock { Text = entry.Title, FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
@@ -203,7 +204,7 @@ public partial class MainWindow
             {
                 Background = StudioTheme.WarningSoft, BorderBrush = StudioTheme.Warning, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
                 Padding = new Thickness(6, 0, 6, 1), Margin = new Thickness(8, 1, 0, 0), VerticalAlignment = VerticalAlignment.Top, ToolTip = ExperimentalToolTip,
-                Child = new TextBlock { Text = ExperimentalLabel, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = StudioTheme.Text, TextWrapping = TextWrapping.NoWrap },
+                Child = new TextBlock { Text = ExperimentalLabel, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = StudioTheme.Text, TextWrapping = TextWrapping.NoWrap },
             };
             DockPanel.SetDock(label, Dock.Right);
             return new DockPanel { LastChildFill = true, Children = { label, title } };

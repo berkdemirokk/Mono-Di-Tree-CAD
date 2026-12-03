@@ -99,8 +99,9 @@ public sealed class PieceStamp
     public bool IsCurrent(DocumentView current, Selection? selection) => Check(current, selection) == StampState.Current;
 
     // Facts outside the document that a preview sentence states: the undo and redo depth, the file name, the unsaved flag and the pending drawing.
+    // The view (simple or detailed) is one too: a plan previewed in one view is not applied after a switch to the other (plan item 3.8).
     private static string Facts(DocumentView v) =>
-        string.Join("|", v.UndoCount, v.RedoCount, v.LastUndoLabel ?? "", v.FileName ?? "", v.HasUnsavedChanges, v.DrawingInProgress, v.DrawingPointCount, v.NewPieceLayerId?.ToString() ?? "");
+        string.Join("|", v.UndoCount, v.RedoCount, v.LastUndoLabel ?? "", v.FileName ?? "", v.HasUnsavedChanges, v.DrawingInProgress, v.DrawingPointCount, v.NewPieceLayerId?.ToString() ?? "", v.SimpleView);
 
     private static Guid[] SelectedOf(Selection? selection) =>
         selection?.PieceIds is { Count: > 0 } ids ? ids.ToArray() : Array.Empty<Guid>();
