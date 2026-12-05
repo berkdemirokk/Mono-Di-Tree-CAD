@@ -22,7 +22,7 @@ enum PatternBriefPDF {
     private static let marginY = 15.0
     private static let padding = 2.0
 
-    static func export(_ project: DraftProject) throws -> URL {
+    static func export(_ project: DraftProject, to destination: URL? = nil) throws -> URL {
         var bounds = CGRect.null
         var pointCount = 0
         for piece in project.pieces {
@@ -40,7 +40,7 @@ enum PatternBriefPDF {
         guard across >= 1, down >= 1, across * down <= 120 else { throw ExportError.tooLarge }
         let columns = Int(across), rows = Int(down)
         guard pointCount * rows * columns <= 2_000_000 else { throw ExportError.tooLarge }
-        let target = FileManager.default.temporaryDirectory.appendingPathComponent("Kalip-A4-\(UUID().uuidString).pdf")
+        let target = destination ?? FileManager.default.temporaryDirectory.appendingPathComponent("Kalip-A4-\(UUID().uuidString).pdf")
         var box = CGRect(x: 0, y: 0, width: 210 * ptPerMM, height: 297 * ptPerMM)
         guard let pdf = CGContext(target as CFURL, mediaBox: &box, nil) else { throw ExportError.writeFailed }
 

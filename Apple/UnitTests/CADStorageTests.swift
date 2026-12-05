@@ -17,6 +17,19 @@ final class CADStorageTests: XCTestCase {
         XCTAssertEqual(reopened.pieces[0].points[2], DraftPoint(x: 100, y: 150))
     }
 
+    func testAsymmetricSketchExportsTheExactFileOpenedByWindows() throws {
+        let body = DraftPiece(id: try XCTUnwrap(UUID(uuidString: "11111111-1111-4111-8111-111111111111")),
+                              name: "Gövde", closed: true, points: [
+            DraftPoint(x: -20, y: -10), DraftPoint(x: 15, y: -10), DraftPoint(x: 15, y: 10),
+            DraftPoint(x: 120, y: 10), DraftPoint(x: 120, y: 70), DraftPoint(x: -20, y: 70)
+        ])
+        let line = DraftPiece(id: try XCTUnwrap(UUID(uuidString: "22222222-2222-4222-8222-222222222222")),
+                              name: "50 mm", closed: false, points: [DraftPoint(x: 0, y: 40), DraftPoint(x: 50, y: 40)])
+        let project = DraftProject(name: "Sol omuz", pieces: [body, line])
+        let reference = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "mobile-asymmetric", withExtension: "tcad"))
+        XCTAssertEqual(try CADSketchImport.encode(project), try Data(contentsOf: reference))
+    }
+
     func testReadOnlyForAmbiguousMetadataOrCoordinate() throws {
         let bytes = try CADSketchImport.encode(.example)
         let json = try XCTUnwrap(String(data: bytes, encoding: .utf8))

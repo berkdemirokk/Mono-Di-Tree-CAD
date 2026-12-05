@@ -466,6 +466,7 @@ extension CommandPlannerTests {
         let c = context(sample())
         XCTAssertEqual(refusal(.mirror(.vertical), c)?.code, "W01")
         XCTAssertEqual(refusal(.handoff(.importDxf, tab: nil, value: nil), c)?.code, "W01")
+        XCTAssertEqual(refusal(.handoff(.exportSelectedA4, tab: nil, value: nil), c)?.message.contains("A4 PDF paylaş"), true)
         XCTAssertEqual(refusal(.handoff(.textileTools, tab: 2, value: 10), c)?.message.hasPrefix("Dikiş payı yalnız Windows"), true)
         XCTAssertEqual(refusal(.view(.zoomIn), c)?.code, "P01")
         XCTAssertEqual(refusal(.view(.themeDark), c)?.code, "W01")

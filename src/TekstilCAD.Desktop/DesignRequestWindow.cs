@@ -2,7 +2,9 @@ using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
 using TekstilCAD.FileFormats;
@@ -36,9 +38,18 @@ internal sealed class DesignRequestWindow : Window
         Owner=owner;Title="Elbise isteği";Width=900;Height=700;MinWidth=480;MinHeight=420;WindowStartupLocation=WindowStartupLocation.CenterOwner;StudioTheme.Apply(this);
         var root=new DockPanel { Margin=new Thickness(16) };Content=root;
         var actions=new WrapPanel { Margin=new Thickness(0,8,0,0) };DockPanel.SetDock(actions,Dock.Bottom);root.Children.Add(actions);
-        Button Action(string text,Action action) { var b=new Button { Content=text,Padding=new Thickness(12,7,12,7),Margin=new Thickness(0,0,8,4) };b.Click+=(_,_)=>action();actions.Children.Add(b);return b; }
-        Action("İstek aç…",Open);Action("Yeni istek dosyası kaydet…",Save);Action("Kapat",Close);
-        var body=new StackPanel();root.Children.Add(new ScrollViewer { Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Focusable=true });
+        Button AddAction(string text) { var b=new Button { Content=text,Padding=new Thickness(12,7,12,7),Margin=new Thickness(0,0,8,4) };actions.Children.Add(b);return b; }
+        AddAction("İstek aç…").Click+=(_,_)=>Open();
+        AddAction("Yeni istek dosyası kaydet…").Click+=(_,_)=>Save();
+        var close=AddAction("Kapat");
+        close.IsCancel=true;
+        close.Command=ApplicationCommands.Close;
+        CommandBindings.Add(new CommandBinding(ApplicationCommands.Close,(_,_)=>Close()));
+        var body=new StackPanel();
+        var scroll=new ScrollViewer { Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Focusable=true };
+        AutomationProperties.SetName(scroll,"Kalıp isteği alanları ve açıklamalar");
+        KeyboardNavigation.SetIsTabStop(scroll,true);
+        root.Children.Add(scroll);
         body.Children.Add(new TextBlock { Text="Elbisenizi tarif edin",FontSize=24,FontWeight=FontWeights.SemiBold });
         body.Children.Add(new TextBlock { Text="Bir model fikri seçin veya doğrudan yazın. Bildiğiniz ölçülerle devam edebilirsiniz.",Foreground=StudioTheme.Muted,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,3,0,12) });
         body.Children.Add(new TextBlock { Text="1  ·  MODEL FİKRİ",FontWeight=FontWeights.SemiBold,Foreground=StudioTheme.Text,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,6) });
@@ -78,7 +89,7 @@ internal sealed class DesignRequestWindow : Window
         var send=new Button { Content="Gönder",HorizontalAlignment=HorizontalAlignment.Left,Padding=new Thickness(12,6,12,6),Margin=new Thickness(0,4,0,8) };
         send.Background=StudioTheme.Accent;send.Foreground=StudioTheme.OnAccent;send.FontWeight=FontWeights.SemiBold;send.Margin=new Thickness(8,0,0,0);DockPanel.SetDock(send,Dock.Right);
         AutomationProperties.SetHelpText(send,"Mesajı isteğe ekler ve açık ölçülerden sıradaki soruyu gösterir. Kalıp oluşturmaz.");compose.Children.Add(send);compose.Children.Add(chatInput);send.Click+=(_,_)=>SendMessage();
-        AutomationProperties.SetLiveSetting(status,AutomationLiveSetting.Polite);body.Children.Add(status);
+        AnnounceChanges(status,"Kalıp isteği durumu");body.Children.Add(status);
         body.Children.Add(new TextBlock { Text="Ölçüyü açık etiket ve birimle yazın: bel çevresi 72 cm. Her ölçüyü ayrı satırla veya noktalı virgülle ayırın. Bu çevrimdışı yardımcı genel konuşma veya görsel yorumlama yapmaz.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,8) });
         var editBody=new StackPanel();body.Children.Add(new Expander { Header="İstek ve ölçüleri düzenle",Content=editBody,Margin=new Thickness(0,8,0,8) });
         editBody.Children.Add(new Label { Foreground=StudioTheme.Text,Content="Kadın elbise modeli ve özellikleri",Target=prompt });AutomationProperties.SetName(prompt,"Kadın elbise modeli ve özellikleri");editBody.Children.Add(prompt);
@@ -88,6 +99,7 @@ internal sealed class DesignRequestWindow : Window
         editBody.Children.Add(checkMeasurements);checkMeasurements.Click+=(_,_)=>ReviewMeasurements();
         editBody.Children.Add(new Label { Foreground=StudioTheme.Text,Content="Ölçü denetimi sonucu",Target=measurementReview });AutomationProperties.SetName(measurementReview,"Ölçü denetimi sonucu");editBody.Children.Add(measurementReview);
         body.Children.Add(new TextBlock { Text="Referans görseli",FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,12,0,4) });body.Children.Add(referenceLabel);
+        AnnounceChanges(referenceLabel,"Referans görsel durumu");
         var refActions=new WrapPanel();body.Children.Add(refActions);
         var choose=new Button { Content="Görsel seç…",Padding=new Thickness(10,5,10,5),Margin=new Thickness(0,4,8,4) };refActions.Children.Add(choose);choose.Click+=(_,_)=>ChooseReference();
         var remove=new Button { Content="Görseli kaldır",Padding=new Thickness(10,5,10,5),Margin=new Thickness(0,4,0,4) };refActions.Children.Add(remove);remove.Click+=(_,_)=> { if(reference is not null) { reference=null;dirty=true;UpdateReference(); } };
@@ -95,6 +107,21 @@ internal sealed class DesignRequestWindow : Window
 
         prompt.TextChanged+=(_,_)=> { measurementReview.Clear();if(!preservingLastModel)SetLastModel(null);if(!loading) { dirty=true;RefreshConversation(); } };measurements.TextChanged+=(_,_)=> { measurementReview.Clear();if(!loading) { dirty=true;RefreshConversation(); } };UpdateReference();RefreshConversation();Closing+=OnClosing;
     }
+    private void AnnounceChanges(TextBlock block,string label)
+    {
+        AutomationProperties.SetLiveSetting(block,AutomationLiveSetting.Polite);
+        AutomationProperties.SetName(block,label);
+        var property=DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty,typeof(TextBlock))!;
+        EventHandler changed=(_,_) =>
+        {
+            AutomationProperties.SetName(block,string.IsNullOrEmpty(block.Text) ? label : label+": "+block.Text);
+            if(AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+                UIElementAutomationPeer.CreatePeerForElement(block)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        };
+        property.AddValueChanged(block,changed);
+        Closed+=(_,_)=>property.RemoveValueChanged(block,changed);
+    }
+
     private void SetLastModel(Button? selected)
     {
         foreach(var (button,caption) in modelCards)

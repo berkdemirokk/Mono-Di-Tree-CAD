@@ -48,6 +48,30 @@ public sealed class LayerModelTests : IDisposable
     }
 
     [Fact]
+    public void FailedLayerAddDoesNotChangeSerializedFormat()
+    {
+        var document = Sample();
+        var original = ProjectStorage.SerializeProject(document);
+        Assert.Throws<ArgumentException>(() => LayerTools.Add(document, "Katman 1"));
+        Assert.Null(document.Layers);
+        Assert.Equal(original, ProjectStorage.SerializeProject(document));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ExplicitNullLayerListCannotBecomeAnImplicitLayer(bool versioned)
+    {
+        var document = Sample();
+        LayerTools.Add(document, "Astar");
+        var envelope = System.Text.Json.Nodes.JsonNode.Parse(ProjectStorage.SerializeProject(document))!.AsArray();
+        var body = envelope[1]!;
+        body["Layers"] = null;
+        var json = (versioned ? envelope : body).ToJsonString();
+        Assert.Throws<InvalidDataException>(() => ProjectStorage.DeserializeProject(Encoding.UTF8.GetBytes(json)));
+    }
+
+    [Fact]
     public void AddedLayerRoundTripsThroughVersionEightFile()
     {
         var document = Sample();

@@ -9627,6 +9627,14 @@ internal static class DesktopVerification
                 "All four visual model cards remain keyboard accessible and clearly describe their non-pattern scope",checks);
             root.Measure(new Size(480,420));root.Arrange(new Rect(0,0,480,420));root.UpdateLayout();
             var modelScroller=Descendants<ScrollViewer>(root).First();
+            Check(modelScroller.Focusable && KeyboardNavigation.GetIsTabStop(modelScroller) &&
+                AutomationProperties.GetName(modelScroller) == "Kalıp isteği alanları ve açıklamalar" &&
+                Descendants<Button>(root).Single(button => Equals(button.Content, "Kapat")).IsCancel,
+                "Request dialog exposes the scrolling area to keyboard users and maps Escape to Close", checks);
+            Check(Descendants<TextBlock>(root).Any(block => AutomationProperties.GetLiveSetting(block) == AutomationLiveSetting.Polite &&
+                AutomationProperties.GetName(block).StartsWith("Referans görsel durumu", StringComparison.Ordinal) &&
+                AutomationProperties.GetName(block).Contains(input.Reference!.Name, StringComparison.Ordinal)),
+                "The accessible reference status identifies the loaded image in the actual request dialog", checks);
             foreach(var card in new[] { straight,aline,wrap,shirt })
             {
                 var y=card.TransformToAncestor(modelScroller).Transform(new Point(0,0)).Y+modelScroller.VerticalOffset;
@@ -9678,6 +9686,9 @@ internal static class DesktopVerification
             window.LoadForVerification(new DesignRequest("Düz elbise", "",input.Reference));
             var send=Descendants<Button>(root).Single(b=>Equals(b.Content,"Gönder"));
             window.ChatInputForVerification.Text="göğüs çevresi 96 cm";send.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(Descendants<TextBlock>(root).Any(block => AutomationProperties.GetLiveSetting(block) == AutomationLiveSetting.Polite &&
+                block.Text.Length > 0 && AutomationProperties.GetName(block) == "Kalıp isteği durumu: " + block.Text),
+                "Sending a measurement updates the accessible status with the visible message", checks);
             Check(!new[] { straight,aline,wrap,shirt }.Any(card=>ReferenceEquals(card.BorderBrush,StudioTheme.Accent)),
                 "Changing the request clears the last-added indicator instead of claiming a persistent selection",checks);
             Check(window.CaptureForVerification().Prompt.Replace("\r\n","\n")=="Düz elbise\ngöğüs çevresi 96 cm" && window.ChatInputForVerification.Text.Length==0 &&
