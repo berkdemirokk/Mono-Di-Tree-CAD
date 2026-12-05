@@ -101,6 +101,7 @@ public static class ProjectStorage
                 if (root.TryGetProperty("Layers", out _)) throw new InvalidDataException("Katman listesi için sürüm 8 gereklidir; dosya açılmadı.");
                 ValidateSerializedGrainlines(root, 0);
                 ValidateSerializedNotches(root,0);
+                ValidateSerializedDarts(root,0);
                 ValidateSerializedImportProvenance(root, 0);
                 if (HasSerializedMetadata(root)) throw new InvalidDataException("Parça bilgileri için sürüm 2 gereklidir.");
                 if (root.TryGetProperty("NestingSnapshot", out _)) throw new InvalidDataException("Pastal geçmişi için sürüm 3 gereklidir.");
@@ -300,6 +301,8 @@ public static class ProjectStorage
         foreach(var piece in pieces.EnumerateArray())
         {
             if(piece.ValueKind!=JsonValueKind.Object || !piece.TryGetProperty("Darts",out var darts))continue;
+            // Legacy object writers may spell an absent optional value as null.
+            if(version==0 && darts.ValueKind==JsonValueKind.Null)continue;
             if(version!=10)throw new InvalidDataException("Pens işaretleri için .tcad sürüm 10 gereklidir.");
             found=true;
             if(darts.ValueKind!=JsonValueKind.Array || darts.GetArrayLength() is <1 or >64)throw new InvalidDataException("Pens listesi eksik veya geçersiz.");

@@ -27,6 +27,27 @@ public sealed class DartToolsTests
     }
 
     [Fact]
+    public void UnversionedProjectCannotCarryVersionTenDartMarks()
+    {
+        var piece = DartTools.AddDart(Rectangle(), 0, .4, .6, 20);
+        using var versioned = System.Text.Json.JsonDocument.Parse(
+            ProjectStorage.SerializeProject(new ProjectDocument { Pieces = [piece] }));
+        var unversioned = System.Text.Encoding.UTF8.GetBytes(versioned.RootElement[1].GetRawText());
+        var error = Assert.Throws<InvalidDataException>(() => ProjectStorage.DeserializeProject(unversioned));
+        Assert.Contains("sürüm 10", error.Message);
+    }
+
+    [Fact]
+    public void UnversionedProjectStillLoadsAnExplicitlyAbsentDartList()
+    {
+        var document = new ProjectDocument { Pieces = [Rectangle()] };
+        var root = System.Text.Json.Nodes.JsonNode.Parse(ProjectStorage.SerializeProject(document))!;
+        root["Pieces"]![0]!["Darts"] = null;
+        var reopened = ProjectStorage.DeserializeProject(System.Text.Encoding.UTF8.GetBytes(root.ToJsonString()));
+        Assert.True(DocumentSession.ContentEquals(document, reopened));
+    }
+
+    [Fact]
     public void DartRoundTripsInVersionTenAndParticipatesInDocumentEquality()
     {
         var piece = DartTools.AddDart(Rectangle(), 0, .4, .6, 20);

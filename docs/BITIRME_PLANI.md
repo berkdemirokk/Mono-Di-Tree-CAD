@@ -150,6 +150,7 @@ Ayrıca derleme uyarıları giderildi (#80), katalog örneklerine ayrıştırıc
 | Ölçüden parametrik kalıp ve çok adımlı komut | Ölçülerimle etek oluştur, 36–44 serile | Bağımsız kalıp referansı ve gerçek dikim |
 | Fotoğraftan dijital kalıp | Fotoğraftaki kalıbı tara | Kalibrasyon ve bağımsız cetvel ölçümü |
 | iPhone/iPad düzenleme ve Apple Pencil | Kol parçasını 2 cm uzat | Gerçek cihaz ve Windows ile dosya turu |
+| iPhone fabrika kataloğunu geri getirme | Özel model kataloğundan kalıp seç | Önizleme sonrasında ele alınacak. Geçmiş sürümün katalog ve beden notları ekranları sentetik örneklerle sınanır. Özel model verisi için ayrı yükleme ve erişim kararı alınır. |
 | 3D önizleme ve prova | Elbiseyi mankende göster | Bağımsız dikilmiş örnekle karşılaştırma |
 
 Ücretli API zorunluluğu getirilmez. Açık kaynak bileşenlerin lisansı ve güvenliği kullanımdan önce değerlendirilir. Doğal dil katmanı geometri uydurmaz; doğrulanmış komutları deterministik geometri motoru yürütür. Gerçek veri, cihaz ve fiziksel çıktı olmadan ticari üretime hazır iddiası yapılmaz.
