@@ -135,9 +135,9 @@ Bölüm 1'deki tablo 16 Kasım durumudur. O günden bu yana `main`'e birleşenle
 | 3.6 Çıktı al | Seçili parça A4 PDF; özel katmandaki seçili parçalar DXF ve A4. | #74 |
 | 3.7 Rehberin devamı | “İlk adımlar” 9 adım: ad ver, dikiş payı, çıktı al eklendi; yalnız gerçek işlemle işaretlenir. | #88 |
 
-Ayrıca: derleme uyarıları 39 → 0 (#80), katalog örnekleri gerçek ayrıştırıcıyla denetleniyor (#81), K4 yan kart doldurma metni (#82), paketleme (#87); kalan K4 metinleri #84'te (açık).
+Ayrıca derleme uyarıları giderildi (#80), katalog örneklerine ayrıştırıcı kontrolü eklendi (#81), K4 metinleri (#82, #84) ve paketleme (#87) güncellendi.
 
-Sıradaki işler: 3.9 (2–3 örnek kalıp, #90), 3.8 (“Deneysel” etiketleri; #84 birleşince). Kabul kontrolü ayrı ajan tarafından önce yazılır.
+**5 Aralık güncellemesi.** 3.9 örnek kalıpları (#90) ve 3.8 deneysel araç etiketleri (#92) ana dala alındı. Kenar bazlı pay önizlemesi, yerel kalıp denetim raporlarını okuma ve iPhone atölyesinden A4 paylaşımı #93’te izleniyor. Yedek Windows bilgisayarı, gerçek iPhone ile dosya turu, cetvelle 50 mm baskı ve terzi kabulü için [operatör kabul formu](OPERATOR_KABUL_FORMU.md) kullanılır.
 
 ### İlk sürümden sonraki sıra
 

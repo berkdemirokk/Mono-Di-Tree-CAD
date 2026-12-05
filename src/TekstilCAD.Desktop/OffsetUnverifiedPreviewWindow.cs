@@ -13,10 +13,11 @@ internal sealed class OffsetUnverifiedPreviewWindow : Window
     internal static Point MapPoint(Point2 p,double cx,double cy,double scale,double width,double height,double panX,double panY)
         => new(width/2+panX+(p.X-cx)*scale,height/2+panY+(p.Y-cy)*scale);
 
-    internal OffsetUnverifiedPreviewWindow(Window owner, IReadOnlyList<Point2> source, IReadOnlyList<Point2> candidate)
+    internal OffsetUnverifiedPreviewWindow(Window owner, IReadOnlyList<Point2> source, IReadOnlyList<Point2> candidate,
+        IReadOnlyList<double>? requestedEdgeWidths = null)
     {
         Owner=owner; Title="Doğrulanmamış dikiş payı önizlemesi";
-        Width=900; Height=700; MinWidth=450; MinHeight=350;
+        Width=900; Height=700; MinWidth=requestedEdgeWidths is null ? 450 : 640; MinHeight=350;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var panel=new DockPanel { Margin=new Thickness(12) };
         var warning=new TextBlock { TextWrapping=TextWrapping.Wrap, Focusable=true, Margin=new Thickness(0,0,0,10),
@@ -25,14 +26,42 @@ internal sealed class OffsetUnverifiedPreviewWindow : Window
         DockPanel.SetDock(warning,Dock.Top); panel.Children.Add(warning);
         var sourceSnapshot=source.ToArray();var candidateSnapshot=candidate.ToArray();
         var actions=new WrapPanel { HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,10,0,0) };
-        var measure=new Button { Content="Seçili noktaları ölç…",MinWidth=160,Margin=new Thickness(0,0,8,0) };
-        AutomationProperties.SetName(measure,"Doğrulanmamış adayın seçili noktalarını ölç");
-        measure.Click+=(_,_)=>new OffsetPreviewMeasurementWindow(this,sourceSnapshot,candidateSnapshot).ShowDialog();actions.Children.Add(measure);
+        if (requestedEdgeWidths is null)
+        {
+            var measure=new Button { Content="Seçili noktaları ölç…",MinWidth=160,Margin=new Thickness(0,0,8,0) };
+            AutomationProperties.SetName(measure,"Doğrulanmamış adayın seçili noktalarını ölç");
+            measure.Click+=(_,_)=>new OffsetPreviewMeasurementWindow(this,sourceSnapshot,candidateSnapshot).ShowDialog();actions.Children.Add(measure);
+        }
         var close=new Button { Content="Kapat", IsCancel=true, MinWidth=90 };
         close.Click += (_,_) => Close();actions.Children.Add(close);DockPanel.SetDock(actions,Dock.Bottom);panel.Children.Add(actions);
         var drawing=new PreviewDrawing(sourceSnapshot,candidateSnapshot);
         AutomationProperties.SetName(drawing,"Doğrulanmamış kaynak ve aday kontur görseli");
         AutomationProperties.SetHelpText(drawing,"Artı ve eksi ile yakınlaştırın; ok tuşlarıyla taşıyın, Home ile ilk görünüme dönün. Renk: kaynak mavi, aday turuncu. Bu görüntü güvenlik kanıtı değildir.");
+        if (requestedEdgeWidths is not null)
+        {
+            var sidebar = new DockPanel { Width=270, Margin=new Thickness(0,0,10,0) };
+            var header = new TextBlock { Text="Kenar sırası ve girilen paylar", FontWeight=FontWeights.SemiBold };
+            DockPanel.SetDock(header,Dock.Top); sidebar.Children.Add(header);
+            var hint = new TextBlock { Text="Koordinatlar (X; Y) mm cinsindedir. Listeden bir kenar seçin. Mor ok kaynak kenarı ve nokta sırasını gösterir.",
+                TextWrapping=TextWrapping.Wrap, Margin=new Thickness(0,4,0,8) };
+            DockPanel.SetDock(hint,Dock.Top); sidebar.Children.Add(hint);
+            var edges = new ListBox();
+            AutomationProperties.SetName(edges,"Kenar sırası ve dikiş payları");
+            AutomationProperties.SetHelpText(edges,hint.Text);
+            ScrollViewer.SetHorizontalScrollBarVisibility(edges,ScrollBarVisibility.Auto);
+            string Coordinates(Point2 p) => $"({MeasurementInput.Format(p.X)}; {MeasurementInput.Format(p.Y)})";
+            var labels = new string[requestedEdgeWidths.Count];
+            for (var i=0; i<labels.Length; i++)
+            {
+                var next = (i+1)%labels.Length;
+                labels[i] = $"{i+1}. kenar · nokta {i} → {next}\n{Coordinates(sourceSnapshot[i])} → {Coordinates(sourceSnapshot[next])}  ·  {MeasurementInput.Format(requestedEdgeWidths[i])} mm";
+            }
+            edges.ItemsSource=labels;
+            edges.SelectionChanged+=(_,_)=>drawing.SelectEdge(edges.SelectedIndex);
+            edges.SelectedIndex=0;
+            sidebar.Children.Add(edges);
+            DockPanel.SetDock(sidebar,Dock.Left); panel.Children.Add(sidebar);
+        }
         panel.Children.Add(drawing); Content=panel;
     }
 
@@ -42,6 +71,12 @@ internal sealed class OffsetUnverifiedPreviewWindow : Window
         private readonly double cx,cy,span;
         private double zoom=1, panX,panY;
         private Point? drag;
+        private int selectedEdge = -1;
+        internal void SelectEdge(int index)
+        {
+            selectedEdge=index;
+            InvalidateVisual();
+        }
         internal PreviewDrawing(IReadOnlyList<Point2> source,IReadOnlyList<Point2> candidate)
         {
             this.source=source.ToArray(); this.candidate=candidate.ToArray();
@@ -83,6 +118,26 @@ internal sealed class OffsetUnverifiedPreviewWindow : Window
                 geometry.Freeze(); dc.DrawGeometry(null,new Pen(brush,thickness),geometry);
             }
             Draw(source,Brushes.SteelBlue,1.5); Draw(candidate,Brushes.DarkOrange,1.5);
+            if (selectedEdge >= 0)
+            {
+                // A closing duplicate in the source has the same position as its first vertex.
+                var start=Map(source[selectedEdge]);
+                var end=Map(source[(selectedEdge+1)%source.Length]);
+                var direction=end-start;
+                double length=direction.Length;
+                if (length>0)
+                {
+                    direction/=length;
+                    var normal=new Vector(-direction.Y,direction.X);
+                    var middle=start+direction*(length/2);
+                    var head=Math.Min(9,length/3);
+                    var tail=middle-direction*head;
+                    var pen=new Pen(Brushes.DarkViolet,2.5);
+                    dc.DrawLine(pen,start,end);
+                    dc.DrawLine(pen,middle,tail+normal*(head/2));
+                    dc.DrawLine(pen,middle,tail-normal*(head/2));
+                }
+            }
         }
     }
 }

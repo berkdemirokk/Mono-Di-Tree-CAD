@@ -35,7 +35,9 @@ Penceresiz masaüstü doğrulaması CI'da da çalışır: `windows-ci.yml` her `
 
 ## Durum notları
 
-1 Aralık 2026 itibarıyla `main` = `bad8bba` (#78, K4). Kanıt CI çalışmalarındadır; yerel Windows makinesinde Akıllı Uygulama Denetimi yeni derlemeleri engellediği için yerel sayım yoktur.
+5 Aralık adayında aynı asimetrik TCAD örneği Apple'ın dışa aktarımı ve Windows'un açma/kaydetme döngüsü için kullanılır. PDF kontrolü üst omuz yönünü, 140 × 80 mm dış ölçüyü ve 50 mm cetveli sınar. Windows önizlemesinde dört kenar payı ve denetim raporundaki beden değişimi gerçek WPF kontrolleri üzerinden denenir. Windows ve iPhone sonuçları birlikte [#93 kontrollerinde](https://github.com/berkdemirokk/Mono-Di-Tree-CAD/pull/93/checks) izlenir. Gerçek cihaz ve kâğıt ölçümü [kabul formuna](OPERATOR_KABUL_FORMU.md) kaydedilir.
+
+**Önceki karşılaştırma, 1 Aralık 2026.** Aşağıdaki tablo `bad8bba` (#78, K4) çalıştırmasına aittir. O tarihte yerel Windows makinesindeki Akıllı Uygulama Denetimi yeni derlemeleri engellediği için sayımlar CI'dan alındı.
 
 | Kapı | `main` `bad8bba` sonucu | Kanıt |
 | --- | --- | --- |

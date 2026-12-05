@@ -30,7 +30,7 @@ Ayrı, boş bir deneme projesinde her satır için Ctrl+K ile kutuya odaklanın,
 
 | Söylenecek söz | Önizleme veya uygulanınca beklenen sonuç | Diktenin yazdığı metin | Sonuç / yardım |
 |---|---|---|---|
-| yüz yirmi çarpı seksen dikdörtgen | 120 × 80 mm dikdörtgen | | |
+| yüz yirmi çarpı seksen dikdörtgen | 1200 × 800 mm dikdörtgen (birimsiz sayılar santimetredir) | | |
 | bir santim sola kaydır | Seçili dikdörtgen 10 mm sola | | |
 | yarım santim yukarı | 5 mm yukarı | | |
 | bir buçuk santim aşağı | 15 mm aşağı | | |
@@ -39,7 +39,7 @@ Ayrı, boş bir deneme projesinde her satır için Ctrl+K ile kutuya odaklanın,
 | çeyrek tur | Saat yönünde 90° | | |
 | yarım tur | 180° döndürme | | |
 | on beş santim yatay çizgi | 150 mm yatay çizgi | | |
-| seksen dikey çizgi | 80 mm dikey çizgi | | |
+| seksen dikey çizgi | 800 mm dikey çizgi | | |
 
 Komutların sayısal örnekleri ve dönüş yönleri [çözümleyici testlerinde](../tests/TekstilCAD.Tests/Commands/CommandParserTests.cs) bulunur. Sözlerin Windows tarafından rakamla veya yazıyla aktarılması denemenin bir parçasıdır.
 

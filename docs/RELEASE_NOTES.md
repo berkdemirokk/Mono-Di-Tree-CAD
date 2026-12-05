@@ -1,6 +1,10 @@
 # Sürüm notları — Mono Di Tree CAD 0.4.0 Windows önizleme (aday)
 
-Durum: **yayın adayı hazırlığı, yayımlanmadı.** Etiket, yayın ve birleştirme kararı depo sahibindedir. Bu belge 2 Aralık 2026 itibarıyla `main` (birleşen #79–#89) için güncellendi; açık #84, #90 ve sonraki commit'ler test edilmeden bu notlar onlara genişletilmez.
+**5 Aralık 2026 · Windows 0.4.0 önizleme adayı ve iPhone atölyesi.** Windows örnek projeleri ve deneysel araç etiketleri ana dala alındı. Paket ve gerçek cihaz kabulü aşağıda ayrı izlenir.
+
+- Windows’ta **Tekstil araçları → Kontur düzenleme** altında düz, kapalı ve dikiş paysız bir parçanın her kenarına ayrı pay girilebilir. Örneğin dört kenar için `0;10;20;10` mm girildiğinde önizleme kaynak konturu ve önerilen kesim çizgisini üst üste gösterir. Çizim ve geri alma geçmişi korunur.
+- **Tekstil araçları → Kalıp denetimi** altında Kalıp Denetim 2.2.1 ve 2.3.0 JSON raporları açılır. Beden seçildiğinde o çalıştırmanın ölçüleri, bulguları ve eksik kanıtları görünür. DXF eşleşmesi içe alınan kaynak dosyanın parmak izini karşılaştırır. Açık çizimi yeniden denetleme ve fiziksel prova ayrıca gerekir.
+- iPhone’da **Atölye → A4 PDF paylaş** kaydedilip yeniden açılan çizimin tüm parçalarını güncel ölçülerle paylaşır. Parçaları Windows’ta düzenlemeye devam etmek için aynı ekrandaki TCAD paylaşımı kullanılır.
 
 ## Bu önizlemede neler var
 

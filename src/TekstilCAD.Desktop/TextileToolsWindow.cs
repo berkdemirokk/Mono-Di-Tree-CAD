@@ -15,7 +15,7 @@ using TekstilCAD.Patterns;
 
 namespace TekstilCAD.Desktop;
 
-public sealed class TextileToolsWindow : Window
+public sealed partial class TextileToolsWindow : Window
 {
     private readonly MainWindow workspace;
     private readonly ComboBox source = new() { MinWidth=200, IsTextSearchEnabled=true, Margin=new Thickness(0,4,0,0) };
@@ -171,6 +171,7 @@ public sealed class TextileToolsWindow : Window
         tabs.Items.Add(new TabItem { Header="01  Beden serileme",Content=GradePanel() });
         tabs.Items.Add(new TabItem { Header="02  Kontur düzenleme",Content=PatternPanel() });
         tabs.Items.Add(new TabItem { Header="03  Temel pastal",Content=NestingPanel() });
+        tabs.Items.Add(new TabItem { Header="Kalıp denetimi", Content=CreatePatternAuditPanel() });
         RefreshSources(workspace.Selected?.Id);
         var textDescriptor=DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty,typeof(TextBlock))
             ?? throw new InvalidOperationException("İşlem sonucu metni izlenemiyor.");
@@ -981,7 +982,7 @@ public sealed class TextileToolsWindow : Window
             RefreshSources((source.SelectedItem as PatternPiece)?.Id);
         },()=>workspace.Document.Pieces.Count(p=>!p.Closed)>=2);
         panel.Children.Add(new Separator { Margin=new Thickness(0,18,0,18) });
-        Heading(panel,"Dikiş payı");Note(panel,"Düz kenarlı, basit ve kapalı konturlara eşit dış pay ekler. Ölçüler 0,000001 mm ızgarasına yuvarlanır; dar köşe veya belirsiz kontur reddedilebilir. Sonuç ayrı parçadır. Eğri, çentik ve kenara özel pay desteği yoktur. Deneysel sonucu üretimden önce kontrol edin.");
+        Heading(panel,"Dikiş payı");Note(panel,"Düz kenarlı, basit ve kapalı konturlara eşit dış pay ekler. Ölçüler 0,000001 mm ızgarasına yuvarlanır; dar köşe veya belirsiz kontur reddedilebilir. Sonuç ayrı parçadır. Deneysel sonucu üretimden önce kontrol edin.");
         var allowance=Input(panel,"Dışa dikiş payı · mm","10");
         offsetAllowance=allowance;
         AutomationProperties.SetHelpText(allowance,"0,000001 ile 100000 mm arasında bir değer girin. Ondalık için virgül veya nokta kullanın.");
@@ -1023,6 +1024,18 @@ public sealed class TextileToolsWindow : Window
         source.SelectionChanged+=(_,_)=> { UpdateAllowanceHint();UpdateAllowanceGrainHint(); };
         UpdateAllowanceHint();UpdateAllowanceGrainHint();
         Button(panel,"Dikiş payını ayrı parça oluştur",()=>_ = CreateOffsetAsync(allowance.Text),()=>!offsetReviewRequired&&source.SelectedItem is PatternPiece { Closed:true }&&ValidAllowance());
+        Heading(panel, "Kenar bazında dikiş payı · deneysel önizleme");
+        Note(panel, "Kapalı, düz kenarlı, çentiksiz ve penssiz bir net kalıp seçin. Noktalara çevrilmiş eğrileri, kontura çizilmiş çentikleri ve mevcut payları kaynak kalıptan kontrol edin. Nokta sırasını “Kontur noktası seç…” ile görebilirsiniz. 0→1 kenarından başlayıp son noktadan ilk noktaya dönen kenarla bitirin. Örnek girişte kat 0, birleşimler 10, etek 20 mm’dir.");
+        var edgeWidths = Input(panel, "Kenar payları · mm, noktalı virgülle ayırın", "0;10;20;10");
+        edgeWidths.MaxLength = 60000;
+        AutomationProperties.SetHelpText(edgeWidths, "Her kenar için bir değer girin. Ondalık ayırıcı virgül veya nokta olabilir.");
+        var netContour = new CheckBox { Content = "Seçili konturun düz kenarlı ve dikiş paysız olduğunu kontrol ettim.", Margin = new Thickness(0, 10, 0, 0) };
+        panel.Children.Add(netContour);
+        source.SelectionChanged += (_, _) => netContour.IsChecked = false;
+        netContour.Checked += (_, _) => RefreshCommands();
+        netContour.Unchecked += (_, _) => RefreshCommands();
+        Button(panel, "Kenar paylarını önizle…", () => _ = ShowEdgeAllowancePreviewAsync(edgeWidths, netContour),
+            () => source.SelectedItem is PatternPiece { Closed: true } && netContour.IsChecked == true);
         Button(panel,"Seçili çentik ölçülerini karşılaştır…",()=>
         {
             if(workspace.HasPendingCanvasOrPropertyWork)throw new InvalidOperationException("Önce bekleyen çizimi veya taslağı tamamlayın ya da iptal edin.");
@@ -1265,6 +1278,68 @@ public sealed class TextileToolsWindow : Window
             }
         }
     }
+    internal Action<OffsetUnverifiedPreviewWindow>? PresentEdgeAllowanceForVerification { get; set; }
+
+    private async Task ShowEdgeAllowancePreviewAsync(TextBox input, CheckBox netContour)
+    {
+        if (offsetBusy || gradeBusy || basicNestingBusy || vertexMoveBusy || toolReviewRequired || netContour.IsChecked != true) return;
+        var started = false;
+        try
+        {
+            if (workspace.HasPendingCanvasOrPropertyWork)
+                throw new InvalidOperationException("Önce bekleyen çizimi veya alan taslaklarını tamamlayın.");
+            var document = workspace.Document;
+            var selected = Piece();
+            if (!document.Pieces.Contains(selected))
+                throw new InvalidOperationException("Kaynak parça değişti. Atölyeyi yeniden açıp net kalıbı seçin.");
+            var text = input.Text;
+            var widths = text.Split(';').Select(Number).ToArray();
+            var captured = document.Clone();
+            var snapshot = captured.Pieces.Single(p => p.Id == selected.Id);
+            offsetCancellation = new CancellationTokenSource();
+            var token = offsetCancellation.Token;
+            offsetBusy = started = true;
+            source.IsEnabled = input.IsEnabled = netContour.IsEnabled = false;
+            cancelOffset.Visibility = Visibility.Visible;
+            cancelOffset.IsEnabled = true;
+            showUnverifiedOffsetPreview = null;
+            unverifiedOffsetPreview.Visibility = Visibility.Collapsed;
+            RefreshCommands();
+            result.Foreground = StudioTheme.Muted;
+            result.Text = "Kenar payları hesaplanıyor.";
+            var candidate = await Task.Run(() => EdgeAllowancePreview.Create(snapshot, widths, token), token);
+            token.ThrowIfCancellationRequested();
+            if (windowClosed) return;
+            if (!ReferenceEquals(document, workspace.Document) || !DocumentSession.ContentEquals(captured, document) ||
+                !ReferenceEquals(source.SelectedItem, selected) || input.Text != text || netContour.IsChecked != true || workspace.HasPendingCanvasOrPropertyWork)
+                throw new InvalidOperationException("Proje, seçim veya girilen değerler değişti. Güncel net kalıpla yeniden deneyin.");
+            result.Text = "Deneysel kenar payı önizlemesi hazır.";
+            var preview = new OffsetUnverifiedPreviewWindow(this, snapshot.Points, candidate, widths);
+            if (PresentEdgeAllowanceForVerification is { } present) present(preview);
+            else preview.ShowDialog();
+        }
+        catch (OperationCanceledException)
+        {
+            if (!windowClosed) { result.Foreground = StudioTheme.Warning; result.Text = "Kenar payı önizlemesi iptal edildi."; }
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ArithmeticException)
+        {
+            if (!windowClosed) { result.Foreground = StudioTheme.Warning; result.Text = "Kenar payı önizlenemedi. " + ex.Message; }
+        }
+        finally
+        {
+            if (started)
+            {
+                offsetBusy = false;
+                offsetCancellation?.Dispose();
+                offsetCancellation = null;
+                cancelOffset.Visibility = Visibility.Collapsed;
+                cancelOffset.IsEnabled = false;
+                if (!windowClosed) { source.IsEnabled = input.IsEnabled = netContour.IsEnabled = true; RefreshCommands(); }
+            }
+        }
+    }
+
     private async Task CreateOffsetAsync(string allowanceText)
     {
         if(offsetBusy || gradeBusy || basicNestingBusy || vertexMoveBusy || toolReviewRequired)return;

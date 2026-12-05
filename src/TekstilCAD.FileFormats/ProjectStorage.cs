@@ -72,9 +72,10 @@ public static class ProjectStorage
                 // required only for the exact v7 shape; v8 may carry it too.
                 if(hasTrace && version<7)throw new InvalidDataException("Döndürme izi yalnız sürüm 7 veya 8 projesinde bulunmalıdır.");
                 if(version==7 && !hasTrace)throw new InvalidDataException("Sürüm 7 projesinde döndürme izi eksik; dosya açılmadı.");
-                var hasLayers=root[1].TryGetProperty("Layers",out _);
+                var hasLayers=root[1].TryGetProperty("Layers",out var layerValue);
                 if(hasLayers && version<8)throw new InvalidDataException("Katman listesi için sürüm 8 gereklidir; dosya açılmadı.");
                 if(version==8 && !hasLayers)throw new InvalidDataException("Sürüm 8 projesinde katman listesi eksik; dosya açılmadı.");
+                if(hasLayers && layerValue.ValueKind!=JsonValueKind.Array)throw new InvalidDataException("Katman listesi geçersiz; dosya açılmadı.");
                 if(hasTrace)
                 {
                     var raw=nesting.GetProperty("RotationTrace");
@@ -97,6 +98,7 @@ public static class ProjectStorage
             {
                 ValidateSerializedIdentityAndPoints(root);
                 ValidateSerializedCurves(root, 0);
+                if (root.TryGetProperty("Layers", out _)) throw new InvalidDataException("Katman listesi için sürüm 8 gereklidir; dosya açılmadı.");
                 ValidateSerializedGrainlines(root, 0);
                 ValidateSerializedNotches(root,0);
                 ValidateSerializedImportProvenance(root, 0);
@@ -439,11 +441,11 @@ public static class ProjectStorage
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(expectedVersion);
-        EnsureWritableDestination(path);
         var full = Path.GetFullPath(path);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         if (!string.Equals(full, expectedVersion.FullPath, comparison))
             throw new ArgumentException("Kayıt sürümü farklı bir dosyaya ait.", nameof(expectedVersion));
+        EnsureWritableDestination(path);
         Validate(project,cancellationToken);
         var text = SerializeProject(project,cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();

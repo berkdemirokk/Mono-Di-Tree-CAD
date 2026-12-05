@@ -56,6 +56,8 @@ internal static partial class SimpleViewVerification
             VerifySamplePatterns(reportPath, checks);
             VerifyExperimentalTools(reportPath, checks);
             VerifyExperimentalSwitch(checks);
+            VerifyAuditEntry(checks);
+            VerifyEdgeAllowanceAction(checks);
             VerifyNoWindowVisible(studio, checks);
         }
         finally { StudioTheme.Use(ThemePalette.Dark); }

@@ -41,18 +41,14 @@ public static class LayerTools
     {
         ArgumentNullException.ThrowIfNull(document);
         var validated = ValidateName(name);
-        var layers = document.Layers;
-        if (layers is null)
-        {
-            layers = Layer.Defaults();
-            document.Layers = layers;
-        }
+        var layers = document.Layers ?? Layer.Defaults();
         if (layers.Any(layer => string.Equals(layer.Name, validated, StringComparison.Ordinal)))
             throw new ArgumentException("Bu adda bir katman zaten var.", nameof(name));
         if (layers.Count >= ProjectStorageLimits.MaximumLayers)
             throw new InvalidOperationException("Katman sayısı sınıra ulaştı.");
         var layer = new Layer { Name = validated };
         layers.Add(layer);
+        document.Layers = layers;
         return layer;
     }
 
