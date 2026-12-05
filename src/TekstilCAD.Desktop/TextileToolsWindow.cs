@@ -25,7 +25,8 @@ public sealed partial class TextileToolsWindow : Window
     // The themed TextBox insets its text by the padding twice. With the default 7 px only 12 px of a
     // 17 px line fit under MaxHeight; 1 px leaves room for both the name and the identity line.
     private readonly TextBox sourceIdentity = new() { IsReadOnly=true, TextWrapping=TextWrapping.Wrap, AcceptsReturn=true, MaxHeight=42, Padding=new Thickness(9,1,9,1), VerticalScrollBarVisibility=ScrollBarVisibility.Auto, Margin=new Thickness(16,3,0,0) };
-    private readonly TextBlock result = new() { TextWrapping=TextWrapping.Wrap, Text="Artışları girip yeni bedeni oluşturun veya diğer araç sekmelerini kullanın." };
+    private const string InitialGradeHint = "Artışları girip yeni bedeni oluşturun veya diğer araç sekmelerini kullanın.";
+    private readonly TextBlock result = new() { TextWrapping=TextWrapping.Wrap, Text=InitialGradeHint };
     private readonly List<(Button Button,Func<bool> Available)> commands = [];
     private bool refreshingSource;
     private bool offsetBusy;
@@ -120,7 +121,8 @@ public sealed partial class TextileToolsWindow : Window
         AutomationProperties.SetName(grades,"Nokta bazlı beden artışları, milimetre");
         AutomationProperties.SetName(result,"Tekstil aracı işlem sonucu: "+result.Text);
         AutomationProperties.SetLiveSetting(result,AutomationLiveSetting.Polite);
-        top.Children.Add(Card(selector,new Thickness(0,0,0,8)));
+        var sourceCard=Card(selector,new Thickness(0,0,0,8));
+        top.Children.Add(sourceCard);
         source.SelectionChanged+=(_,_)=>
         {
             if(refreshingSource)return;
@@ -171,12 +173,22 @@ public sealed partial class TextileToolsWindow : Window
         tabs.Items.Add(new TabItem { Header="01  Beden serileme",Content=GradePanel() });
         tabs.Items.Add(new TabItem { Header="02  Kontur düzenleme",Content=PatternPanel() });
         tabs.Items.Add(new TabItem { Header="03  Temel pastal",Content=NestingPanel() });
-        tabs.Items.Add(new TabItem { Header="Kalıp denetimi", Content=CreatePatternAuditPanel() });
+        var auditTab=new TabItem { Header="Kalıp denetimi", Content=CreatePatternAuditPanel() };
+        tabs.Items.Add(auditTab);
+        void UpdateResultVisibility() => resultViewer.Visibility=tabs.SelectedItem==auditTab && result.Text==InitialGradeHint
+            ? Visibility.Collapsed : Visibility.Visible;
+        tabs.SelectionChanged+=(_,e)=>
+        {
+            if(e.OriginalSource!=tabs)return;
+            sourceCard.Visibility=tabs.SelectedItem==auditTab ? Visibility.Collapsed : Visibility.Visible;
+            UpdateResultVisibility();
+        };
         RefreshSources(workspace.Selected?.Id);
         var textDescriptor=DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty,typeof(TextBlock))
             ?? throw new InvalidOperationException("İşlem sonucu metni izlenemiyor.");
         EventHandler resultTextChanged=(_,_)=>
         {
+            UpdateResultVisibility();
             AutomationProperties.SetName(result,"Tekstil aracı işlem sonucu: "+result.Text);
             if(System.Windows.Automation.Peers.UIElementAutomationPeer.FromElement(result) is { } peer)
                 peer.RaiseAutomationEvent(System.Windows.Automation.Peers.AutomationEvents.LiveRegionChanged);

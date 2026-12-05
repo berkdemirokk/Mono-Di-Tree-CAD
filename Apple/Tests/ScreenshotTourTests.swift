@@ -198,6 +198,15 @@ final class ScreenshotTourTests: XCTestCase {
         snap("18-editor-large-text")
         dragTools(in: app)
         snap("19-editor-large-text-scrolled")
+        let pdf = app.buttons["share-a4-pdf"]
+        let tools = app.scrollViews["workshop-tools"]
+        for _ in 0..<12 {
+            if pdf.isHittable { break }
+            tools.swipeUp()
+        }
+        XCTAssertTrue(pdf.isHittable, "A4 output remains reachable with accessibility text sizes")
+        XCTAssertGreaterThanOrEqual(pdf.frame.height, 44)
+        snap("19b-workshop-output-large-text")
     }
 
     /// Light is the default: with the phone in dark mode and no appearance chosen in the app, the

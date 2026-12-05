@@ -622,6 +622,7 @@ private struct ContentView: View {
                     describeEntry
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 8) { homeTools }
+                            .fixedSize(horizontal: true, vertical: false)
                         VStack(spacing: 4) { homeTools }
                     }
 

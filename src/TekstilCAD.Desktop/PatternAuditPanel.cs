@@ -2,6 +2,8 @@ using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Media;
 using Microsoft.Win32;
 using TekstilCAD.FileFormats;
 
@@ -21,41 +23,78 @@ public sealed partial class TextileToolsWindow
 
 internal sealed class PatternAuditPanel : DockPanel
 {
-    private readonly Button open = new() { Content = "Kalıp denetim raporu…", HorizontalAlignment = HorizontalAlignment.Left };
-    private readonly TextBlock scope = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 6) };
-    private readonly TextBlock counts = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8) };
-    private readonly ComboBox sizes = new() { MinWidth = 80, Margin = new Thickness(8, 0, 0, 0) };
-    private readonly ListBox rows = new() { DisplayMemberPath = nameof(Item.Label) };
-    private readonly TextBox detail = new() { IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
-        VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(8, 0, 0, 0) };
-    private readonly StackPanel filter = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+    private readonly Button open = new() { Content = "Kalıp denetim raporu…", VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock scope = new() { FontSize = 19, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock metadata = new() { FontSize = 12, Foreground = StudioTheme.Muted, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock context = new() { FontSize = 12, Foreground = StudioTheme.Muted, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock counts = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+    private readonly ComboBox sizes = new() { Width = 76, Margin = new Thickness(8, 0, 16, 0) };
+    private readonly ListBox rows = new() { Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0) };
+    private readonly TextBox detail = new() { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+        Background = StudioTheme.Surface, Foreground = StudioTheme.Text, BorderThickness = new Thickness(1), BorderBrush = StudioTheme.GridLine,
+        Padding = new Thickness(10, 6, 10, 6), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private readonly TextBlock checkTitle = new() { FontSize = 17, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock checkStatus = new() { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+    private readonly Border filter = new() { Background = StudioTheme.Raised, CornerRadius = new CornerRadius(5),
+        Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 8, 0, 8) };
     private readonly Grid results = new();
     private PatternAuditReport? report;
-    private sealed record Item(string Label, PatternAuditCheck Check);
 
     internal PatternAuditPanel(Func<string?> pick, Func<Core.DxfImportProvenance?> getDxf)
     {
         Margin = new Thickness(12);
-        var controls = new StackPanel();
-        controls.Children.Add(open);
-        controls.Children.Add(scope);
-        filter.Children.Add(new TextBlock { Text = "Rapor bedeni", VerticalAlignment = VerticalAlignment.Center });
+        var header = new DockPanel();
+        SetDock(header, Dock.Top);
+        Children.Add(header);
+        SetDock(open, Dock.Right);
+        open.Margin = new Thickness(12, 0, 0, 0);
+        header.Children.Add(open);
+        var identity = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        identity.Children.Add(scope);
+        identity.Children.Add(metadata);
+        header.Children.Add(identity);
+
+        var selector = new DockPanel();
+        filter.Child = selector;
+        var sizeLabel = new TextBlock { Text = "Rapor bedeni", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        selector.Children.Add(sizeLabel);
         AutomationProperties.SetName(sizes, "Rapor bedeni");
-        filter.Children.Add(sizes);
-        controls.Children.Add(filter);
-        controls.Children.Add(counts);
-        SetDock(controls, Dock.Top);
-        Children.Add(controls);
-        results.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
-        results.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
+        AutomationProperties.SetLabeledBy(sizes, sizeLabel);
+        selector.Children.Add(sizes);
+        selector.Children.Add(counts);
+        SetDock(filter, Dock.Top);
+        Children.Add(filter);
+
+        context.Margin = new Thickness(0, 8, 0, 0);
+        SetDock(context, Dock.Bottom);
+        Children.Add(context);
+        results.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = 250 });
+        results.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2.5, GridUnitType.Star) });
         AutomationProperties.SetName(rows, "Bedene ait kontrol kayıtları");
         AutomationProperties.SetName(detail, "Kontrol ayrıntıları");
+        AutomationProperties.SetHelpText(detail, "Bulguları, rapor ölçülerini ve kaynak kaydını okuyabilir ve kopyalayabilirsiniz.");
         AutomationProperties.SetLiveSetting(scope, AutomationLiveSetting.Polite);
-        Grid.SetColumn(detail, 1);
-        results.Children.Add(rows);
-        results.Children.Add(detail);
+        var list = new DockPanel { Margin = new Thickness(0, 0, 12, 0) };
+        var listHeading = new TextBlock { Text = "Kontrol kayıtları", FontWeight = FontWeights.SemiBold, Foreground = StudioTheme.Muted, Margin = new Thickness(4, 2, 0, 5) };
+        SetDock(listHeading, Dock.Top);
+        list.Children.Add(listHeading);
+        list.Children.Add(rows);
+        results.Children.Add(list);
+
+        var reading = new DockPanel();
+        var selected = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+        SetDock(checkStatus, Dock.Right);
+        checkStatus.VerticalAlignment = VerticalAlignment.Center;
+        checkStatus.Margin = new Thickness(10, 0, 0, 0);
+        selected.Children.Add(checkStatus);
+        selected.Children.Add(checkTitle);
+        SetDock(selected, Dock.Top);
+        reading.Children.Add(selected);
+        reading.Children.Add(detail);
+        Grid.SetColumn(reading, 1);
+        results.Children.Add(reading);
         Children.Add(results);
-        Clear("KalipDenetim C# 2.2.1 veya 2.3.0 ile oluşturulan report.json dosyasını seçin.");
+        Clear("Kalıp denetimi", "KalipDenetim C# 2.2.1 veya 2.3.0 ile oluşturulan report.json dosyasını seçin.");
         sizes.SelectionChanged += (_, _) => ShowSize();
         rows.SelectionChanged += (_, _) => ShowDetail();
         open.Click += async (_, _) =>
@@ -63,44 +102,55 @@ internal sealed class PatternAuditPanel : DockPanel
             var path = pick();
             if (path is null) return;
             var dxf = getDxf();
-            Clear("Rapor okunuyor…");
+            Clear("Rapor okunuyor…", "");
             open.IsEnabled = false;
             try
             {
                 report = await Task.Run(() => PatternAuditReport.Load(path, dxf?.SourceSha256, dxf?.SourceByteLength));
-                var notice = $"Model {report.Model}  ·  Revizyon {report.Revision}  ·  KalipDenetim {report.EngineVersion}  ·  {report.CreatedAt.ToLocalTime():dd.MM.yyyy HH:mm zzz}\n" +
-                    "Açık çizimle girdi eşleşmesi doğrulanmadı. Sonuçlar raporun oluşturulduğu tarihe aittir. Sonraki değişiklikler izlenmez.\n" +
-                    "Fiziksel prova ve üretim onayı verilmedi.";
-                if (report.ChangedDuringRun) notice += "\nDenetim sırasında girdiler değişti. Etkilenen kontroller güncelliğini yitirdi.";
-                if (report.RefreshFailed) notice += "\nMotor kaynakları yenileyemedi. Bu çalıştırmanın sonuçları güncelliğini yitirdi.";
-                SetNotice(notice);
+                metadata.Text = $"KalipDenetim {report.EngineVersion}  ·  {report.CreatedAt.ToLocalTime():dd.MM.yyyy HH:mm zzz}";
+                if (report.ChangedDuringRun) metadata.Text += "  ·  Denetim sırasında değişen girdilere ait kayıtlar güncelliğini yitirdi.";
+                if (report.RefreshFailed) metadata.Text += "  ·  Kaynaklar yenilenemedi. Bu çalıştırmanın kayıtları güncelliğini yitirdi.";
+                metadata.Foreground = report.ChangedDuringRun || report.RefreshFailed ? StudioTheme.Warning : StudioTheme.Muted;
+                context.Text = "Sonuçlar rapor tarihine aittir. Sonraki değişiklikler izlenmez. Açık çizimle girdi eşleşmesi doğrulanmadı. Fiziksel prova ve üretim onayı verilmedi.";
+                context.Visibility = Visibility.Visible;
+                SetNotice($"Model {report.Model}  ·  Revizyon {report.Revision}", metadata.Text + ". " + context.Text);
                 filter.Visibility = results.Visibility = Visibility.Visible;
                 sizes.ItemsSource = report.Sizes;
                 sizes.SelectedIndex = 0;
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
             {
-                Clear(ex is InvalidDataException ? ex.Message : "Seçtiğiniz rapor dosyası açılamadı. Dosyaya erişimi kontrol edin.");
+                Clear(ex is InvalidDataException ? ex.Message : "Seçtiğiniz rapor dosyası açılamadı. Dosyaya erişimi kontrol edin.", "");
+                scope.Foreground = StudioTheme.Danger;
+                scope.TextWrapping = TextWrapping.Wrap;
             }
             finally { open.IsEnabled = true; }
         };
     }
 
-    private void Clear(string notice)
+    private void Clear(string notice, string instruction)
     {
         report = null;
         sizes.ItemsSource = null;
-        rows.ItemsSource = null;
+        rows.Items.Clear();
         detail.Clear();
         counts.Text = "";
+        AutomationProperties.SetName(counts, "");
+        checkTitle.Text = checkStatus.Text = context.Text = "";
+        metadata.Text = instruction;
+        metadata.Foreground = StudioTheme.Muted;
+        scope.Foreground = StudioTheme.Text;
+        scope.TextWrapping = TextWrapping.NoWrap;
+        context.Visibility = Visibility.Collapsed;
         filter.Visibility = results.Visibility = Visibility.Collapsed;
-        SetNotice(notice);
+        SetNotice(notice, instruction);
     }
 
-    private void SetNotice(string notice)
+    private void SetNotice(string notice, string information)
     {
         scope.Text = notice;
-        AutomationProperties.SetName(scope, notice);
+        scope.ToolTip = notice;
+        AutomationProperties.SetName(scope, (notice + ". " + information).TrimEnd());
         if (System.Windows.Automation.Peers.UIElementAutomationPeer.FromElement(scope) is { } peer)
             peer.RaiseAutomationEvent(System.Windows.Automation.Peers.AutomationEvents.LiveRegionChanged);
     }
@@ -110,46 +160,79 @@ internal sealed class PatternAuditPanel : DockPanel
         if (report is null || sizes.SelectedItem is not string size) return;
         var scoped = report.Checks.Where(c => c.Size == size).ToArray();
         var digital = scoped.Where(c => !c.IsPhysical && !c.IsStale).ToArray();
-        counts.Text = $"Beden {size} dijital kayıtları · {digital.Count(c => c.Status == "pass")} geçti, " +
-            $"{digital.Count(c => c.Status == "fail")} başarısız, {digital.Count(c => c.Status == "blocked")} tamamlanamadı, " +
-            $"{scoped.Count(c => !c.IsPhysical && c.IsStale)} eski kayıt. " +
-            (scoped.Any(c => c.IsPhysical) ? "Fiziksel prova kaydı bekleniyor." : "Fiziksel prova kontrolü bu beden için rapora dahil edilmemiş.");
-        rows.ItemsSource = scoped
-            .Select(c => new Item($"{NameOf(c.Check)} · {Status(c)}", c)).ToList();
+        counts.Text = $"{digital.Count(c => c.Status == "fail")} başarısız  ·  {digital.Count(c => c.Status == "blocked")} tamamlanamadı  ·  " +
+            $"{digital.Count(c => c.Status == "pass")} geçti  ·  {scoped.Count(c => !c.IsPhysical && c.IsStale)} eski kayıt";
+        counts.Text += scoped.Any(c => c.IsPhysical) ? "  ·  Prova kaydı bekleniyor." : "  ·  Fiziksel prova rapora dahil edilmemiş.";
+        AutomationProperties.SetName(counts, $"Beden {size} dijital kontrol özeti. {counts.Text}");
+        rows.Items.Clear();
+        // Keep the engine's order within each status, with actionable digital findings first.
+        foreach (var check in scoped.OrderBy(c => c.IsPhysical ? 4 : c.IsStale ? 1 : c.Status switch { "fail" => 0, "blocked" => 2, _ => 3 }))
+        {
+            var label = NameOf(check.Check);
+            var status = Status(check);
+            var lines = new StackPanel();
+            lines.Children.Add(new TextBlock { Text = label, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+            var row = new ListBoxItem { Content = lines, Tag = check, Padding = new Thickness(8, 4, 8, 4) };
+            var statusStyle = new Style(typeof(TextBlock));
+            statusStyle.Setters.Add(new Setter(TextBlock.ForegroundProperty, StatusBrush(check)));
+            var selected = new DataTrigger { Binding = new Binding(nameof(ListBoxItem.IsSelected)) { Source = row }, Value = true };
+            selected.Setters.Add(new Setter(TextBlock.ForegroundProperty, StudioTheme.Text));
+            statusStyle.Triggers.Add(selected);
+            lines.Children.Add(new TextBlock { Text = status, FontSize = 12, Style = statusStyle, TextWrapping = TextWrapping.Wrap });
+            AutomationProperties.SetName(row, $"{label} · {status}");
+            TextSearch.SetText(row, label);
+            rows.Items.Add(row);
+        }
         rows.SelectedIndex = 0;
     }
 
     private void ShowDetail()
     {
-        if (rows.SelectedItem is not Item item || report is null) { detail.Clear(); return; }
-        var c = item.Check;
+        if (rows.SelectedItem is not ListBoxItem { Tag: PatternAuditCheck c } || report is null)
+        {
+            checkTitle.Text = checkStatus.Text = "";
+            detail.Clear();
+            return;
+        }
+        checkTitle.Text = NameOf(c.Check);
+        checkStatus.Text = Status(c);
+        checkStatus.Foreground = StatusBrush(c);
         string source = c.MatchesHistoricalDxf
             ? "Rapor açılırken projede kayıtlı DXF kaynağının SHA-256 özeti ve bayt sayısı bu kontrolün bir DXF girdisiyle eşleşti."
             : "Bu kontrol için projede kayıtlı bir DXF kaynağıyla eşleşme gösterilemedi.";
-        string description = (c.IsPhysical ? "Fiziksel prova" : "Dijital kontrol") + $" · {c.Check}\n" +
-            $"{report.Model} / {report.Revision} / Beden {c.Size}\n{Status(c)}\n\n{c.Message}\n\n{source}\n" +
-            $"Raporda kayıtlı girdi imzası (SHA-256)\n{c.InputSignature}";
+        var description = new System.Text.StringBuilder();
+        if (c.IsStale || c.HasUnreadableSource) description.AppendLine("Motorun kaydettiği durum: " + c.RecordedStatus);
+        if (c.HasUnreadableSource) description.AppendLine("Motor bu kontroldeki en az bir girdi için SHA-256 özeti kaydedememiş.");
         if (c.Issues.Count != 0)
         {
-            var findings = new System.Text.StringBuilder();
             foreach (string issue in c.Issues)
             {
-                if (findings.Length + issue.Length > 65536) { findings.AppendLine("Kalan bulgular özgün rapordadır."); break; }
-                findings.AppendLine(issue);
+                if (description.Length + issue.Length > 65536) { description.AppendLine("Kalan bulgular özgün rapordadır."); break; }
+                description.AppendLine(issue);
             }
-            description += "\n\nBulgular\n" + findings;
         }
-        if (c.IsStale || c.HasUnreadableSource) description += "\n\nMotorun kaydettiği durum: " + c.RecordedStatus;
-        if (c.HasUnreadableSource) description += "\nMotor bu kontroldeki en az bir girdi için SHA-256 özeti kaydedememiş.";
+        description.AppendLine(c.Message);
         if (c.NumericMetrics.Count != 0)
         {
-            description += "\n\nRaporun sayısal değerleri\n" + string.Join("\n", c.NumericMetrics.Take(PatternAuditCheck.MaximumDisplayedMetrics));
+            description.AppendLine().AppendLine("Raporun sayısal değerleri");
+            foreach (string metric in c.NumericMetrics.Take(PatternAuditCheck.MaximumDisplayedMetrics)) description.AppendLine(metric);
             if (c.NumericMetrics.Count > PatternAuditCheck.MaximumDisplayedMetrics)
-                description += "\nİlk 80 sayısal değer gösteriliyor. Tam liste özgün rapordadır.";
+                description.AppendLine("İlk 80 sayısal değer gösteriliyor. Tam liste özgün rapordadır.");
         }
-        detail.Text = description;
+        description.AppendLine().AppendLine("Kaynak kaydı")
+            .AppendLine($"{report.Model} / {report.Revision} / Beden {c.Size}  ·  {c.Check}  ·  {Status(c)}")
+            .AppendLine(source)
+            .AppendLine("Raporda kayıtlı girdi imzası (SHA-256)")
+            .Append(c.InputSignature);
+        detail.Text = description.ToString();
         detail.ScrollToHome();
     }
+
+    private static Brush StatusBrush(PatternAuditCheck check) => check.IsStale || check.HasUnreadableSource ? StudioTheme.Warning
+        : check.IsPhysical ? StudioTheme.Muted : check.Status switch
+        {
+            "fail" => StudioTheme.Danger, "pass" => StudioTheme.Success, _ => StudioTheme.Warning
+        };
 
     private static string Status(PatternAuditCheck check) => check.IsStale ? "Kayıt güncelliğini yitirdi"
         : check.IsPhysical ? "Prova kaydı bekleniyor"

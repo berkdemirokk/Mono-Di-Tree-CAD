@@ -921,54 +921,46 @@ struct EasyCADWorkspace: View {
     }
 
     private var saveSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("3 · Kaydet", systemImage: "square.and.arrow.up").font(.headline)
+        VStack(alignment: .leading, spacing: 12) {
+            Label("3 · Kaydet", systemImage: "tray.and.arrow.down")
+                .font(.headline)
                 .accessibilityAddTraits(.isHeader)
-            TextField("Proje adı", text: $projectName)
-                .textFieldStyle(.roundedBorder)
-            Text("Çizimin bu cihazda kendiliğinden saklanır. Ana ekrandaki listeye eklemek için Projeyi kaydet'e bas.")
-                .font(.caption).foregroundStyle(AppTheme.muted)
-            Button {
-                saveProjectToLibrary()
-            } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Proje adı").font(.subheadline.weight(.medium)).accessibilityHidden(true)
+                TextField("Proje adı", text: $projectName)
+                    .textFieldStyle(.roundedBorder)
+                Text("Taslak bu cihazda saklanır. Kaydettiğin çizimi Son projeler bölümünden açabilirsin.")
+                    .font(.footnote).foregroundStyle(AppTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button { saveProjectToLibrary() } label: {
                 Label("Projeyi kaydet", systemImage: "tray.and.arrow.down")
                     .frame(maxWidth: .infinity, minHeight: 48)
             }
             .buttonStyle(.appPrimary)
-            // Words and an icon, not a colour, tell whether the saved copy is current.
-            HStack(spacing: 6) {
-                Image(systemName: isSavedToLibrary ? "checkmark.circle" : "circle.dashed")
-                    .accessibilityHidden(true)
-                Text(isSavedToLibrary ? "Kaydedildi" : "Henüz kaydedilmedi")
-            }
-            .font(.caption).foregroundStyle(AppTheme.muted)
-            Button {
-                saveSeparateCopy()
-            } label: {
-                Label("Kopyasını kaydet", systemImage: "doc.on.doc")
-                    .frame(maxWidth: .infinity, minHeight: 48)
-            }
-            .buttonStyle(.appSecondary)
-            // One prominent action per section: saving the project. Sharing is secondary.
+            saveDetailsRow
             #if os(iOS)
-            // One tap: the file is written from the current drawing and the share sheet opens.
-            // The button never disappears; when sharing cannot start, the note below says why.
-            Button { shareDrawing() } label: {
-                Label("Paylaş veya Dosyalara kaydet", systemImage: "square.and.arrow.up")
-                    .frame(maxWidth: .infinity, minHeight: 48)
+            Divider()
+            VStack(spacing: 0) {
+                Button { shareDrawing() } label: {
+                    shareRowLabel("Düzenlenebilir TCAD çizimi", detail: "Paylaş veya Dosyalara kaydet", symbol: "square.and.pencil")
+                }
+                .accessibilityLabel("Paylaş veya Dosyalara kaydet")
+                .accessibilityValue("Düzenlenebilir TCAD çizimi")
+                .accessibilityInputLabels(["Düzenlenebilir TCAD çizimi", "Paylaş veya Dosyalara kaydet"])
+                .accessibilityHint("Windows'ta veya iPhone'da açabileceğin çizimi paylaşır.")
+                .accessibilityIdentifier("share-drawing")
+                Divider()
+                Button { shareDrawing(as: .a4PDF) } label: {
+                    shareRowLabel("A4 PDF paylaş", detail: "Tüm parçaları gerçek boyutta yazdır", symbol: "printer")
+                }
+                .accessibilityLabel("A4 PDF paylaş")
+                .accessibilityValue("Gerçek boyutta A4 PDF")
+                .accessibilityHint("Çizimi A4 sayfalarına böler ve paylaşma seçeneklerini açar.")
+                .accessibilityIdentifier("share-a4-pdf")
             }
-            .buttonStyle(.appSecondary)
+            .buttonStyle(.borderless)
             .disabled(document.pieces.isEmpty)
-            .accessibilityHint("Çizimi .tcad dosyası olarak hazırlar ve paylaşma seçeneklerini açar")
-            .accessibilityIdentifier("share-drawing")
-            Button { shareDrawing(as: .a4PDF) } label: {
-                Label("A4 PDF paylaş", systemImage: "doc.richtext")
-                    .frame(maxWidth: .infinity, minHeight: 48)
-            }
-            .buttonStyle(.appSecondary)
-            .disabled(document.pieces.isEmpty)
-            .accessibilityHint("Tüm parçaları gerçek boyutlarında A4 sayfalara böler ve paylaşma seçeneklerini açar")
-            .accessibilityIdentifier("share-a4-pdf")
             #else
             Button { shareDrawing() } label: {
                 Label("Dosyayı hazırla (.tcad)", systemImage: "doc.badge.plus")
@@ -989,10 +981,60 @@ struct EasyCADWorkspace: View {
                     .font(.caption).foregroundStyle(AppTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("Paylaşılan dosyada yalnız bu çizim olur. Açtığın başka dosyalar değişmez.")
-                .font(.caption).foregroundStyle(AppTheme.muted)
         }
     }
+
+    private var saveDetailsRow: some View {
+        let status = Label(isSavedToLibrary ? "Kaydedildi" : "Henüz kaydedilmedi",
+                           systemImage: isSavedToLibrary ? "checkmark.circle" : "circle.dashed")
+            .font(.footnote)
+            .foregroundStyle(AppTheme.muted)
+        let copy = Button { saveSeparateCopy() } label: {
+            Label("Kopyasını kaydet", systemImage: "doc.on.doc")
+                .font(.subheadline.weight(.medium))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                status.fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 0)
+                copy.fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                status
+                copy
+            }
+        }
+    }
+
+    #if os(iOS)
+    private func shareRowLabel(_ title: String, detail: String, symbol: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: symbol)
+                .font(.body.weight(.medium))
+                .foregroundStyle(AppTheme.accent)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.headline).foregroundStyle(AppTheme.ink)
+                Text(detail).font(.subheadline).foregroundStyle(AppTheme.muted)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !dynamicTypeSize.isAccessibilitySize {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.footnote)
+                    .foregroundStyle(AppTheme.accent)
+                    .accessibilityHidden(true)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+    #endif
 
     var body: some View {
         NavigationStack {
