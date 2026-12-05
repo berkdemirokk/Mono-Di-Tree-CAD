@@ -16,12 +16,14 @@ internal sealed class OffsetUnverifiedPreviewWindow : Window
     internal OffsetUnverifiedPreviewWindow(Window owner, IReadOnlyList<Point2> source, IReadOnlyList<Point2> candidate,
         IReadOnlyList<double>? requestedEdgeWidths = null)
     {
-        Owner=owner; Title="Doğrulanmamış dikiş payı önizlemesi";
+        Owner=owner; Title=requestedEdgeWidths is null ? "Doğrulanmamış dikiş payı önizlemesi" : "Kenar bazında dikiş payı · deneysel önizleme";
         Width=900; Height=700; MinWidth=requestedEdgeWidths is null ? 450 : 640; MinHeight=350;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var panel=new DockPanel { Margin=new Thickness(12) };
         var warning=new TextBlock { TextWrapping=TextWrapping.Wrap, Focusable=true, Margin=new Thickness(0,0,0,10),
             Text="DOĞRULANMAMIŞ ÖNİZLEME — Kaynak: mavi; aday: turuncu. Bu görüntü ölçü veya çentik korunumu kanıtı değildir. Projeye eklenmez, kaydedilmez ve dışa aktarılmaz. Yakınlaştırmak için fare tekerleğini, görüntüyü taşımak için sürüklemeyi kullanın." };
+        if (requestedEdgeWidths is not null)
+            warning.Text="Mavi çizgi net kalıbı, turuncu çizgi girilen paylarla hesaplanan aday kesim konturunu gösterir. Bu deneysel önizleme salt okunurdur. Tekerlekle yakınlaştırın, sürükleyerek gezin.";
         AutomationProperties.SetName(warning,warning.Text);
         DockPanel.SetDock(warning,Dock.Top); panel.Children.Add(warning);
         var sourceSnapshot=source.ToArray();var candidateSnapshot=candidate.ToArray();
