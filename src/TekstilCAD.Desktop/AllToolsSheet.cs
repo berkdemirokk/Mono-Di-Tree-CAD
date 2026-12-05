@@ -12,7 +12,8 @@ namespace TekstilCAD.Desktop;
 
 // The "Tüm araçlar" page of the simple view (FINAL_SPEC g.2, FINAL_PLAN PR 9). It is an overlay over the rail and the canvas
 // (ColumnSpan 2 of the workspace grid); the side column stays open, so the piece card and its warnings stay visible.
-// The entries come from CommandCatalogue (Core). Entries are new buttons created each time the page opens and removed again
+// The entries come from CommandCatalogue (Core); entries hidden from the simple view (plan item 3.8) get no row and are not found by the
+// search, and experimental entries carry a "Deneysel" label. Entries are new buttons created each time the page opens and removed again
 // when it closes, so the classic tree never holds a second control with a content string the headless verification looks up.
 public partial class MainWindow
 {
@@ -100,6 +101,12 @@ public partial class MainWindow
 
         private const string SheetTag = "all-tools-sheet";
 
+        /// <summary>The visible label of an experimental entry (plan item 3.8); the row's automation name and help text say it too.</summary>
+        private const string ExperimentalLabel = "Deneysel";
+
+        /// <summary>The entries the page lists: the page exists only in the simple view, which does not offer the hidden tools.</summary>
+        private static IEnumerable<CommandCatalogueEntry> Listed(IEnumerable<CommandCatalogueEntry> entries) => entries.Where(e => !e.HiddenInSimpleView);
+
         // ---------------------------------------------------------------- build
 
         private void Build()
@@ -135,7 +142,7 @@ public partial class MainWindow
             resultCount = new TextBlock { FontSize = 14, Foreground = StudioTheme.Muted, Margin = new Thickness(2, 10, 0, 0), Visibility = Visibility.Collapsed, Focusable = true };
             AutomationProperties.SetLiveSetting(resultCount, AutomationLiveSetting.Polite);
 
-            foreach (var entry in CommandCatalogue.Entries) rows[entry.Id] = BuildRow(entry);
+            foreach (var entry in Listed(CommandCatalogue.Entries)) rows[entry.Id] = BuildRow(entry);
 
             body = new Grid { Margin = new Thickness(0, 12, 0, 0) };
             scroller = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = body, Focusable = false, Margin = new Thickness(0, 4, 0, 0) };
@@ -163,12 +170,12 @@ public partial class MainWindow
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Tag = entry,
                 Content = new StackPanel { Children =
                 {
-                    new TextBlock { Text = entry.Title, FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap },
+                    TitleLine(entry),
                     new TextBlock { Text = description, FontSize = 12, Foreground = StudioTheme.Muted, TextWrapping = TextWrapping.Wrap },
                 } },
             };
-            AutomationProperties.SetName(button, entry.Title);
-            AutomationProperties.SetHelpText(button, description);
+            AutomationProperties.SetName(button, entry.Experimental ? entry.Title + " · " + ExperimentalLabel : entry.Title);
+            AutomationProperties.SetHelpText(button, entry.Experimental ? description + " " + ExperimentalToolTip : description);
             switch (entry.Kind)
             {
                 case CommandCatalogueKind.Fill:
@@ -184,6 +191,23 @@ public partial class MainWindow
                     break;
             }
             return button;
+        }
+
+        // The title; an experimental entry gets its "Deneysel" label docked to the right, measured first so it is never cut,
+        // while the title wraps in the space left. The label is 13 px (the simple view's smallest text) and about 80 px wide with
+        // its frame; the narrowest row (two columns at 1024 x 640) is well over twice that.
+        private static FrameworkElement TitleLine(CommandCatalogueEntry entry)
+        {
+            var title = new TextBlock { Text = entry.Title, FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+            if (!entry.Experimental) return title;
+            var label = new Border
+            {
+                Background = StudioTheme.WarningSoft, BorderBrush = StudioTheme.Warning, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(6, 0, 6, 1), Margin = new Thickness(8, 1, 0, 0), VerticalAlignment = VerticalAlignment.Top, ToolTip = ExperimentalToolTip,
+                Child = new TextBlock { Text = ExperimentalLabel, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = StudioTheme.Text, TextWrapping = TextWrapping.NoWrap },
+            };
+            DockPanel.SetDock(label, Dock.Right);
+            return new DockPanel { LastChildFill = true, Children = { label, title } };
         }
 
         // D: the entry mirrors the real button's enabled state and raises that button's click, so its guards and its error
@@ -241,7 +265,7 @@ public partial class MainWindow
             if (query.Length > 0)
             {
                 // Ranked list, best match first, one column.
-                var hits = CommandCatalogue.Search(query);
+                var hits = Listed(CommandCatalogue.Search(query)).ToList();
                 emptyResult!.Visibility = hits.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
                 if (hits.Count == 0) { resultCount!.Visibility = Visibility.Collapsed; Say(emptyResult, "Sonuç yok. " + emptyResult.Text); }
                 else { resultCount!.Text = hits.Count + " sonuç"; resultCount.Visibility = Visibility.Visible; Say(resultCount, resultCount.Text); }
@@ -255,11 +279,11 @@ public partial class MainWindow
             for (var i = 0; i < count; i++) body.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
             var panels = Enumerable.Range(0, count).Select(_ => new StackPanel { Margin = new Thickness(0, 0, 4, 0) }).ToArray();
             for (var i = 0; i < count; i++) { Grid.SetColumn(panels[i], i); body.Children.Add(panels[i]); }
-            var total = (double)(CommandCatalogue.Entries.Length + 2 * CommandCatalogue.Groups.Length);
+            var total = (double)(Listed(CommandCatalogue.Entries).Count() + 2 * CommandCatalogue.Groups.Length);
             double used = 0; var column = 0;
             foreach (var group in CommandCatalogue.Groups)
             {
-                var entries = CommandCatalogue.EntriesIn(group);
+                var entries = Listed(CommandCatalogue.EntriesIn(group)).ToList();
                 if (column < count - 1 && used >= (column + 1) * total / count) column++;
                 var caption = new TextBlock { Text = group.Title, FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = StudioTheme.Accent, Margin = new Thickness(2, 14, 0, 6), Focusable = true };
                 AutomationProperties.SetName(caption, group.Title);

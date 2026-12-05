@@ -69,6 +69,13 @@ public sealed class DocumentView
     public bool HasUnsavedChanges { get; init; }
 
     /// <summary>
+    /// The command comes from the simple view (plan item 3.8). Tools the catalogue marks <see cref="CommandCatalogueEntry.HiddenInSimpleView"/>
+    /// are then refused with a sentence that names the detailed view instead of being opened. Part of every stamp's facts,
+    /// so a plan previewed in one view is stale after a switch to the other.
+    /// </summary>
+    public bool SimpleView { get; init; }
+
+    /// <summary>
     /// The seam-allowance engine of the window that owns the view (the Desktop passes <c>PatternTools.Offset</c>; Core cannot
     /// reference it). It gets a copy of the selected piece, the allowance in millimetres and a token, and returns the new piece,
     /// or throws <see cref="ArgumentException"/> with a Turkish reason. With it, "1 cm dikiş payı" plans a box edit that adds

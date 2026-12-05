@@ -173,7 +173,7 @@ internal static partial class SimpleViewVerification
         box.Text = "zzzzqqq";
         var none = SheetRows(fresh).Count == 0;
         box.Text = "";
-        var all = SheetRows(fresh).Count == CommandCatalogue.Entries.Length;
+        var all = SheetRows(fresh).Count == SimpleSheetEntryCount;
         Check(bad.Count == 0 && none && all, "All tools search finds an entry by a synonym" + (bad.Count == 0 && none && all ? "" : $" [{string.Join("; ", bad)}; empty={none}; cleared={all}]"), checks);
         fresh.CloseAllToolsSheet();
     });
@@ -199,7 +199,7 @@ internal static partial class SimpleViewVerification
                 var rowCount = SheetRows(fresh).Count;
                 var tooNarrow = SheetRows(fresh).Where(r => r.Row.ActualWidth < 150).Select(r => r.Entry.Id).ToList();
                 if (shown != columns) problems.Add($"{width}x{height}{name}: {shown} columns instead of {columns}");
-                if (query.Length == 0 && rowCount != CommandCatalogue.Entries.Length) problems.Add($"{width}x{height}: {rowCount} entry buttons");
+                if (query.Length == 0 && rowCount != SimpleSheetEntryCount) problems.Add($"{width}x{height}: {rowCount} entry buttons");
                 if (tooNarrow.Count > 0) problems.Add($"{width}x{height}{name}: too narrow {string.Join(",", tooNarrow.Take(3))}");
                 var actual = BoundsInRoot(sheet, root);
                 if (actual.Width < 300 || actual.Height < 300) problems.Add($"{width}x{height}{name}: page {actual.Width:0}x{actual.Height:0}");

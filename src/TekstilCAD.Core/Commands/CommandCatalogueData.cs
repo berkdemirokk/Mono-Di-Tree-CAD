@@ -22,6 +22,16 @@ internal static class CommandCatalogueData
         string control, string? label, params string[] synonyms) =>
         new(id, group, title, description, CommandCatalogueKind.Detailed, null, synonyms, label, null, control);
 
+    // Plan item 3.8: the tool's real-world output is not verified; the page labels it "Deneysel".
+    private static CommandCatalogueEntry Experimental(CommandCatalogueEntry e) =>
+        new(e.Id, e.Group, e.Title, e.Description, e.Kind, e.Examples, e.Synonyms, e.ClassicButtonLabel, e.ClassicAccessibleName,
+            e.DetailedControl, experimental: true);
+
+    // Plan item 3.8: experimental and not offered by the simple view at all; the detailed view keeps the classic button.
+    private static CommandCatalogueEntry Hidden(CommandCatalogueEntry e) =>
+        new(e.Id, e.Group, e.Title, e.Description, e.Kind, e.Examples, e.Synonyms, e.ClassicButtonLabel, e.ClassicAccessibleName,
+            e.DetailedControl, experimental: true, hiddenInSimpleView: true);
+
     private static readonly string[] None = [];
 
     public static ImmutableArray<CommandCatalogueEntry> Build()
@@ -29,10 +39,10 @@ internal static class CommandCatalogueData
         var all = ImmutableArray.CreateBuilder<CommandCatalogueEntry>();
 
         // ---- Başlangıç ve dosya ----
-        all.Add(D("start.design-request", GStart, "Elbise isteği yaz…",
+        all.Add(Hidden(D("start.design-request", GStart, "Elbise isteği yaz…",
             "Yazdığınız elbise tarifinden bir istek hazırlar; kalıp oluşturmaz.",
             "Kalıp isteği hazırla…", ["elbise isteği yaz", "kalıp isteği hazırla"],
-            ["istek", "elbise", "tarif", "model fikri"]));
+            ["istek", "elbise", "tarif", "model fikri"])));
         all.Add(D("start.new", GStart, "Yeni proje başlat",
             "Boş bir proje başlatır; kaydedilmemiş işiniz varsa önce sorar.",
             "Yeni", ["yeni proje", "boş sayfa"],
@@ -174,10 +184,10 @@ internal static class CommandCatalogueData
             "Parçanın kaç tane kesileceğini ve hangi kumaştan olduğunu yazarsınız; adetli pastal bu bilgiyi kullanır, temel pastal her parçayı bir kez yerleştirir.",
             "Parça bilgileri…", ["parça bilgileri", "adet 2 yap", "kumaşı astar yap"],
             ["adet", "kumaş", "malzeme", "kaç tane"]));
-        all.Add(D("piece.grainline", GPiece, "İplik yönünü ayarla…",
+        all.Add(Experimental(D("piece.grainline", GPiece, "İplik yönünü ayarla…",
             "Kumaşın ipliğinin parça üzerinde hangi yöne gittiğini gösteren çizgiyi ekler, değiştirir ya da kaldırır.",
             "İplik yönü…", ["iplik yönü", "ipliği kaldır", "düz iplik"],
-            ["iplik çizgisi", "kumaş yönü"]));
+            ["iplik çizgisi", "kumaş yönü"])));
         all.Add(D("piece.curve-edit", GPiece, "Eğri noktalarını düzenle…",
             "Seçili Bézier eğrisinin veya yayın analitik kontrol noktalarını değiştirir; onaylanan değişiklik tek adımda geri alınabilir.",
             "Parametrik konturu düzenle…", ["eğri noktalarını düzenle", "eğriyi düzelt"],
@@ -200,30 +210,30 @@ internal static class CommandCatalogueData
             "taslakları sil", "yazıları temizle"));
 
         // ---- Ölçü, beden ve pastal ----
-        all.Add(F("size.seam", GSize, "Dikiş payı ver…",
+        all.Add(Experimental(F("size.seam", GSize, "Dikiş payı ver…",
             "Parçanın dış kenarına eşit genişlikte pay ekler ve sonucu ayrı bir parça yapar; kaynak parça değişmez. Uygun parçada önce önizleme gösterilir, gerekirse pencere açılır.",
             ["1 cm dikiş payı", "dikiş payı 1", "bir buçuk santim pay ver"],
-            "pay", "pay ekle", "dikiş", "kenar payı", "dikiş payı ekle"));
-        all.Add(F("size.dart", GSize, "İç pens ekle",
+            "pay", "pay ekle", "dikiş", "kenar payı", "dikiş payı ekle")));
+        all.Add(Experimental(F("size.dart", GSize, "İç pens ekle",
             "Seçili kapalı parçanın kenarına iki iç dikiş kolu ekler; kumaş konturu değişmez. Örnek kenar numarası konturun nokta sırasını izler.",
             ["1 kenara 40 mm ağızlı 20 mm derinlikte pens ekle"],
-            "pens", "iç pens", "pens ekle", "pens oluştur"));
-        all.Add(F("size.grade", GSize, "Beden oluştur…",
+            "pens", "iç pens", "pens ekle", "pens oluştur")));
+        all.Add(Experimental(F("size.grade", GSize, "Beden oluştur…",
             "Seçili parçadan daha büyük ya da daha küçük bedenler üretir (serileme); Tekstil araçları penceresi açılır.",
             ["bir beden büyüt", "bir üst beden", "L bedeni çıkar", "serileme yap"],
-            "serileme", "beden", "büyük beden", "küçük beden", "başka beden"));
-        all.Add(F("size.nest", GSize, "Pastal yerleştir…",
+            "serileme", "beden", "büyük beden", "küçük beden", "başka beden")));
+        all.Add(Experimental(F("size.nest", GSize, "Pastal yerleştir…",
             "Parçaları belirtilen kumaş eninde, parça arası boşluk ve kumaş kenar payıyla adetli pastal önizlemesine aktarır; değerler gerçek yerleşime uygulanır.",
             ["pastal yap", "parçaları yerleştir", "150cm kumaşa 2 Kol, parça boşluğu 5mm, kenar payı 10mm diz"],
-            "pastal", "kumaşa diz", "fire", "yerleşim", "kumaş eni"));
+            "pastal", "kumaşa diz", "fire", "yerleşim", "kumaş eni")));
         all.Add(D("size.textile-tools", GSize, "Tekstil araçlarını aç…",
             "Dikiş payı, beden ve pastal işlerinin hepsini tek pencerede açar.",
             "Tekstil araçları…", None,
             ["atölye", "tekstil", "araçlar penceresi"]));
-        all.Add(D("size.machine", GSize, "Makine dosyası hazırla (deneme)…",
+        all.Add(Hidden(D("size.machine", GSize, "Makine dosyası hazırla (deneme)…",
             "Makineye bağlanmaz; yalnız deneme dosyası hazırlar.",
             "Makine simülatörü…", ["makine dosyası hazırla", "simülatörü aç"],
-            ["makine", "simülatör", "deneme dosyası"]));
+            ["makine", "simülatör", "deneme dosyası"])));
 
         // ---- Dosya alma ve verme ----
         all.Add(D("exchange.import", GExchange, "DXF dosyası al…",
@@ -238,22 +248,22 @@ internal static class CommandCatalogueData
             "Yalnız seçtiğiniz parçaları ayrı bir DXF dosyasına yazar; yalnız inceleme içindir, üretim onayı değildir.",
             "Seçilen parçaları DXF aktar…", ["seçili parçayı dxf yap", "seçilen parçayı aktar"],
             ["seçileni dxf yap", "parçayı dxf olarak ver"]));
-        all.Add(D("exchange.selected-notch-review", GExchange, "Seçilenler için işaretli inceleme DXF…",
+        all.Add(Experimental(D("exchange.selected-notch-review", GExchange, "Seçilenler için işaretli inceleme DXF…",
             "Seçili parçaları köşe işaretleriyle birlikte inceleme dosyasına yazar. Üretim dosyası değildir.",
             "Seçilen parçalar · işaretli inceleme DXF…", None,
-            ["işaretli dxf", "köşe işareti", "çentik"]));
-        all.Add(D("exchange.export-all", GExchange, "Hepsini dışa aktar…",
+            ["işaretli dxf", "köşe işareti", "çentik"])));
+        all.Add(Experimental(D("exchange.export-all", GExchange, "Hepsini dışa aktar…",
             "Projedeki bütün parçaları DXF, SVG, HPGL ya da PDF biçiminde inceleme dosyası olarak yazar; üretim onayı değildir.",
             "Tümünü dışa aktar…", ["dışa aktar", "pdf yap", "plotter dosyası hazırla", "kesime gönder", "plotterdan çıkar"],
-            ["dışa ver", "hepsini çıkar", "plotter", "makinada bastır", "plotterda bastır"]));
-        all.Add(D("exchange.grain-review", GExchange, "İplik işaretli inceleme DXF…",
+            ["dışa ver", "hepsini çıkar", "plotter", "makinada bastır", "plotterda bastır"])));
+        all.Add(Experimental(D("exchange.grain-review", GExchange, "İplik işaretli inceleme DXF…",
             "İplik yönü çizgilerini işaretleyerek inceleme DXF'i yazar. Üretim dosyası değildir; işaretler başka programda kesim çizgisi sanılabilir.",
             "İplik işaretli DXF inceleme dosyası…", None,
-            ["iplikli dxf", "iplik dxf"]));
-        all.Add(D("exchange.notch-review", GExchange, "Köşe işaretli inceleme DXF…",
+            ["iplikli dxf", "iplik dxf"])));
+        all.Add(Experimental(D("exchange.notch-review", GExchange, "Köşe işaretli inceleme DXF…",
             "Köşe noktalarını işaretleyerek inceleme DXF'i yazar; işaretler kesim komutu değildir.",
             "Köşe işaretli DXF incelemesi…", None,
-            ["köşe dxf", "çentikli dxf"]));
+            ["köşe dxf", "çentikli dxf"])));
         all.Add(D("exchange.a4", GExchange, "Seçili parçayı A4 PDF yap…",
             "Seçili parçayı gerçek boyutuyla A4 sayfalara PDF olarak yazar; yazıcıya göndermez.",
             "Seçili parçayı A4 PDF çıkar…", ["a4 çıktı", "a4 pdf yap", "seçili parçayı yazdır"],

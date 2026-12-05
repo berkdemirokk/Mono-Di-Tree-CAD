@@ -225,6 +225,9 @@ public partial class MainWindow
                 r.Set(button, Control.FontSizeProperty, 14d);
             }
             LiftToThirteen(w.projectPanel); LiftToThirteen(w.headerGrid); LiftToThirteen(w.canvasHeaderPanel); LiftToThirteen(w.toolsPanel); LiftToThirteen(w.footerPanel);
+            // Plan item 3.8: the machine simulator is not offered in the simple view, so its readiness notice ("Simülatörü aç düğmesine
+            // basın") is hidden here; the detailed view gets it back as it was.
+            r.Set(w.machineQueueMessage, UIElement.VisibilityProperty, Visibility.Collapsed);
             MoveNoticesBelowBox(r);
 
             // Command bar region replaces the command strip.

@@ -735,9 +735,16 @@ public partial class MainWindow : Window
         parent.Children.Add(expander);
         return commands;
     }
+    // Plan item 3.8: the classic button of a catalogue entry marked Experimental says so in its tool tip; in the detailed view this is
+    // the only place the tools hidden from the simple view (machine simulator, design request) can show the label.
+    private const string ExperimentalToolTip = "Deneysel: bu aracın sonucu gerçek kullanımda henüz doğrulanmadı; çıktıyı üretimden önce kontrol edin.";
+    private static string? WithExperimentalNote(string text, string? tooltip)
+        => TekstilCAD.Core.Commands.CommandCatalogue.FindByClassicLabel(text) is { Experimental: true }
+            ? (string.IsNullOrEmpty(tooltip) ? ExperimentalToolTip : tooltip + "\n" + ExperimentalToolTip)
+            : tooltip;
     private static Button AddButton(System.Windows.Controls.Panel parent, string text, Action action, string? tooltip = null, bool projectSaveAction = false)
     {
-        var button = new Button { Content = text, Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(3), Cursor = Cursors.Hand, ToolTip = tooltip };
+        var button = new Button { Content = text, Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(3), Cursor = Cursors.Hand, ToolTip = WithExperimentalNote(text, tooltip) };
         button.Click += (_, _) =>
         {
             try { action(); }
@@ -3576,7 +3583,8 @@ public partial class MainWindow : Window
             machineQueue=loaded ?? throw new InvalidOperationException("Simülasyon kuyruğu oluşturulamadı.");
             if(machineQueueCommand is not null)machineQueueCommand.Content="Simülatörü aç";
             machineQueueMessage.Text="İş geçmişi hazır. Simülatörü aç düğmesine basın.";
-            SetStatus("Simülasyon iş geçmişi hazır. Makine simülatörünü açmak için düğmeye yeniden basın.");
+            // Plan item 3.8: a load finishing after a switch to the simple view must not point at a button that view does not have.
+            if(!IsSimpleView)SetStatus("Simülasyon iş geçmişi hazır. Makine simülatörünü açmak için düğmeye yeniden basın.");
         }
         catch(Exception ex) when(ex is not OutOfMemoryException and not StackOverflowException and not AccessViolationException)
         {
@@ -3584,7 +3592,7 @@ public partial class MainWindow : Window
             {
                 if(machineQueueCommand is not null)machineQueueCommand.Content="Simülatörü yeniden dene";
                 machineQueueMessage.Text="İş geçmişi yüklenemedi. Yeniden deneyin.\nAyrıntı: "+ex.Message;
-                SetStatus("Simülasyon iş geçmişi yüklenemedi. Yeniden denemek için simülatör düğmesine basın.");
+                if(!IsSimpleView)SetStatus("Simülasyon iş geçmişi yüklenemedi. Yeniden denemek için simülatör düğmesine basın.");
             }
         }
         finally

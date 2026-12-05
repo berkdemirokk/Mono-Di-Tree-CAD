@@ -48,7 +48,9 @@ public sealed record CommandCatalogueEntry
         IEnumerable<string>? synonyms = null,
         string? classicButtonLabel = null,
         string? classicAccessibleName = null,
-        string? detailedControl = null)
+        string? detailedControl = null,
+        bool experimental = false,
+        bool hiddenInSimpleView = false)
     {
         Id = Require(id, nameof(id));
         Group = group ?? throw new ArgumentNullException(nameof(group));
@@ -60,6 +62,8 @@ public sealed record CommandCatalogueEntry
         ClassicButtonLabel = string.IsNullOrWhiteSpace(classicButtonLabel) ? null : classicButtonLabel;
         ClassicAccessibleName = string.IsNullOrWhiteSpace(classicAccessibleName) ? null : classicAccessibleName;
         DetailedControl = string.IsNullOrWhiteSpace(detailedControl) ? null : detailedControl;
+        Experimental = experimental || hiddenInSimpleView;
+        HiddenInSimpleView = hiddenInSimpleView;
         if (kind == CommandCatalogueKind.Fill && Examples.IsEmpty)
             throw new ArgumentException("A fill entry needs at least one example.", nameof(examples));
         if (kind == CommandCatalogueKind.Open && ClassicButtonLabel is null)
@@ -102,6 +106,19 @@ public sealed record CommandCatalogueEntry
 
     /// <summary>For <see cref="CommandCatalogueKind.Detailed"/>: the control in the detailed view to focus.</summary>
     public string? DetailedControl { get; }
+
+    /// <summary>
+    /// True when the tool's real-world output is not verified (plan item 3.8). The "Tüm araçlar" page shows a "Deneysel"
+    /// label on the entry and the classic button's tool tip says so; the title and description never spell the label.
+    /// </summary>
+    public bool Experimental { get; }
+
+    /// <summary>
+    /// True when the simple view does not offer the tool at all (plan item 3.8): no "Tüm araçlar" row, and the typed
+    /// command is answered with a refusal that names the detailed view. The detailed view keeps its classic button.
+    /// Implies <see cref="Experimental"/>.
+    /// </summary>
+    public bool HiddenInSimpleView { get; }
 
     internal static string Require(string? value, string name)
     {
