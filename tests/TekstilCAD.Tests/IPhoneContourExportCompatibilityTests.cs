@@ -48,6 +48,35 @@ public sealed class IPhoneContourExportCompatibilityTests
         finally { Directory.Delete(folder,recursive:true); }
     }
 
+    [Fact]
+    public void ExactAsymmetricIPhoneExportKeepsItsShoulderAndScaleAfterDesktopSave()
+    {
+        var input = Path.Combine(AppContext.BaseDirectory, "Fixtures", "mobile-asymmetric.tcad");
+        var project = ProjectStorage.Load(input);
+        Assert.Equal("Sol omuz", project.Name);
+        Assert.Collection(project.Pieces, body =>
+        {
+            Assert.Equal(Guid.Parse("11111111-1111-4111-8111-111111111111"), body.Id);
+            Assert.Equal("Gövde", body.Name);
+            Assert.True(body.Closed);
+            Point2[] expected = [new(-20, -10), new(15, -10), new(15, 10), new(120, 10), new(120, 70), new(-20, 70)];
+            Assert.Equal(expected, body.Points);
+        }, line =>
+        {
+            Assert.Equal(Guid.Parse("22222222-2222-4222-8222-222222222222"), line.Id);
+            Assert.Equal("50 mm", line.Name);
+            Assert.False(line.Closed);
+            Assert.Equal(new Point2[] { new(0, 40), new(50, 40) }, line.Points);
+        });
+        var output = Path.Combine(Path.GetTempPath(), $"tcad-asymmetric-{Guid.NewGuid():N}.tcad");
+        try
+        {
+            ProjectStorage.Save(project, output);
+            Assert.True(DocumentSession.ContentEquals(project, ProjectStorage.Load(output)));
+        }
+        finally { File.Delete(output); }
+    }
+
     [Theory]
     [InlineData("00000000-0000-0000-0000-000000000000")]
     [InlineData("bad-guid")]
