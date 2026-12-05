@@ -105,6 +105,7 @@ final class WorkshopPanelUITests: XCTestCase {
         // After the edits the same button is there and usable; no preparing step comes first.
         XCTAssertTrue(reach(share, in: app))
         XCTAssertTrue(share.isEnabled)
+        XCTAssertTrue(app.buttons["A4 PDF paylaş"].exists)
         XCTAssertFalse(app.buttons["Dosyayı hazırla (.tcad)"].exists)
         share.tap()
 
@@ -112,6 +113,53 @@ final class WorkshopPanelUITests: XCTestCase {
         let sheet = app.otherElements["ActivityListView"]
         let opened = sheet.waitForExistence(timeout: 10) || !share.isHittable
         XCTAssertTrue(opened, "The system share sheet should open from the single tap")
+    }
+
+    func testReopenedWorkshopSketchCanShareA4PDF() {
+        let app = launchClean()
+        openNewProject(in: app)
+        tapBelow(app.buttons["Üçgen ekle"], in: app)
+        XCTAssertTrue(countLabel(1, in: app).waitForExistence(timeout: 5))
+        tapBelow(app.buttons["Projeyi kaydet"], in: app)
+        app.buttons["Kapat"].tap()
+        let recent = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "recent-")).firstMatch
+        XCTAssertTrue(recent.waitForExistence(timeout: 10))
+        recent.tap()
+        XCTAssertTrue(countLabel(1, in: app).waitForExistence(timeout: 10))
+        let pdf = app.buttons["share-a4-pdf"]
+        tapBelow(pdf, in: app)
+        let sheet = app.otherElements["ActivityListView"]
+        let save = app.buttons["Save to Files"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 8) || save.waitForExistence(timeout: 3),
+                      "The saved sketch must open the iOS share sheet for its A4 PDF")
+    }
+
+    func testPDFUsesTheTypedWidthAndCanBeRetriedAfterUndo() {
+        let app = launchClean()
+        openNewProject(in: app)
+        tapBelow(app.buttons["Dikdörtgen ekle"], in: app)
+        let width = app.textFields["En"]
+        XCTAssertTrue(reach(width, in: app))
+        width.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        // 100 mm becomes 100,000 mm. The rectangle is valid, but needs over 120 A4 sheets.
+        width.typeText("000")
+        expectValue("100000", of: width)
+        let done = app.keyboards.buttons["Done"]
+        if done.exists { done.tap() }
+
+        let pdf = app.buttons["share-a4-pdf"]
+        tapBelow(pdf, in: app)
+        let alert = app.alerts["İşlem tamamlanamadı"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        let reason = alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "A4 çıktı sınırını aşıyor"))
+        XCTAssertTrue(reason.firstMatch.exists, "An export using the old width would fit on one page")
+        alert.buttons["Tamam"].tap()
+        app.buttons["Geri al"].tap()
+        XCTAssertTrue(reach(width, in: app))
+        expectValue("100", of: width)
+        tapBelow(pdf, in: app)
+        XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 8)
+                      || app.buttons["Save to Files"].waitForExistence(timeout: 3))
     }
 
     func testCloseWithAnInvalidValueOffersToDiscardIt() {

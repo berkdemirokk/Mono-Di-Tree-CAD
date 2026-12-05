@@ -258,11 +258,21 @@ enum CommandPlanner {
             case .duplicate:
                 return nil
             case .export:
-                return elsewhere("Dosya vermek için aşağıdaki “Dosyayı hazırla (.tcad)” düğmesini, sonra Paylaş düğmesini kullanın.")
+                #if os(iOS)
+                return elsewhere("Kaydet bölümünde çizim dosyası için “Paylaş veya Dosyalara kaydet”, tüm parçaların PDF'i için “A4 PDF paylaş” düğmesine dokunun.")
+                #else
+                return elsewhere("Çizimi paylaşmak için Kaydet bölümünde “Dosyayı hazırla (.tcad)”, ardından “Paylaş veya Dosyalara kaydet” düğmesini kullanın.")
+                #endif
             case .importDxf:
                 return windowsOnly("DXF")
-            case .exportSelectedDxf, .exportSelectedA4:
-                return windowsOnly("PDF ve DXF çıktısı")
+            case .exportSelectedDxf:
+                return windowsOnly("Seçili parçanın DXF çıktısı")
+            case .exportSelectedA4:
+                #if os(iOS)
+                return elsewhere("Kaydet bölümündeki “A4 PDF paylaş” tüm parçaları içerir. Yalnız seçili parçanın çıktısı için çizimi Windows'ta açın.")
+                #else
+                return windowsOnly("Seçili parçanın A4 çıktısı")
+                #endif
             case .textileTools:
                 if tab == 2 { return windowsOnly("Dikiş payı") }
                 if tab == 1 { return windowsOnly("Beden serileme") }

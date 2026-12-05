@@ -34,13 +34,18 @@ open TekstilCADViewer.xcodeproj
 
 ### 3. Komut satırından derleme ve test
 
-iPhone simülatöründe UI testleri çalıştırmak için:
+Depo kökünden başlayarak CI test hedeflerini oluşturun. Bu komutlar yüklü bir iPhone simülatörünü seçer.
 
 ```bash
 cd Apple
-xcodegen generate
+cat project.yml Tests/ci-overlay.yml > project.ci.yml
+xcodegen generate --spec project.ci.yml
 
-DEVICE_ID=$(xcrun simctl list devices available | grep "iPhone.*Booted" | head -1 | sed 's/.*(\(.*\))/\1/')
+DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+devices = json.load(sys.stdin)["devices"]
+print(next(d["udid"] for runtime, entries in devices.items() if ".iOS-" in runtime
+           for d in entries if d["name"].startswith("iPhone") and d["isAvailable"]))')
 
 xcodebuild -project TekstilCADViewer.xcodeproj \
   -scheme TekstilCADViewerCI \
@@ -48,13 +53,6 @@ xcodebuild -project TekstilCADViewer.xcodeproj \
   -destination "platform=iOS Simulator,id=$DEVICE_ID" \
   CODE_SIGNING_ALLOWED=NO \
   test
-```
-
-CI'de kullanılan spec dosyası:
-
-```bash
-cat project.yml Tests/ci-overlay.yml > project.ci.yml
-xcodegen generate --spec project.ci.yml
 ```
 
 ### 4. Test fixture'ları
@@ -130,6 +128,18 @@ Workflow girdileri:
 
 Kimlik bilgilerini **kaynak koda, sohbete veya günlüklere asla eklemeyin**; GitHub Secrets aracılığıyla saklayın.
 
+
+## Gerçek iPhone ile düzenleme, A4 ve Windows dosya turu
+
+TestFlight sürümünü ve derleme numarasını, iPhone modelini, iOS sürümünü ve Windows uygulamasının sürümünü kaydedin. Bu deneme için Dosyalar'da yeni bir klasör oluşturun.
+
+1. iPhone'da **Yeni proje oluştur** ile başlayıp **Üçgen ekle**'ye dokunun. Eni 120 mm, boyu 80 mm, proje adını **Yön denemesi** yapın. **Projeyi kaydet** ile kaydedip **Kapat**'a dokunun.
+2. Uygulamayı tamamen kapatıp açın. **Son projeler** listesinden **Yön denemesi**'ni açın. En 120, boy 80 olmalı. Üçgenin tepesi yukarı, yatay kenarı aşağı bakmalı.
+3. En kutusuna 140 yazın. Uygula adımını atlayarak **A4 PDF paylaş**'a dokunun. Sistem paylaşma ekranından **Dosyalara Kaydet** ile deneme klasörünü seçin. Dosyalar'da **Yön denemesi.pdf** tek A4 sayfası olarak açılmalı. Üçgenin tepesi ve tabanı iPhone tuvaliyle aynı yönde olmalı. A4'e %100 ölçekle yazdırın. Cetvelle kontrol çizgisini (50 mm), tabanı (140 mm) ve yüksekliği (80 mm) ölçüp gerçek değerleri kaydedin.
+4. Atölyede **Paylaş veya Dosyalara kaydet** ile **Yön denemesi.tcad** dosyasını aynı klasöre kaydedin. Bu dosyayı Windows'a kopyalayın ve Mono Di Tree CAD'de açın. Tek kapalı parçanın enini, boyunu ve tepesinin yönünü kontrol edin. **Farklı Kaydet** ile yeni bir ad verip kopyayı iPhone'a aktarın.
+5. iPhone'da ana ekrandaki **Dosya aç (.tcad)** ile Windows kopyasını Dosyalar'dan seçin. Önizlemenin yönünü ve parça sayısını Windows'takilerle karşılaştırın. Formata ilişkin bir uyarı görünürse metnini kaydedin.
+
+Deneme kaydına kullanılan dosya sağlayıcısını, yazıcı modelini, ölçüleri ve iki platformdan ekran görüntülerini ekleyin. Gerçek cihaz, dosya sağlayıcısı ve fiziksel çıktı için bu kayıt henüz alınmadı.
 
 ## Yeni başlayanlar için kabul senaryosu (manuel)
 
@@ -238,13 +248,13 @@ Doğrulanmayanlar: gerçek cihaz, VoiceOver, Türkçe klavyedeki sesle yazmanın
 3. En az bir nokta varken **Vazgeç**'e bas: "Çizdiğin N nokta silinsin mi?" sorulmalı. **Çizmeye devam et** noktaları korumalı; sayfayı aşağı çekmek de kapatmamalı. Hiç nokta yokken **Vazgeç** hemen kapatmalı.
 4. Zoom açıkken parça seçiliyse **Seçili parçayı göster** parçayı çizim alanının ortasına getirmeli (sürükleme gerekmeden).
 5. Alan boyutunu 100 / 300 / 1000 mm arasında değiştir. Noktalar yeni alana sığıyorsa hemen değişmeli; sığmıyorsa üç seçenek sorulmalı ve «Alanı değiştirme» hiçbir şeyi değiştirmemeli.
-6. Sol alt köşedeki kırmızı nokta 0,0 olmalı; kenarlarda mm sayıları görünmeli. **Tümünü temizle** onay istemeli; onaydan sonra "0 nokta" yazmalı.
+6. Sol üst köşedeki kırmızı nokta 0,0 olmalı; kenarlarda mm sayıları görünmeli. **Tümünü temizle** onay istemeli; onaydan sonra "0 nokta" yazmalı.
 
 1–3, 5 ve 6. adımlar `ComposerUITests` ile simülatörde sınanır; gerçek cihazda denenmedi.
 
 ## Taşıma, kayıt durumu, nokta düzenleme ve proje yönetimi
 
-1. Bir parça seçiliyken **↑ 10 mm** ve **↓ 10 mm** parçayı yukarı/aşağı taşımalı (Y alanı 10 artıp azalmalı); Geri al ikisini de geri almalı.
+1. Bir parça seçiliyken **↑ 10 mm** Y değerini 10 azaltmalı, **↓ 10 mm** 10 artırmalı. Her hareket tek adımda geri alınabilmeli.
 2. **Projeyi kaydet**'in altındaki satır, kaydedilmemiş değişiklikte "Henüz kaydedilmedi", kayıttan sonra "Kaydedildi" demeli.
 3. Bir en/boy alanına geçersiz değer ("100,,") yazıp uygula: uyarı hangi alanın neden reddedildiğini söylemeli.
 4. **Köşe noktalarını düzenle**: bir noktayı değiştirip **Nokta konumunu uygula**'ya bas; sayfa kapanmamalı, sıradaki nokta seçilmeli ve çizim hemen değişmeli. **Bitti** kapatmalı. Yazılıp uygulanmamış değer varken sayfayı aşağı çekmek kapatmamalı.

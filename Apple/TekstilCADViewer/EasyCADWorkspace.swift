@@ -518,36 +518,45 @@ struct EasyCADWorkspace: View {
         success = "İşlem yeniden uygulandı."
     }
 
-    /// Writes the drawing as a .tcad file in a fresh temporary folder, or says why it cannot.
-    private func writeExportFile() -> URL? {
-        guard !document.pieces.isEmpty else { problem = "Önce en az bir parça ekle."; return nil }
+    private enum ShareFormat { case tcad, a4PDF }
+
+    private func writeExportFile(as format: ShareFormat) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let drawingURL = folder.appendingPathComponent(CADSketchImport.exportFileName(forProjectNamed: document.name))
         do {
-            let bytes = try CADSketchImport.encode(document)
-            // Named after the project, so the file is recognisable in Files and Mail.
-            let folder = FileManager.default.temporaryDirectory
-                .appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let url = folder.appendingPathComponent(CADSketchImport.exportFileName(forProjectNamed: document.name))
-            try bytes.write(to: url, options: .atomic)
-            return url
+            switch format {
+            case .tcad:
+                let bytes = try CADSketchImport.encode(document)
+                try bytes.write(to: drawingURL, options: .atomic)
+                return drawingURL
+            case .a4PDF:
+                let url = drawingURL.deletingPathExtension().appendingPathExtension("pdf")
+                return try PatternBriefPDF.export(document, to: url)
+            }
         } catch {
-            problem = "Dosya hazırlanamadı: \(error.localizedDescription)"
-            return nil
+            try? FileManager.default.removeItem(at: folder)
+            throw error
         }
     }
 
     /// One step on iOS: typed values are applied (or the wrong box is named), the file is written
     /// from the current drawing and the system share sheet opens. Nothing is prepared in advance,
     /// so an edit can never leave an outdated file or a vanished button behind.
-    private func shareDrawing() {
+    private func shareDrawing(as format: ShareFormat = .tcad) {
         guard saveDetails() else { return }
-        guard let url = writeExportFile() else { return }
-        #if os(iOS)
-        shareFile = ShareFile(url: url)
-        #else
-        exportURL = url
-        success = "Dosya hazır. Aşağıdaki «Paylaş veya Dosyalara kaydet» düğmesine dokun."
-        #endif
+        do {
+            let url = try writeExportFile(as: format)
+            #if os(iOS)
+            shareFile = ShareFile(url: url)
+            #else
+            exportURL = url
+            success = "Dosya hazır. Aşağıdaki «Paylaş veya Dosyalara kaydet» düğmesine dokun."
+            #endif
+        } catch {
+            problem = "Dosya hazırlanamadı. \(error.localizedDescription)"
+        }
     }
 
     /// Why sharing cannot start yet, or what will happen first. Shown under the share button.
@@ -952,6 +961,14 @@ struct EasyCADWorkspace: View {
             .disabled(document.pieces.isEmpty)
             .accessibilityHint("Çizimi .tcad dosyası olarak hazırlar ve paylaşma seçeneklerini açar")
             .accessibilityIdentifier("share-drawing")
+            Button { shareDrawing(as: .a4PDF) } label: {
+                Label("A4 PDF paylaş", systemImage: "doc.richtext")
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .buttonStyle(.appSecondary)
+            .disabled(document.pieces.isEmpty)
+            .accessibilityHint("Tüm parçaları gerçek boyutlarında A4 sayfalara böler ve paylaşma seçeneklerini açar")
+            .accessibilityIdentifier("share-a4-pdf")
             #else
             Button { shareDrawing() } label: {
                 Label("Dosyayı hazırla (.tcad)", systemImage: "doc.badge.plus")
@@ -1704,7 +1721,7 @@ struct EasyCADWorkspace: View {
 }
 
 #if os(iOS)
-/// A written .tcad file waiting for the share sheet.
+/// A file in its own temporary directory, ready for the system share sheet.
 private struct ShareFile: Identifiable {
     let id = UUID()
     let url: URL
