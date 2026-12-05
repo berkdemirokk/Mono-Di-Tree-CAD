@@ -80,6 +80,11 @@ internal static partial class SimpleViewVerification
                 detail.Text.Contains("Kapanış aralığı (mm) = 2.5", StringComparison.Ordinal),
                 "Changing audit size displays that size's digital finding, measured gap and input signature", checks);
             Render(tools, Path.ChangeExtension(ReportPath, ".pattern-audit.png"), 1000, 680);
+            var signatureIndex = detail.Text.IndexOf(new string('d', 64), StringComparison.Ordinal);
+            Check(detail.Text.IndexOf("Dikiş çizgisi açık", StringComparison.Ordinal) < signatureIndex &&
+                detail.Text.IndexOf("Kapanış aralığı (mm) = 2.5", StringComparison.Ordinal) < signatureIndex,
+                "The audit detail prioritizes the operator's finding and its measurement before the technical fingerprint", checks);
+            Render(tools, Path.ChangeExtension(ReportPath, ".pattern-audit-compact.png"), 740, 540);
             rows.SelectedIndex = 1;
             Check(detail.Text.Contains("physical-fit", StringComparison.Ordinal) && detail.Text.Contains("Prova kaydı bekleniyor", StringComparison.Ordinal) &&
                 detail.Text.Contains("eşleşme gösterilemedi", StringComparison.Ordinal) && !detail.Text.Contains("Dikiş çizgisi açık", StringComparison.Ordinal),

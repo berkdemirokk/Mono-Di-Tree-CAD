@@ -127,6 +127,23 @@ final class WorkshopPanelUITests: XCTestCase {
         recent.tap()
         XCTAssertTrue(countLabel(1, in: app).waitForExistence(timeout: 10))
         let pdf = app.buttons["share-a4-pdf"]
+        let editable = app.buttons["share-drawing"]
+        XCTAssertTrue(reach(editable, in: app))
+        XCTAssertEqual(editable.value as? String, "Düzenlenebilir TCAD çizimi")
+        XCTAssertGreaterThanOrEqual(editable.frame.height, 44)
+        XCTAssertTrue(reach(pdf, in: app))
+        XCTAssertEqual(pdf.value as? String, "Gerçek boyutta A4 PDF")
+        XCTAssertGreaterThanOrEqual(pdf.frame.height, 44)
+        let screenshot = app.screenshot()
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = "workshop-share-formats"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        if let folder = ProcessInfo.processInfo.environment["SCREENSHOT_DIR"], !folder.isEmpty {
+            let directory = URL(fileURLWithPath: folder, isDirectory: true)
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try? screenshot.pngRepresentation.write(to: directory.appendingPathComponent("workshop-share-formats.png"))
+        }
         tapBelow(pdf, in: app)
         let sheet = app.otherElements["ActivityListView"]
         let save = app.buttons["Save to Files"]
