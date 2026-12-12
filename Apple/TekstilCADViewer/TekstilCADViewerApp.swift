@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 struct TekstilCADViewerApp: App {
     var body: some Scene {
         #if os(macOS)
-        Window("Mono Di Tree CAD", id: "workspace") {
+        Window("Sartoria CAD", id: "workspace") {
             ContentView().appAppearance().tint(AppTheme.accent).environment(\.locale, AppTheme.locale)
         }
         #else
@@ -607,7 +607,7 @@ private struct ContentView: View {
                         .frame(width: 44, height: 44)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                         .accessibilityHidden(true)
-                    Text("Mono Di Tree CAD")
+                    Text("Sartoria CAD")
                         .font(.headline.weight(.semibold))
                         .foregroundStyle(AppTheme.ink)
                     Spacer(minLength: 0)
