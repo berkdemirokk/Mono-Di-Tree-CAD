@@ -162,7 +162,7 @@ final class DraftContourGeometryTests: XCTestCase {
         XCTAssertEqual(CADSketchImport.exportFileName(forProjectNamed: "Örnek kalıp"), "Örnek kalıp.tcad")
         XCTAssertEqual(CADSketchImport.exportFileName(forProjectNamed: "a/b\\c:d*e?f\"g<h>i|j"), "a-b-c-d-e-f-g-h-i-j.tcad")
         XCTAssertEqual(CADSketchImport.exportFileName(forProjectNamed: "  ..gizli.. "), "gizli.tcad")
-        XCTAssertEqual(CADSketchImport.exportFileName(forProjectNamed: "   "), "Mono Di Tree cizimi.tcad")
+        XCTAssertEqual(CADSketchImport.exportFileName(forProjectNamed: "   "), "Sartoria CAD cizimi.tcad")
         XCTAssertEqual(CADSketchImport.exportFileName(forProjectNamed: "///"), "---.tcad")
         let long = String(repeating: "x", count: 200)
         XCTAssertEqual(CADSketchImport.exportFileName(forProjectNamed: long).count, 60 + ".tcad".count)

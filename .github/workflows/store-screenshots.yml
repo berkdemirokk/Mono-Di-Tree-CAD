@@ -1,0 +1,72 @@
+name: Store screenshots
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/store-screenshots.yml']
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: macos-15
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [iPhone, iPad, iPhoneMedium]
+    defaults:
+      run:
+        working-directory: Apple
+    steps:
+      - uses: actions/checkout@v6
+      - run: brew install xcodegen
+      - name: Prepare project and select a store simulator
+        env:
+          FAMILY: ${{ matrix.family }}
+        run: |
+          cat project.yml Tests/ci-overlay.yml > project.ci.yml
+          xcodegen generate --spec project.ci.yml
+          mkdir -p "$RUNNER_TEMP/shots"
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          devices = json.loads(subprocess.check_output(
+              ["xcrun", "simctl", "list", "devices", "available", "-j"]))["devices"]
+          group = os.environ["FAMILY"]
+          family = "iPhone" if group == "iPhoneMedium" else group
+          choices = [(tuple(map(int, re.findall(r"\d+", runtime))), d["name"], d["udid"])
+                     for runtime, pool in devices.items() if ".iOS-" in runtime
+                     for d in pool if d["name"].startswith(family)
+                     and (d["name"] in ["iPhone 16 Pro", "iPhone 17 Pro"] if group == "iPhoneMedium"
+                          else "Pro Max" in d["name"] if family == "iPhone" else "13-inch" in d["name"])]
+          if not choices:
+              raise SystemExit("No store simulator for " + family)
+          runtime, name, device = max(choices)
+          print(name, runtime)
+          with open(os.environ["GITHUB_ENV"], "a") as out:
+              print("DEVICE=" + device, file=out)
+          PY
+      - name: Capture example, library and drawing
+        env:
+          TEST_RUNNER_SCREENSHOT_DIR: ${{ runner.temp }}/shots
+        run: |
+          xcodebuild -quiet -project TekstilCADViewer.xcodeproj -scheme TekstilCADViewerCI \
+            -destination "platform=iOS Simulator,id=$DEVICE" \
+            -resultBundlePath "$RUNNER_TEMP/store.xcresult" \
+            -only-testing:TekstilCADViewerUITests/ScreenshotTourTests/testTour02ExampleSaveAndRecents \
+            -only-testing:TekstilCADViewerUITests/ScreenshotTourTests/testTour09FingerDrawingSheet \
+            -only-testing:TekstilCADViewerUITests/ScreenshotTourTests/testTour10CornerPointEditor \
+            CODE_SIGNING_ALLOWED=NO test
+      - name: Recover attachments if necessary
+        if: always()
+        run: |
+          if ! test -s "$RUNNER_TEMP/shots/09-example-two-pieces.png"; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/store.xcresult" --output-path "$RUNNER_TEMP/shots"
+          fi
+          find "$RUNNER_TEMP/shots" -iname '*.png' -exec sips -g pixelWidth -g pixelHeight {} \;
+          test -n "$(find "$RUNNER_TEMP/shots" -iname '*.png' -print -quit)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: store-${{ matrix.family }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: error
+          retention-days: 30

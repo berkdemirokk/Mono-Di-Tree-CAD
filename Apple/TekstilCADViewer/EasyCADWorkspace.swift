@@ -969,7 +969,7 @@ struct EasyCADWorkspace: View {
             .buttonStyle(.appSecondary)
             .disabled(document.pieces.isEmpty)
             if let exportURL, !hasPendingDetails {
-                ShareLink(item: exportURL, preview: SharePreview("Mono Di Tree CAD çizimi")) {
+                ShareLink(item: exportURL, preview: SharePreview("Sartoria CAD çizimi")) {
                     Label("Paylaş veya Dosyalara kaydet", systemImage: "square.and.arrow.up")
                         .frame(maxWidth: .infinity, minHeight: 48)
                 }
@@ -1172,7 +1172,7 @@ struct EasyCADWorkspace: View {
                     return nil
                 }
             }
-            .sheet(isPresented: $showingTouchComposer) {
+            .drawingPresentation(isPresented: $showingTouchComposer) {
                 TouchContourComposer { newPiece in
                     addTouchContour(newPiece)
                 }
@@ -1803,6 +1803,24 @@ private struct KeyboardVisibility: ViewModifier {
             }
         #else
         content
+        #endif
+    }
+}
+
+private extension View {
+    // Keep the iPad grid clear of the fixed action bar in compact form sheets.
+    @ViewBuilder
+    func drawingPresentation<Content: View>(
+        isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        #if os(iOS)
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            self.fullScreenCover(isPresented: isPresented, content: content)
+        } else {
+            self.sheet(isPresented: isPresented, content: content)
+        }
+        #else
+        self.sheet(isPresented: isPresented, content: content)
         #endif
     }
 }
