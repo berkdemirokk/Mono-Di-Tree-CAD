@@ -12,8 +12,25 @@ EDGES = {"duzetek": {"yan": ("BASEN",)},
                           "inseam": ("IC-DIZ", "IC-UYLUK")}}  # ankle to crotch in source NET
 
 
+def _forward_subdivision(a, p, b):
+    """A strictly forward sample on one chord, to floating-point roundoff only."""
+    if ((p-a).conjugate()*(b-p)).real <= 0:
+        return False
+    unit = (b-a)/abs(b-a)
+    # Different evaluations of the interpolation can round the coordinates
+    # of p by one ULP. The model's millimetre acceptance epsilon is much larger.
+    rounding = max(math.ulp(z.real)*abs(unit.imag) + math.ulp(z.imag)*abs(unit.real)
+                   for z in (a,p,b))
+    return abs(_cross(unit, p-a)) <= rounding
+
+
 def _offset(path, width, sign):
     """Intersect adjacent equal-width offsets along these smooth source edges."""
+    corners = [path[0]]
+    for p, b in zip(path[1:], path[2:]):
+        if not _forward_subdivision(corners[-1], p, b):
+            corners.append(p)
+    path = corners + [path[-1]]
     directions = [(b-a)/abs(b-a) for a,b in zip(path,path[1:])]
     outward = -1j*sign*width
     out = [path[0] + outward*directions[0]]
@@ -45,7 +62,8 @@ def _hit(source, normal, offset, stations, width):
 
 
 def _cut_vertex(ring, expected, label):
-    hits = [i for i,p in enumerate(ring) if abs(p-expected) <= EPS]
+    hits = [i for i,p in enumerate(ring) if abs(p-expected) <= EPS and
+            not _forward_subdivision(ring[i-1], p, ring[(i+1) % len(ring)])]
     _check(len(hits) == 1, f"{label}: gerçek CUT üzerinde tekil V noktası yok.")
     return hits[0]
 
@@ -58,9 +76,14 @@ def _leg(ring, start, stop, lengths):
     _check(abs(chord) > EPS and abs(distance-abs(chord)) <= EPS, "CUT üzerinde V bacağı kopuk veya ters.")
     # Arc length alone barely changes under a small perpendicular displacement.
     # Check every intermediate corner; extra points on the straight leg are OK.
+    unit = chord/abs(chord)
+    previous = 0.
     for i in range(1, (stop-start) % len(ring)):
         p = ring[(start+i) % len(ring)]-ring[start]
-        _check(abs(_cross(chord/abs(chord), p)) <= EPS, "V bacağı düz değil.")
+        along = (unit.conjugate()*p).real
+        _check(previous < along < abs(chord) and abs(_cross(unit, p)) <= EPS,
+               "V bacağı düz değil veya geri yürüyor.")
+        previous = along
 
 
 def _measure_edge(piece, edge, names, sign, ring, ring_walk, rows):
