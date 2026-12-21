@@ -278,7 +278,8 @@ public partial class MainWindow : Window
         recoveryScanDetails.Click += (_, _) => MessageBox.Show(this, recoveryScanNotice.ToolTip as string ?? "Ayrıntı bulunmuyor.", "Kurtarma taraması hatası", MessageBoxButton.OK, MessageBoxImage.Warning);
         recoveryOpen.Click += (_, _) => OfferRecovery();
         Grid.SetColumn(project, 1); header.Children.Add(project);
-        var mode = new Border { Background = StudioTheme.Surface, BorderBrush = StudioTheme.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5), Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top, Child = new TextBlock { Text = "YEREL ÇALIŞMA  ·  mm", Foreground = Muted, FontSize = 10 } };
+        var mode = new Border { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 1, 0, 0),
+            Child = new TextBlock { Text = "YEREL ÇALIŞMA  ·  mm", Foreground = Muted, FontSize = 10 } };
         var studioActions = new StackPanel { Margin = new Thickness(10, 0, 0, 0) };
         studioActions.Children.Add(BuildPhotoMarkerEntry());
         studioActions.Children.Add(mode);

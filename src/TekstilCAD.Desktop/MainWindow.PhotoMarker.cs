@@ -22,8 +22,8 @@ public partial class MainWindow
         Button entry = new()
         {
             Name = "PhotoMarkerEntry", Content = "Fotoğraftan pastal", FontWeight = FontWeights.SemiBold,
-            Padding = new Thickness(12, 5, 12, 5), MinHeight = 36,
-            ToolTip = "Fotoğraftan kalıp ve kâğıt pastalı hazırla   ·   Ctrl+Alt+P"
+            Padding = new Thickness(12, 5, 12, 5), MinHeight = 40,
+            ToolTip = "Yerel çalışma · mm   ·   Fotoğraftan kalıp ve kâğıt pastalı hazırla   ·   Ctrl+Alt+P"
         };
         AutomationProperties.SetName(entry, "Fotoğraftan pastal");
         AutomationProperties.SetAcceleratorKey(entry, "Ctrl+Alt+P");

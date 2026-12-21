@@ -396,6 +396,7 @@ internal static class CommandCatalogueData
 
     public static ImmutableArray<CommandCatalogueHeaderButton> BuildHeaderButtons() =>
     [
+        new("Fotoğraftan pastal", "Üst bilgi", "Yerel Kalıp Atölyesi paketinde kullanılabilir. Ctrl+Alt+P ile açılır."),
         new("DXF kaynak ve aktarım notları", "Üst bilgi", "Kaynak geçmişi uyarısının düğmesi; her an görünür, yerinde kalır."),
         new("Pastal geçmişini incele…", "Üst bilgi", "Yalnız pastal geçmişi varken görünür."),
         new("HPGL aktarımını iptal et", "Üst bilgi", "Yalnız çalışan bir dışa aktarmada görünür."),

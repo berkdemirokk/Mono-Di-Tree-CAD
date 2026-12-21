@@ -17,7 +17,7 @@ public static partial class CommandCatalogue
     /// <summary>All entries in page order: group by group, in the order the page shows them.</summary>
     public static ImmutableArray<CommandCatalogueEntry> Entries { get; } = CommandCatalogueData.Build();
 
-    /// <summary>Classic buttons that have no page entry because they only appear with their notice.</summary>
+    /// <summary>Classic buttons that live in the header, including notice actions and the workshop shortcut.</summary>
     public static ImmutableArray<CommandCatalogueHeaderButton> HeaderButtons { get; } = CommandCatalogueData.BuildHeaderButtons();
 
     /// <summary>The entry with this id, or null.</summary>
