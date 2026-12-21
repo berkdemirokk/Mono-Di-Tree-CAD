@@ -16,6 +16,7 @@ struct PhotoRequest: Sendable, Transferable {
         case unknownPhoto = "Bu dosya kayıtlı modellerle eşleşmedi. Dosyalar’dan modelin özgün fotoğrafını seçin."
         case registeredSize = "Kayıtlı modeller yalnız EUR 36 bedeninde hazırlanabilir."
         case registeredModel = "Bluz için 700, elbise için 1100, ceket için 620, pantolon için 1120 mm seçin."
+        case component = "Bu takım fotoğrafı için ceket veya pantolon seçin."
         case conversion = "Fotoğraf güvenli bir JPEG kopyasına dönüştürülemedi."
         case sizes = "32 ile 62 arasında çift EUR bedenleri virgülle ve tekrarlamadan yazın."
         case length = "Kemer dahil yan boy etekte 560–850 mm, pantolonda 980–1190 mm olmalı."
@@ -82,6 +83,10 @@ struct PhotoRequest: Sendable, Transferable {
         try identify(imageData).digest
     }
 
+    fileprivate static func digest(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
     static func makeRegistered(sourceSha256: String, sizes: [Int], lengthMm: Int, widthMm: Int,
                                sets: Int, component: String? = nil) throws -> Data {
         try PhotoRequest(referenceDigest: sourceSha256, sizes: sizes, lengthMm: lengthMm,
@@ -113,7 +118,7 @@ struct PhotoRequest: Sendable, Transferable {
         guard (300...3200).contains(widthMm) else { throw Problem.width }
         guard (1...10).contains(sets) else { throw Problem.sets }
 
-        let digest = SHA256.hash(data: picture.jpeg).map { String(format: "%02x", $0) }.joined()
+        let digest = Self.digest(picture.jpeg)
         let image = Payload.Photo(sha256: digest, base64: picture.jpeg.base64EncodedString())
         let request = Payload(sizes: sizes, lengthMm: lengthMm, widthMm: widthMm, sets: sets, photo: image)
         let encoder = JSONEncoder()
@@ -153,8 +158,7 @@ struct PhotoRequest: Sendable, Transferable {
         guard CGImageSourceGetStatus(source) == .statusComplete,
               CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) != nil,
               CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else { throw Problem.image }
-        let digest = SHA256.hash(data: input).map { String(format: "%02x", $0) }.joined()
-        return Reference(digest: digest, width: width, height: height)
+        return Reference(digest: digest(input), width: width, height: height)
     }
 
     private static func imageHeader(_ input: Data) throws -> (CGImageSource, Int, Int) {
@@ -303,7 +307,7 @@ private struct PhotoRequestForm: View {
 
     private struct Fields: Equatable, Sendable {
         var mode = Mode.ordinary
-        var garment = RegisteredGarment.blouse
+        var choice = RegisteredGarmentChoice()
         var sizes = ""
         var length = ""
         var width = ""
@@ -318,6 +322,9 @@ private struct PhotoRequestForm: View {
             }
             if mode == .registered {
                 guard case .registered(let reference) = selection else { throw PhotoRequest.Problem.file }
+                guard choice.photoSHA256 == reference.digest, let garment = choice.selected else {
+                    throw PhotoRequest.Problem.component
+                }
                 return try PhotoRequest(referenceDigest: reference.digest, sizes: [36], lengthMm: garment.length,
                                         widthMm: integer(width, .width), sets: integer(sets, .sets),
                                         component: garment.component)
@@ -366,7 +373,8 @@ private struct PhotoRequestForm: View {
                             Text("İsteği hazırla").frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.appPrimary)
-                        .disabled(picture == nil)
+                        .disabled(picture == nil || (fields.mode == .registered && fields.choice.selected == nil))
+                        .accessibilityIdentifier("request-prepare")
                     }
                     Label(fields.mode == .registered
                           ? "Fotoğraf cihazda kalır. İstek, Windows kataloğunda eşleştirme için dosya kimliğini ve seçtiğiniz ölçüleri içerir."
@@ -422,11 +430,6 @@ private struct PhotoRequestForm: View {
         #endif
     }
 
-    private var matchingGarments: [RegisteredGarment] {
-        guard case .registered(let reference)? = picture else { return RegisteredGarment.allCases }
-        return RegisteredMarkerCatalog.garments(forPhotoSHA256: reference.digest)
-    }
-
     private var sourceMode: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("İstek türü").font(.subheadline.weight(.medium))
@@ -437,15 +440,28 @@ private struct PhotoRequestForm: View {
             }
             .pickerStyle(.menu)
             .accessibilityIdentifier("request-mode")
-            if fields.mode == .registered {
-                Text("Model").font(.subheadline.weight(.medium))
-                Picker("Model", selection: $fields.garment) {
-                    ForEach(matchingGarments, id: \.self) { garment in
-                        Text(verbatim: garment.rawValue).tag(garment)
+            if fields.mode == .registered, case .registered? = picture {
+                if fields.choice.matches.count > 1 {
+                    Picker("Takım parçası", selection: Binding(
+                        get: { fields.choice.selected },
+                        set: { fields.choice.select($0) }
+                    )) {
+                        Text("Parça seçin").tag(nil as RegisteredGarment?)
+                        ForEach(fields.choice.matches, id: \.self) { garment in
+                            Text(verbatim: garment.rawValue).tag(Optional(garment))
+                        }
                     }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("request-model")
+                    if fields.choice.selected == nil {
+                        Text(verbatim: PhotoRequest.Problem.component.rawValue)
+                            .font(.footnote).foregroundStyle(AppTheme.muted)
+                            .accessibilityIdentifier("request-component-hint")
+                    }
+                } else if let garment = fields.choice.selected {
+                    Text(verbatim: garment.rawValue)
+                        .accessibilityIdentifier("request-model")
                 }
-                .pickerStyle(.menu)
-                .accessibilityIdentifier("request-model")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -515,9 +531,11 @@ private struct PhotoRequestForm: View {
     private var measurements: some View {
         VStack(alignment: .leading, spacing: 12) {
             if fields.mode == .registered {
-                Text(verbatim: "EUR 36 · \(fields.garment.length) mm")
-                    .font(.headline)
-                    .accessibilityIdentifier("request-registered-size-length")
+                if let garment = fields.choice.selected {
+                    Text(verbatim: "EUR 36 · \(garment.length) mm")
+                        .font(.headline)
+                        .accessibilityIdentifier("request-registered-size-length")
+                }
             } else {
                 field("EUR bedenleri", "36,38", $fields.sizes, "request-sizes")
                 Text("32–62 arası çift bedenleri virgülle ayırın.")
@@ -568,6 +586,7 @@ private struct PhotoRequestForm: View {
     private func resetImage() {
         activity = UUID()
         selectedSource = nil
+        fields.choice = RegisteredGarmentChoice()
         busy = false
         picture = nil
         thumbnail = nil
@@ -576,6 +595,7 @@ private struct PhotoRequestForm: View {
     }
 
     private func load(_ source: Source) {
+        let previousChoice = fields.choice
         resetImage()
         selectedSource = source
         let id = activity
@@ -584,19 +604,26 @@ private struct PhotoRequestForm: View {
         Task { @MainActor in
             defer { if activity == id { busy = false } }
             do {
-                let loaded = try await Task.detached(priority: .userInitiated) { () throws -> Selection in
+                let (loaded, choice) = try await Task.detached(priority: .userInitiated) { () throws -> (Selection, RegisteredGarmentChoice) in
                     let data = try source.read()
+                    var choice = previousChoice
                     switch mode {
-                    case .ordinary: return .ordinary(try PhotoRequest.sanitize(data))
-                    case .registered: return .registered(try PhotoRequest.identify(data))
+                    case .ordinary:
+                        // Preserve a prior component when toggling modes on the
+                        // same file, including when the user reopens that file.
+                        if choice.photoSHA256 != nil {
+                            choice.load(photoSHA256: PhotoRequest.digest(data))
+                        }
+                        return (.ordinary(try PhotoRequest.sanitize(data)), choice)
+                    case .registered:
+                        let reference = try PhotoRequest.identify(data)
+                        choice.load(photoSHA256: reference.digest)
+                        guard !choice.matches.isEmpty else { throw PhotoRequest.Problem.unknownPhoto }
+                        return (.registered(reference), choice)
                     }
                 }.value
                 guard activity == id, fields.mode == mode else { return }
-                if case .registered(let reference) = loaded {
-                    let matches = RegisteredMarkerCatalog.garments(forPhotoSHA256: reference.digest)
-                    guard let first = matches.first else { throw PhotoRequest.Problem.unknownPhoto }
-                    if !matches.contains(fields.garment) { fields.garment = first }
-                }
+                fields.choice = choice
                 picture = loaded
                 if case .ordinary(let clean) = loaded,
                    let image = CGImageSourceCreateWithData(clean.jpeg as CFData, nil) {

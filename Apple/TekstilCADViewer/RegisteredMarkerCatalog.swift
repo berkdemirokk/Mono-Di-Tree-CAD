@@ -33,6 +33,29 @@ enum RegisteredGarment: String, CaseIterable, Sendable {
     }
 }
 
+/// A suit photo identifies a set of candidates. Its component belongs to this
+/// photo only and is selected by the operator when more than one is available.
+struct RegisteredGarmentChoice: Equatable, Sendable {
+    private(set) var photoSHA256: String?
+    private(set) var matches: [RegisteredGarment] = []
+    private(set) var selected: RegisteredGarment?
+
+    mutating func load(photoSHA256: String) {
+        guard self.photoSHA256 != photoSHA256 else { return }
+        self.photoSHA256 = photoSHA256
+        matches = RegisteredMarkerCatalog.garments(forPhotoSHA256: photoSHA256)
+        selected = matches.count == 1 ? matches.first : nil
+    }
+
+    mutating func select(_ garment: RegisteredGarment?) {
+        guard let garment, matches.contains(garment) else {
+            selected = nil
+            return
+        }
+        selected = garment
+    }
+}
+
 /// Template codes identify the source pieces; the page order depends on fabric width and sets.
 private struct RegisteredMarkerStudy: Decodable {
     struct Piece: Decodable {
