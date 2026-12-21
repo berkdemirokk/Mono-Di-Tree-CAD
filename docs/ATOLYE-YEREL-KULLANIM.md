@@ -1,6 +1,10 @@
 # Mono Di Tree CAD · Kalıp Atölyesi
 
-Atölye bilgisayarında `KalipAtolyesi-Kurulum.zip` dosyasını **Tümünü ayıkla** ile çıkartın ve **Kur.cmd** dosyasını açın. Kurucu bu bilgisayardaki PowerShell’i kullanır. Uygulamayı kullanıcı hesabına kurar. Sonraki açılışlarda Başlat menüsündeki sürüm numaralı **Kalıp Atölyesi** kısayolunu seçin. Eski sürümün kısayolu kendi sürümünü açmaya devam eder.
+Atölye bilgisayarında `KalipAtolyesi-Kurulum.zip` dosyasını **Tümünü ayıkla** ile çıkartın ve **Kur.cmd** dosyasını açın. Kurucu uygulamayı kullanıcı hesabına kurar. Sonraki açılışlarda Başlat menüsündeki sürüm numaralı **Kalıp Atölyesi** kısayolunu seçin. Eski sürümün kısayolu kendi sürümünü açmaya devam eder.
+
+Başlatıcı önce Windows’un Program Files klasöründeki `PowerShell\7\pwsh.exe` dosyasını arar. Bulamazsa paketi hazırlayan atölyede kayıtlı PowerShell 7 yolu hâlâ mevcutsa onu kullanır. **PowerShell 7 eksik** iletisi çıkarsa atölye yöneticinizden PowerShell 7’yi standart konuma kurmasını isteyin ve **Kur.cmd** dosyasını yeniden açın. Kurucu indirme yapmaz ve betik çalıştırma ilkesini değiştirmez.
+
+Bu yerel sürüm atölyenin çalışma alanını, kaynak dosyalarını, kitapları, Python ve .NET ortamını kullanır. Eksik bir bileşen için iletideki tam yolu kontrol edin. Özgün dosyayı veya klasörü belirtilen konuma geri getirin. Kitap PDF’si buluttaysa önce bilgisayarda çevrimdışı kullanılabilir duruma getirin. Kurucuyu tekrar açtığınızda kaynaklar yeniden denetlenir.
 
 ## Windows’ta ilk pastal
 

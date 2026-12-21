@@ -21,14 +21,40 @@ function Write-ZipText($Archive, [string]$Name, [string]$Value) {
     $writer = [IO.StreamWriter]::new($entry.Open(), [Text.UTF8Encoding]::new($false))
     try { $writer.Write($Value) } finally { $writer.Dispose() }
 }
-# Use the same installed PowerShell that supports the local workshop. Do not change its execution policy.
+# Prefer PowerShell 7 installed on the target. Never search the extracted ZIP or PATH.
+$commands = @(
+    '@echo off'
+    'setlocal EnableExtensions DisableDelayedExpansion'
+    'set "errorlevel="'
+    'set "workshopShell="'
+    'if defined ProgramW6432 if "%ProgramW6432:~1,2%"==":\" if exist "%ProgramW6432%\PowerShell\7\pwsh.exe" set workshopShell="%ProgramW6432%\PowerShell\7\pwsh.exe"'
+    'if not defined workshopShell if defined ProgramFiles if "%ProgramFiles:~1,2%"==":\" if exist "%ProgramFiles%\PowerShell\7\pwsh.exe" set workshopShell="%ProgramFiles%\PowerShell\7\pwsh.exe"'
+)
+# Keep the local workshop's protected, nonstandard installation as a last resort.
+# Filenames in the batch file must survive the target machine's active code page.
 $hostExe = (Get-Process -Id $PID).Path
-if ([IO.Path]::GetFileName($hostExe) -notin 'pwsh.exe','powershell.exe' -or
-    $hostExe -notmatch '^[A-Za-z]:\\[\x20-\x7E]+$' -or $hostExe -match '[%!"]') {
-    throw 'Build with a local Windows PowerShell console executable with an ASCII path.'
+$programFiles = [Environment]::GetFolderPath('ProgramFiles')
+if ($PSVersionTable.PSVersion.Major -eq 7 -and $programFiles -and
+    $hostExe.StartsWith($programFiles + '\',[StringComparison]::OrdinalIgnoreCase) -and
+    $hostExe -eq (Join-Path $PSHOME 'pwsh.exe') -and
+    $hostExe -ne (Join-Path $programFiles 'PowerShell\7\pwsh.exe') -and
+    $hostExe -match '^[A-Za-z]:\\[\x20-\x7E]+$' -and $hostExe -notmatch '[%!&|<>^*?"]' -and
+    [IO.File]::Exists($hostExe) -and [Diagnostics.FileVersionInfo]::GetVersionInfo($hostExe).ProductMajorPart -eq 7) {
+    $commands += 'if not defined workshopShell if exist "{0}" set workshopShell="{0}"' -f $hostExe
 }
-$launcher = @('@echo off','setlocal', ('"' + $hostExe + '" -NoLogo -NoProfile -File "%~dp0InstallWorkshop.ps1" -KitDirectory "%~dp0." -OpenStudio'),
-    'set "rc=%errorlevel%"','if not "%rc%"=="0" pause','exit /b %rc%','') -join ([string][char]13 + [char]10)
+$commands += @(
+    'if defined workshopShell goto install'
+    'echo PowerShell 7 eksik. PowerShell 7 paketini standart konuma kurun ve Kur.cmd ile tekrar deneyin.'
+    'pause'
+    'exit /b 2'
+    ':install'
+    '%workshopShell% -NoLogo -NoProfile -File "%~dp0InstallWorkshop.ps1" -KitDirectory "%~dp0." -OpenStudio'
+    'set "rc=%errorlevel%"'
+    'if not "%rc%"=="0" pause'
+    'exit /b %rc%'
+    ''
+)
+$launcher = $commands -join ([string][char]13 + [char]10)
 $verify = Join-Path $PSScriptRoot 'TestWorkshopInstallerBundle.ps1'
 if (-not [IO.File]::Exists($bundle)) {
     $temp = Join-Path $kit ('installer-' + [guid]::NewGuid().ToString('N') + '.zip')

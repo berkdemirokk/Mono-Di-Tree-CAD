@@ -28,7 +28,7 @@ function Assert-WorkshopPath([string]$Path, [switch]$HydratedBook) {
         try { $attributes = [IO.File]::GetAttributes($part) }
         catch [IO.DirectoryNotFoundException], [IO.FileNotFoundException] { continue }
         if ($HydratedBook -and ([int]$attributes -band 0x441000)) {
-            throw 'Kayıtlı kitap bu bilgisayarda çevrimdışı kullanıma hazır değil.'
+            throw "Kayıtlı kitap bu bilgisayarda hazır değil. PDF'yi çevrimdışı kullanılabilir duruma getirin. $full"
         }
         if ($attributes -band [IO.FileAttributes]::ReparsePoint) {
             if ($HydratedBook -and !(Get-Item -LiteralPath $part -Force).LinkType) { continue }
@@ -79,20 +79,20 @@ function Get-WorkshopIndex([IO.Compression.ZipArchive]$Zip) {
 # entries are eligible. Never allow an offline fetch, symlink or junction.
 function Confirm-WorkshopInput {
     param([string]$Path, [string]$Expected, [hashtable]$Seen, [switch]$Registry, [switch]$Book)
-    $file = [IO.Path]::GetFileName($Path)
+    $component = if ($Book) { 'Kayıtlı kitap (PDF)' } elseif ($Registry) { 'Atölye kaynak dizini (JSON)' } else { 'Yerel atölye kaynağı' }
     if ($Expected -notmatch '^[0-9a-f]{64}\z' -or $Path -notmatch '^[A-Za-z]:[\\/]') {
-        throw "Atölye kaynağı kaydı geçersiz. $file"
+        throw "$component için kaynak kaydı geçersiz. Kayıtlı yolu ve dosya özetini kontrol edin. $Path"
     }
     $full = [IO.Path]::GetFullPath($Path)
     if (!$Registry -and $Seen.ContainsKey($full)) {
-        if ($Seen[$full] -ne $Expected) { throw "Kaynak özetleri uyuşmuyor. $file" }
+        if ($Seen[$full] -ne $Expected) { throw "$component için kaynak özetleri uyuşmuyor. Kayıtları kontrol edin. $full" }
         return
     }
     $full = Assert-WorkshopPath $full -HydratedBook:$Book
-    if (![IO.File]::Exists($full)) { throw "Yerel atölye kaynağı eksik. $file" }
+    if (![IO.File]::Exists($full)) { throw "$component eksik. Özgün dosyayı şu konuma geri getirin. $full" }
     $stream = [IO.File]::OpenRead($full)
     try {
-        if ((Get-WorkshopDigest $stream) -ne $Expected) { throw "Yerel atölye kaynağı değişti. $file" }
+        if ((Get-WorkshopDigest $stream) -ne $Expected) { throw "$component değişmiş. Bu sürüme ait özgün dosyayı geri getirin. $full" }
         $Seen[$full] = $Expected
         if ($Registry) {
             # Parse the exact bytes just checked before using any registered path.
@@ -143,13 +143,13 @@ function Confirm-WorkshopPhotoSources([string]$Workspace) {
         'birlesik\ciz.py','birlesik\katalog.json','yaymotor\yayplan.py') {
         $path = Assert-WorkshopPath (Join-Path $Workspace "tools\kalip_atolye\$required")
         if (![IO.File]::Exists($path) -or [IO.FileInfo]::new($path).Length -eq 0) {
-            throw "Yerel atölye bileşeni eksik. $required"
+            throw "Yerel atölye bileşeni eksik veya boş. Özgün dosyayı geri getirin. $path"
         }
     }
     foreach ($required in 'manset-denetim\denetle.py','yay-denetim\yayoku.py','foto-kaynak\baglar.json') {
         $path = Assert-WorkshopPath (Join-Path $work $required)
         if (![IO.File]::Exists($path) -or [IO.FileInfo]::new($path).Length -eq 0) {
-            throw "Yerel atölye kaynağı eksik. $required"
+            throw "Yerel atölye kaynağı eksik veya boş. Özgün dosyayı geri getirin. $path"
         }
     }
 }
@@ -159,13 +159,17 @@ function Confirm-WorkshopRuntime([string]$App, [string]$Commit) {
         throw 'Paketin sürümü kit.json ile uyuşmuyor.'
     }
     foreach ($name in 'workspace','python','dotnet') {
-        $path = [IO.File]::ReadAllText((Join-Path $App "Sartoria\runtime\$name.txt")).Trim()
-        if ($path -notmatch '^[A-Za-z]:[\\/]') { throw "Yerel çalışma yolu hatalı. $name" }
+        $recordPath = Join-Path $App "Sartoria\runtime\$name.txt"
+        $path = [IO.File]::ReadAllText($recordPath).Trim()
+        if ($path -notmatch '^[A-Za-z]:[\\/]') { throw "Yerel çalışma yolu hatalı. Atölye paketini kontrol edin. $recordPath" }
         $path = Assert-WorkshopPath $path
         if ($name -eq 'workspace') {
+            if (![IO.Directory]::Exists($path)) {
+                throw "Atölye çalışma alanı bulunamadı. Özgün klasörü bu konuma geri getirin veya kurulu atölye bilgisayarını kullanın. $path"
+            }
             Confirm-WorkshopPhotoSources $path
         } elseif (![IO.File]::Exists($path) -or [IO.FileInfo]::new($path).Length -eq 0) {
-            throw "Bu bilgisayarda gerekli çalışma ortamı bulunamadı. $name"
+            throw "Atölye için gerekli $name çalışma ortamı bulunamadı. Kurulumu ve beklenen yolu kontrol edin. $path"
         }
     }
 }
