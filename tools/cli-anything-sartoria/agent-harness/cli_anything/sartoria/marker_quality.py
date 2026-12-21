@@ -1155,15 +1155,15 @@ def build_report(job, folder):
     def inventory(pattern, items, e):
         if registered:
             registered.construction(pattern,e)
-            blouse.layout_bounds(job,e)
             if registered is dress:
                 dress.faces(items,e)
         elif circle:
             sector(pattern)
             e.update(circle_data)
-            blouse.layout_bounds(job,e)
         else:
             _check_construction(pattern,e)
+        # These paper jobs all come from marker._place, with the same margins and gap.
+        blouse.layout_bounds(job,e)
         indices = {s["id"]: i for i,s in enumerate(pattern["pieces"])}
         for p,src,page in items:
             origin = uuid.uuid5(uuid.NAMESPACE_URL, f"sheet:{job['sources']['kalip.json']}/{indices[p['code']]}")
