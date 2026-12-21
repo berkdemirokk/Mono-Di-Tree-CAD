@@ -75,6 +75,7 @@ try {
         if (!(Test-Path -LiteralPath (Join-Path $app $file) -PathType Leaf)) { throw "Missing $file" }
     }
     Copy-Item -LiteralPath 'docs/ATOLYE-YEREL-KULLANIM.md' -Destination "$app/OKU.txt"
+    Copy-Item -LiteralPath 'docs/audit-2026-10-31/DEVICE_PROFILE_TEMPLATE.json' -Destination "$app/Plotter-profili.json"
     [IO.File]::WriteAllText("$app/COMMIT.txt",$head)
     Assert-PhotoBuildSource
     $archive = Join-Path $kit 'KalipAtolyesi-YEREL.zip'

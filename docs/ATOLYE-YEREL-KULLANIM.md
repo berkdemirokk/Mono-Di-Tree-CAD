@@ -73,7 +73,7 @@ Bu özellik iOS uygulamasının yeni derlemesini gerektirir. Telefon PDF dosyas�
 
 Pastalı hazırlayın, bedeni seçin ve **Plotter profili** düğmesinden yerel JSON dosyasını açın. Her pafta için malzemeyi, gereken eni ve boyu okuyun. Örneğin 1.500 mm en isteyen pafta için profilde 1.400 mm kullanılabilir en yazıyorsa uyuşmazlık görünür. Fotoğraf veya beden değiştiğinde yeni seçimin sonucunu almak için profili yeniden açın.
 
-Profilin `capabilities` bölümünde `formats` desteklenen biçimleri, `unitsPerMillimeter` çizim birimini, `mediaWidthMm` kullanılabilir eni ve `maximumJobLengthMm` iş boyu sınırını belirtir. Belgesinde veya makine ölçümünde karşılığı bulunmayan alanı boş bırakın. Bu karşılaştırma yereldir. Makinenin başlangıç noktası, eksenlerin yönü, kâğıt beslemesi ve iki yönde basılmış 100 mm cetvel atölyede ayrıca kontrol edilir. [Mevcut profil şablonu](audit-2026-10-31/DEVICE_PROFILE_TEMPLATE.json)
+KalipAtolyesi klasöründeki `Plotter-profili.json` dosyasını kendi çalışma klasörünüze kopyalayın ve makine değerlerini bu kopyaya girin. Profilin `capabilities` bölümünde `formats` desteklenen biçimleri, `unitsPerMillimeter` çizim birimini, `mediaWidthMm` kullanılabilir eni ve `maximumJobLengthMm` iş boyu sınırını belirtir. Belgesinde veya makine ölçümünde karşılığı bulunmayan alanı boş bırakın. Bu karşılaştırma yereldir. Makinenin başlangıç noktası, eksenlerin yönü, kâğıt beslemesi ve iki yönde basılmış 100 mm cetvel atölyede ayrıca kontrol edilir.
 
 Aynı karşılaştırmayı taşınabilir paketin ana klasöründen bir veya daha fazla iş için çalıştırabilirsiniz.
 
