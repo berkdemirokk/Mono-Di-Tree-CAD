@@ -36,6 +36,7 @@
       - path: Tests/WorkshopPanelUITests.swift
       - path: Tests/CanvasUITests.swift
       - path: Tests/MarkerReviewUITests.swift
+      - path: Tests/PhotoRequestUITests.swift
       - path: Tests/Fixtures
         buildPhase: resources
     dependencies:
