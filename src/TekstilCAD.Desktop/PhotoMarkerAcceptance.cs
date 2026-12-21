@@ -170,7 +170,7 @@ internal static class PhotoMarkerAcceptance
             Require(studio.Document.Pieces.Count == 0, "Açma öncesinde CAD projesi boş değildi.");
             bool markerClosed = false;
             window.Closed += (_, _) => markerClosed = true;
-            Guid[] OpenReview(string folder, int size, bool cancelFirst = false)
+            Guid[] OpenReview(string folder, int size, bool cancelFirst = false, bool blouse = false)
             {
                 int reads = 0;
                 Exception? openError = null;
@@ -221,8 +221,9 @@ internal static class PhotoMarkerAcceptance
                 var helpers = rows.SelectMany(row => row.GetProperty("helperIds").EnumerateArray())
                     .Select(id => id.GetGuid()).ToArray();
                 var pieces = studio.Document.Pieces;
-                Require(cut.Length == 3 && helpers.Length == 14 && cut.Concat(helpers).Distinct().Count() == 17,
-                    "İnceleme kaydında üç kesim ve 14 yardımcı çizgi bekleniyordu.");
+                Require(cut.Length == (blouse ? 7 : 3) && helpers.Length == (blouse ? 10 : 14) &&
+                        cut.Concat(helpers).Distinct().Count() == 17,
+                    "İnceleme kaydındaki kesim ve yardımcı çizgi sayıları örnekle uyuşmuyor.");
                 Require(pieces.Where(p => p.Closed).Select(p => p.Id).Order().SequenceEqual(cut.Order()),
                     "Kapalı CAD parçaları kesim kimlikleriyle eşleşmiyor.");
                 Require(pieces.Where(p => !p.Closed).Select(p => p.Id).Order().SequenceEqual(helpers.Order()),
@@ -581,6 +582,61 @@ internal static class PhotoMarkerAcceptance
                 report["referenceFolder"] = added[0];
                 report["referenceStatus"] = status.Text;
                 checks.Add("registered-blouse-opens-editable-cut-and-net");
+
+                // Keep the registered CAD shortcut above independent from the ordinary
+                // "Pastal hazırla" path. This click must create a separate full paper job.
+                var beforeBlouse = Directory.GetDirectories(output).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                length.Text = "700";
+                width.Text = "1500";
+                sets.Text = "1";
+                extra.Clear();
+                CheckNoPastal();
+                Require(input.Text == Path.GetFullPath(reference) && sizes.SelectedItem as string == "36" &&
+                        generate.IsEnabled && generate.Visibility == Visibility.Visible, "Bluzun normal üretim girişi eksik.");
+                Generate();
+                CheckActions(true);
+                var blouseFolder = Directory.GetDirectories(output).Single(path => !beforeBlouse.Contains(path));
+                report["blouseFolder"] = blouseFolder;
+                report["blouseMobileSha256"] = CheckMobilePdf(blouseFolder);
+                report["blouseScreenshot"] = Snapshot(window, directory, "blouse.png");
+                Require(preview.Source is BitmapSource { PixelWidth: > 1, PixelHeight: > 1 } &&
+                        resultSize.Items.Count == 1 && resultSize.SelectedItem as string == "36" &&
+                        summary.Text.Contains("EUR 36") && summary.Text.Contains("7 şablon") &&
+                        summary.Text.Contains("14 parça") && Find<Button>(window, "Quality") is
+                            { Visibility: Visibility.Visible, IsEnabled: true },
+                    "Bluzun önizlemesi, kesim özeti veya kontrol düğmesi eksik.");
+                CheckBlouseMarker(blouseFolder, beforePhoto);
+                checks.Add("registered-blouse-generate-two-materials-and-13-checks");
+                var blousePages = new List<string>();
+                PhotoPageAcceptance.Check(window, blouseFolder,
+                    Directory.CreateDirectory(Path.Combine(directory, "blouse-pages")).FullName, blousePages);
+                checks.AddRange(blousePages.Select(step => "blouse-" + step));
+                report["blousePieceIds"] = OpenReview(blouseFolder, 36, blouse: true);
+                Require(studio.Document.Pieces.Where(p => p.Closed).Sum(p => p.Metadata?.Quantity ?? 0) == 14 &&
+                        studio.Document.Pieces.Count(p => !p.Closed && p.Name.EndsWith(" · NET", StringComparison.Ordinal)) == 7,
+                    "Pastaldan açılan bluzda 14 kesim veya 7 NET hattı eksik.");
+                checks.Add("registered-blouse-marker-opens-in-cad");
+
+                var completed = Directory.GetFileSystemEntries(output).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var blouseDocument = studio.Document.Clone();
+                void RejectBlouse(string reason)
+                {
+                    CheckNoPastal();
+                    Require(!summary.Text.Contains("14 parça"), "Geçersiz bluz ölçüsünde eski özet kaldı.");
+                    if (generate.IsEnabled) Generate();
+                    CheckNoPastal();
+                    Require(completed.SetEquals(Directory.GetFileSystemEntries(output)) &&
+                            TekstilCAD.Core.DocumentSession.ContentEquals(blouseDocument, studio.Document) &&
+                            !string.IsNullOrWhiteSpace(status.Text),
+                        "Geçersiz bluz ölçüsü çalışma üretti veya açık CAD çalışmasını değiştirdi.");
+                    checks.Add($"registered-blouse-reject-{reason}");
+                }
+                length.Text = "710";
+                RejectBlouse("length");
+                length.Text = "700";
+                sizes.SelectedItem = "38";
+                RejectBlouse("size");
+                Require(Equals(beforePhoto, ProjectStorage.CaptureVersion(reference)), "Bluz fotoğrafı üretimde değişti.");
             }
             report["ok"] = true;
         }
@@ -603,6 +659,46 @@ internal static class PhotoMarkerAcceptance
             studio?.Close();
         }
         return (bool)report["ok"] ? 0 : 1;
+    }
+
+    private static void CheckBlouseMarker(string folder, ProjectFileVersion photo)
+    {
+        using var file = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "marker.json")));
+        var job = file.RootElement;
+        Require(job.GetProperty("model").GetString() == "bluz" && job.GetProperty("size").GetInt32() == 36 &&
+                job.GetProperty("lengthMm").GetInt32() == 700 && job.GetProperty("widthMm").GetInt32() == 1500 &&
+                job.GetProperty("sets").GetInt32() == 1 && job.GetProperty("templates").GetInt32() == 7 &&
+                job.GetProperty("quantity").GetInt32() == 14 && job.GetProperty("status").GetString() == "paper_review" &&
+                !job.GetProperty("productionApproved").GetBoolean() && !job.GetProperty("physicalFit").GetBoolean() &&
+                !job.GetProperty("deviceSent").GetBoolean() && photo.Sha256 != null &&
+                string.Equals(job.GetProperty("photoSha256").GetString(), photo.Sha256, StringComparison.OrdinalIgnoreCase),
+            "Ana düğmeden oluşturulan pastal bluzun fotoğrafı veya ölçüleriyle uyuşmuyor.");
+        var pages = job.GetProperty("layouts").EnumerateArray().ToArray();
+        var copies = pages.SelectMany(page => page.GetProperty("pieces").EnumerateArray()).ToArray();
+        Require(pages.Select(p => p.GetProperty("material").GetString()).ToHashSet().SetEquals(["Dokuma", "Dantel"]) &&
+                copies.Length == 14 && copies.Select(p => p.GetProperty("copyId").GetGuid()).Distinct().Count() == 14 &&
+                copies.Count(p => p.GetProperty("material").GetString() == "Dokuma") == 11 &&
+                copies.Count(p => p.GetProperty("material").GetString() == "Dantel") == 3 &&
+                pages.All(page => page.GetProperty("pieces").EnumerateArray().All(piece =>
+                    piece.GetProperty("material").GetString() == page.GetProperty("material").GetString())),
+            "Bluz pastalında 11 dokuma ve 3 dantel kopyası ayrı malzemelerde bulunmalı.");
+        var pdf = File.ReadAllBytes(Path.Combine(folder, "pastal.pdf"));
+        Require(pdf.AsSpan().StartsWith("%PDF-"u8) &&
+                string.Equals(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pdf)),
+                    job.GetProperty("pdfSha256").GetString(), StringComparison.OrdinalIgnoreCase),
+            "Bluzun tam ölçek PDF dosyası kayda uymuyor.");
+        var quality = job.GetProperty("quality");
+        var rows = quality.GetProperty("checks").EnumerateArray().ToArray();
+        string[] names = ["design", "body", "fabric-ease", "closure", "seams-notches", "fold", "allowance",
+                          "all-sizes", "inventory", "labels", "export", "plotter", "fit"];
+        var states = rows.Select(row => row.GetProperty("status").GetString()).ToArray();
+        Require(quality.GetProperty("schema").GetInt32() == 1 && !quality.GetProperty("productionApproved").GetBoolean() &&
+                rows.Select(row => row.GetProperty("id").GetString()).SequenceEqual(names) &&
+                states.All(s => s is "pass" or "blocked" or "not_run") &&
+                states[^1] == "not_run" && states[^2] == "blocked" &&
+                new[] { "pass", "blocked", "failed", "not_run" }.All(s =>
+                    quality.GetProperty("counts").GetProperty(s).GetInt32() == states.Count(actual => actual == s)),
+            "Bluzun 13 kontrolü, toplamları veya onay durumu uyuşmuyor.");
     }
 
     private static void CheckBlouseCopy(MainWindow studio, string folder, ProjectFileVersion photo)

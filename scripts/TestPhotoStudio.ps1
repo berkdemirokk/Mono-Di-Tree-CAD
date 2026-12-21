@@ -18,7 +18,7 @@ function Read-StudioJson([string]$Path) {
     Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
 }
 
-function Assert-StudioQuality($Quality, [bool]$IsSeries, [string]$Folder) {
+function Assert-StudioQuality($Quality, [bool]$IsSeries, [string]$Folder, [bool]$Blouse = $false) {
     # These are the independent results expected for the packaged trouser fixture.
     # A review with missing records, a failed check, or invented physical approval must not pass.
     $sizeStatus = if ($IsSeries) { 'blocked' } else { 'not_run' }
@@ -33,7 +33,13 @@ function Assert-StudioQuality($Quality, [bool]$IsSeries, [string]$Folder) {
         $rows = @($Quality.checks | Where-Object { $_.id -ceq $id })
         Assert-StudioEvidence ($rows.Count -eq 1) "Missing or duplicate quality check $id in $Folder"
         $row = $rows[0]
-        Assert-StudioEvidence ($row.status -is [string] -and $row.status -ceq $expected[$id] -and $row.evidence -is [pscustomobject] -and
+        $validStatus = $row.status -ceq $expected[$id]
+        if ($Blouse) {
+            $validStatus = $row.status -cin @('pass','blocked','not_run')
+            if ($id -cin @('body','inventory','export')) { $validStatus = $row.status -ceq 'pass' }
+            if ($id -cin @('design','all-sizes','plotter','fit')) { $validStatus = $row.status -cin @('blocked','not_run') }
+        }
+        Assert-StudioEvidence ($row.status -is [string] -and $validStatus -and $row.evidence -is [pscustomobject] -and
             -not [string]::IsNullOrWhiteSpace($row.name) -and -not [string]::IsNullOrWhiteSpace($row.message)) "Invalid quality result $id in $Folder"
         if ($IsSeries -and $id -ceq 'all-sizes') {
             Assert-StudioEvidence (($row.evidence.seriesSizes -join ',') -ceq '36,38' -and
@@ -95,6 +101,7 @@ $start.EnvironmentVariables['SARTORIA_TEST_PHOTO'] = $fixture
 $start.EnvironmentVariables['SARTORIA_TEST_OUTPUT'] = $jobs
 if ($ReferencePhoto) {
     $start.EnvironmentVariables['SARTORIA_TEST_REFERENCE'] = (Resolve-Path -LiteralPath $ReferencePhoto).Path
+    $referenceHash = (Get-FileHash -LiteralPath $ReferencePhoto -Algorithm SHA256).Hash
 }
 $process = [Diagnostics.Process]::Start($start)
 try {
@@ -128,7 +135,12 @@ $required = @(
     'missing-photo-no-stale-actions', 'failed-job-no-stale-actions'
 )
 if ($ReferencePhoto) {
-    $required += 'registered-blouse-opens-editable-cut-and-net'
+    $required += @(
+        'registered-blouse-opens-editable-cut-and-net', 'registered-blouse-generate-two-materials-and-13-checks',
+        'blouse-photo-zoom-control-wheel-escape', 'blouse-photo-ctrl-enter-reopens-selected-page',
+        'blouse-photo-layout-pages-and-overview', 'ctrl-s-protects-review-36', 'reenter-marker-after-cad-36',
+        'registered-blouse-marker-opens-in-cad', 'registered-blouse-reject-length', 'registered-blouse-reject-size'
+    )
 }
 Assert-StudioEvidence ($result.checks -is [array] -and $result.checks.Count -eq $required.Count) "Expected $($required.Count) packaged verification steps"
 foreach ($check in $required) {
@@ -177,10 +189,53 @@ foreach ($job in @(
     $mobileHash = (Get-FileHash -LiteralPath (Join-Path $job.path 'telefon.pdf') -Algorithm SHA256).Hash
     Assert-StudioEvidence ($mobileHash -eq $marker.mobileSha256 -and $mobileHash -eq $job.mobile) "Mobile proof mismatch in $($job.path)"
 }
+$markerJobs = 3
+if ($ReferencePhoto) {
+    $folder = (Get-Item -LiteralPath $result.blouseFolder).FullName
+    Assert-StudioEvidence ((Get-Item -LiteralPath $folder).Parent.FullName -eq $jobs -and
+        $folder -notin @($result.folder,$result.seriesFolder,$result.referenceFolder)) 'Blouse job was not isolated.'
+    $blouse = Read-StudioJson (Join-Path $folder 'marker.json')
+    Assert-StudioEvidence ((Get-FileHash -LiteralPath $ReferencePhoto -Algorithm SHA256).Hash -eq $referenceHash -and
+        $blouse.photoSha256 -eq $referenceHash -and $blouse.model -ceq 'bluz' -and $blouse.size -eq 36 -and
+        $blouse.lengthMm -eq 700 -and $blouse.widthMm -eq 1500 -and $blouse.sets -eq 1 -and
+        $blouse.templates -eq 7 -and $blouse.quantity -eq 14 -and $blouse.status -ceq 'paper_review' -and
+        $blouse.productionApproved -eq $false -and $blouse.physicalFit -eq $false -and $blouse.deviceSent -eq $false
+    ) 'Wrong registered blouse, measurements or approval flags.'
+    Assert-StudioQuality $blouse.quality $false $folder $true
+    $pages = @($blouse.layouts)
+    $copies = @($pages | ForEach-Object { $_.pieces })
+    Assert-StudioEvidence ($pages.Count -ge 2 -and @($pages.material | Sort-Object -Unique).Count -eq 2 -and
+        $copies.Count -eq 14 -and @($copies.copyId | Sort-Object -Unique).Count -eq 14 -and
+        @($copies | Where-Object { $_.material -ceq 'Dokuma' }).Count -eq 11 -and
+        @($copies | Where-Object { $_.material -ceq 'Dantel' }).Count -eq 3) 'Blouse material copies do not match.'
+    $screen = Get-Item -LiteralPath $result.blouseScreenshot
+    Assert-StudioEvidence ($screen.DirectoryName -eq $target -and $screen.Length -gt 0 -and
+        $screen.Name -eq 'blouse.png') 'Missing blouse screenshot.'
+    $previews = @(Get-StudioPreviewHash (Join-Path $folder 'pastal.png') $blouse.previewSha256)
+    for ($i = 0; $i -lt $pages.Count; $i++) {
+        $name = 'pafta-{0:00}.png' -f ($i + 1)
+        $hash = Get-StudioPreviewHash (Join-Path $folder $name) $pages[$i].previewSha256
+        Assert-StudioEvidence ($previews -notcontains $hash) "Repeated blouse preview $name"
+        $previews += $hash
+        $screen = Join-Path $target ('blouse-pages\page-{0:00}.png' -f ($i + 1))
+        Assert-StudioEvidence ((Get-Item -LiteralPath $screen).Length -gt 0) "Missing blouse page screenshot $screen"
+    }
+    $null = Get-StudioPreviewHash (Join-Path $folder 'pastal.pdf') $blouse.pdfSha256
+    $mobile = Get-StudioPreviewHash (Join-Path $folder 'telefon.pdf') $blouse.mobileSha256
+    Assert-StudioEvidence ($mobile -eq $result.blouseMobileSha256) 'Blouse mobile PDF mismatch.'
+    $review = Read-StudioJson (Join-Path $folder 'review.json')
+    $cadIds = @($review.pieces | ForEach-Object { $_.tcadId; $_.helperIds } | Sort-Object)
+    $loadedIds = @($result.blousePieceIds | Sort-Object)
+    Assert-StudioEvidence ($review.pieces.Count -eq 7 -and $cadIds.Count -eq 17 -and
+        ($cadIds -join ',') -eq ($loadedIds -join ',') -and
+        (($review.pieces.tcadId | Sort-Object) -join ',') -eq (($copies.sourceId | Sort-Object -Unique) -join ',')
+    ) 'Loaded blouse CAD differs from the review and marker.'
+    $markerJobs++
+}
 Assert-StudioEvidence ((Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash -eq $photoHash) 'The input photograph changed.'
 $summary = [ordered]@{
     status='PASS'; executable=$exe; sha256=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-    report=$report; checks=$result.checks.Count; sizes=$series.sizes; jobs=3
+    report=$report; checks=$result.checks.Count; sizes=$series.sizes; jobs=$markerJobs
     interactiveLaunch=$false; physicalOutput=$false; productionApproved=$false
 }
 $summary | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $target 'result.json') -Encoding UTF8
