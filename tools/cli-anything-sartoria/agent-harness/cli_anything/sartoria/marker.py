@@ -38,7 +38,17 @@ def _copy(p, row, set_no, instance):
                 "Kat ekseni ipliğe paralel ve sol sınırda olmalıdır.")
     marks=[]
     for m in p["marks"]:
-        require(not m.get("text") and len(m.get("points",()))>=2, "Desteklenmeyen işaret var.")
+        if m.get("text"):
+            from .paper_output import label
+            require(code == "S01" and m.get("type") == "text" and m["text"] == m.get("role") == "ÖN"
+                    and len(m["points"]) == 1 and m.get("heightMm") == 6 and not m.get("copyScope"),
+                    "Desteklenmeyen parça yazısı.")
+            # Reflect the sleeve and its anchor. Both printed words read left to right.
+            anchor = xy(m["points"][0])
+            for stroke in label(m["text"], *anchor, m["heightMm"]/4):
+                marks.append(dict(role=m["role"], text=m["text"], path=[point.copy() for point in stroke]))
+            continue
+        require(len(m.get("points",()))>=2, "Desteklenmeyen işaret var.")
         role=m.get("role","mark")
         mark=dict(role=role,path=list(map(xy,m["points"])))
         scope=m.get("copyScope")
@@ -133,6 +143,11 @@ def run_marker(photo, size, length_mm, width_mm, sets, sheet, out, *, _in_series
     from .paper_output import render
     require(type(size) is int and size in range(32,63,2) and type(sets) is int and 1<=sets<=10 and
             type(width_mm) is int and 300<=width_mm<=3200, "Beden, adet veya en geçersiz.")
+    from .registered_blouse import is_blouse, run_blouse
+    if is_blouse(Path(photo)):
+        require(not _in_series, "Kayıtlı bluz yalnız EUR 36 bedenindedir. Seri kaydedilmedi.")
+        require(sheet is None, "Kayıtlı bluzun pastalı kendi doğrulanmış kalıp kaydını kullanır.")
+        return run_blouse(photo, size, length_mm, width_mm, sets, out)
     out = _new_output(out)
     with tempfile.TemporaryDirectory(dir=out.parent,prefix=".pastal-") as tmp:
         base=Path(tmp)

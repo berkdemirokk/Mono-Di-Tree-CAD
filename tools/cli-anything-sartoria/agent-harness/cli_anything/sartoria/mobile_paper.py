@@ -103,7 +103,7 @@ def _drawing(page, pieces, palette):
 
 def _material(canvas, job, layout, index, palette):
     pieces = layout["pieces"]
-    model = {"olcupantolon":"Pantolon","duzetek":"Etek","etek":"Kloş etek"}.get(job["model"],"Numune")
+    model = {"olcupantolon":"Pantolon","duzetek":"Etek","etek":"Kloş etek","bluz":"Dantelli bluz"}.get(job["model"],"Numune")
     canvas.text(22,87,f"{model}   /   EUR {job['size']}   /   {job['sets']} set",16,TEAL,True)
     canvas.text(398,87,f"Pastal {index:02}",14,SLATE,True,right=True)
     canvas.text(22,124,layout["material"],27,INK,True)
@@ -113,9 +113,9 @@ def _material(canvas, job, layout, index, palette):
     _drawing(canvas.page,pieces,palette)
     counts = Counter(p["code"] for p in pieces)
     names = {p["code"]:p["name"] for p in pieces}
-    require(1 <= len(counts) <= 3,"Telefon sayfası en fazla üç şablon içindir.")
+    require(1 <= len(counts) <= 5,"Telefon sayfasındaki parça listesi sığmıyor.")
     for row,(code,count) in enumerate(sorted(counts.items())):
-        y = 524+row*27
+        y = 514+row*18 if len(counts) > 3 else 524+row*27
         fill,edge = palette[code]
         canvas.page.draw_rect((23,y-11,35,y+1),color=edge,fill=fill,width=1)
         canvas.text(45,y,code,15,INK,True,limit=49)
@@ -125,6 +125,9 @@ def _material(canvas, job, layout, index, palette):
     if any(m["role"]=="left-copy-zip-stop" for m in marks):
         title = "Fermuar giyenin solunda"
         note = "İki kopyada da fermuar işareti gizli. Sol parçayı kumaş yüzünü kontrol ederek belirleyin."
+    elif job["model"] == "bluz" and "T01" in counts:
+        title = "Verev bağ ve kol yönü"
+        note = "T01 bağlarının uzun kenarı ipliğe 45° açı yapar. ÖN yazısı her iki kolda da okunur."
     elif layout["fold"]:
         title = "Sol kenar kumaş katı"
         note = "Kesikli sol kenarı kumaş katına hizalayın. Bu kenarı kesmeyin."

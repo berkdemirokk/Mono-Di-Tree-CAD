@@ -48,7 +48,7 @@ def _left_zip(layout):
     return any(m["role"] == "left-copy-zip-stop" for p in layout["pieces"] for m in p["marks"])
 
 
-def _free_bands(cut,obstacles,y,pad):
+def _free_bands(cut,obstacles,y,pad,*,clip=True):
     """Intervals inside CUT, clear throughout the full height of the label."""
     hits=sorted(x+(y-a)*(u-x)/(b-a) for (x,a),(u,b) in zip(cut,cut[1:]) if min(a,b)<=y<max(a,b))
     occupied = []
@@ -58,7 +58,7 @@ def _free_bands(cut,obstacles,y,pad):
                 continue
             # Only the part crossing the text's height can cover its width.
             # A bias strip may have a long diagonal edge beside the label.
-            if a != b:
+            if clip and a != b:
                 t0,t1 = sorted(((y-pad-a)/(b-a), (y+pad-a)/(b-a)))
                 x,u = x+(u-x)*max(0,t0), x+(u-x)*min(1,t1)
             occupied.append((min(x,u),max(x,u)))
@@ -82,7 +82,7 @@ def _fold_symbols(piece,obstacles):
         for f in fractions:
             y=lo+(hi-lo)*f
             if any(left<=x+1e-5 and right>=x+14 for left,right in
-                   _free_bands(piece["cut"],obstacles,y,5)):
+                   _free_bands(piece["cut"],obstacles,y,5,clip=False)):
                 arrows.extend([[[x+12,y],[x+2,y]],[[x+6,y-2.5],[x+2,y],[x+6,y+2.5]]])
                 break
         else:
@@ -92,15 +92,17 @@ def _fold_symbols(piece,obstacles):
 
 def _tag(piece,obstacles):
     text=f"{piece['code']}-{piece['set']}-{piece['copy']}" + (" KAT" if piece["fold"] else "")
-    for vertical in (False,True):
+    # Preserve established label positions before searching narrow bias strips.
+    for clip,vertical in ((False,False),(False,True),(True,False),(True,True)):
         cut=piece["cut"]
+        reserved=obstacles
         if vertical:
-            cut,*obstacles=[[(-y,x) for x,y in path] for path in [cut]+obstacles]
+            cut,*reserved=[[(-y,x) for x,y in path] for path in [cut]+obstacles]
         ys=[p[1] for p in cut]
         w=3.5*len(text)-1.5
         for frac in (.48,.31,.6,.25,.7,.4,.15,.84,.53,.35,.74,.19):
             y=min(ys)+(max(ys)-min(ys))*frac
-            for left,right in _free_bands(cut,obstacles,y,5):
+            for left,right in _free_bands(cut,reserved,y,5,clip=clip):
                 if right-left>=w+5:
                     lines=list(label(text,(left+right-w)/2,y-2))
                     return [[(y,-x) for x,y in path] for path in lines] if vertical else lines
