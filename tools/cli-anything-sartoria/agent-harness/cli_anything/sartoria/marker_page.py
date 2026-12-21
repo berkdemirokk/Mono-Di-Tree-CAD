@@ -77,6 +77,13 @@ def _inputs(folder, page):
                 and all(states[k] == "pass" for k in mandatory)
                 and states["fit"] == "not_run" and states["plotter"] == "blocked",
                 "Pafta, kopyalar veya dışa aktarılan çizimler yeniden doğrulanamadı.")
+    # Earlier reports may have narrower coverage. In particular, a series
+    # records blocked grading while this single-folder audit cannot run it.
+    # Only positive claims must be reproduced, by check ID, on this page job.
+    passed = {row["id"] for row in job["quality"]["checks"] if row["status"] == "pass"}
+    unsupported = [row["name"] for row in fresh["checks"]
+                   if row["id"] in passed and row["status"] != "pass"]
+    require(not unsupported, "Kayıtlı onay güncel denetimde doğrulanamadı. " + ", ".join(unsupported))
     return job, source, metadata, stamps
 
 
