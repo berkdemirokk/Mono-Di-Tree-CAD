@@ -69,6 +69,18 @@ Bu özellik iOS uygulamasının yeni derlemesini gerektirir. Telefon PDF dosyas�
 3. **İsteği hazırla** ve **İsteği paylaş** ile JSON dosyasını kendi Windows bilgisayarınıza aktarın. Windows’ta **Dosya seç** ile açın. Kayıtlı modelde uygulama katalogdaki özgün fotoğrafı doğrular. Bir ekran görüntüsü veya sonradan kaydedilmiş JPEG farklı bir özet verir.
 4. Fotoğrafı ve ölçüleri kontrol edip **Pastal hazırla** ile başlatın. Her malzemenin paftasını kontrol edin. Telefonda doğrudan Dosyalar ile incelemek için telefon.pdf dosyasını paylaşın. Uygun SwiftUI derlemesinde marker.json ile parçalar ayrı ayrı incelenebilir.
 
+## Pastalı makine profiliyle karşılaştırma
+
+Pastalı hazırlayın, bedeni seçin ve **Plotter profili** düğmesinden yerel JSON dosyasını açın. Her pafta için malzemeyi, gereken eni ve boyu okuyun. Örneğin 1.500 mm en isteyen pafta için profilde 1.400 mm kullanılabilir en yazıyorsa uyuşmazlık görünür. Fotoğraf veya beden değiştiğinde yeni seçimin sonucunu almak için profili yeniden açın.
+
+Profilin `capabilities` bölümünde `formats` desteklenen biçimleri, `unitsPerMillimeter` çizim birimini, `mediaWidthMm` kullanılabilir eni ve `maximumJobLengthMm` iş boyu sınırını belirtir. Belgesinde veya makine ölçümünde karşılığı bulunmayan alanı boş bırakın. Bu karşılaştırma yereldir. Makinenin başlangıç noktası, eksenlerin yönü, kâğıt beslemesi ve iki yönde basılmış 100 mm cetvel atölyede ayrıca kontrol edilir. [Mevcut profil şablonu](audit-2026-10-31/DEVICE_PROFILE_TEMPLATE.json)
+
+Aynı karşılaştırmayı taşınabilir paketin ana klasöründen bir veya daha fazla iş için çalıştırabilirsiniz.
+
+```powershell
+& .\KalipAtolyesi\Sartoria\cli-anything-sartoria.cmd --json marker-profile "C:\Pastallar\Etek\EUR-36" --profile "C:\Profiller\plotter.json"
+```
+
 ## Kapsam
 
 Bu yerel önizleme bu PC’deki Python, .NET 10 köprüsü, Kalıp Atölyesi motoru ve doğrulanmış kaynak kayıtlarına bağlıdır. Başka bilgisayara dağıtım için hazırlanmamıştır. Çalışma arşivlerini veya üretim dizinlerini hedef olarak kullanmayın. Paket ve kayıtlar numune içindir. Gerçek prova, makine kalibrasyonu ve üretim kabulü ayrı yapılır.
