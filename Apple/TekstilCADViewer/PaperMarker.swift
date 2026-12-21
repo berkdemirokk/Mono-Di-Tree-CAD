@@ -90,8 +90,20 @@ struct PaperMarker: Decodable, Sendable {
         }
 
         struct Check: Identifiable, Decodable, Sendable {
+            struct Evidence: Decodable, Sendable {
+                let label: String?
+
+                private enum CodingKeys: String, CodingKey { case label }
+
+                init(from decoder: Decoder) {
+                    let fields = try? decoder.container(keyedBy: CodingKeys.self)
+                    label = try? fields?.decode(String.self, forKey: .label)
+                }
+            }
+
             let id, name, message: String
             let status: Status
+            let evidence: Evidence?
         }
 
         private static let orderedIDs = [
@@ -129,9 +141,18 @@ struct PaperMarker: Decodable, Sendable {
     let quality: Quality?
 
     var displayName: String {
+        let label = quality?.checks.first {
+            $0.id == "design" && ($0.status == .passed || $0.status == .blocked)
+        }?.evidence?.label
         switch model {
-        case "duzetek": return "Düz etek"
-        case "olcupantolon": return "Ölçülü pantolon"
+        case "duzetek":
+            if let label, ["Evaze etek", "Düz etek"].contains(label) { return label }
+            return "Etek"
+        case "olcupantolon":
+            if let label, ["Düz paça", "Açılan paça", "Daralan paça"].contains(label) {
+                return "Ölçülü pantolon · \(label)"
+            }
+            return "Ölçülü pantolon"
         case "etek": return "Kloş etek"
         default: return RegisteredGarment(markerCode: model)?.rawValue ?? model
         }
