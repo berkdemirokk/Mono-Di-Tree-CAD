@@ -22,6 +22,7 @@ public partial class PhotoMarkerWindow : Window
     private bool dark;
     private bool closed;
     private string? registeredIdentity;
+    private string? selectedPhotoDigest;
     internal Window? PreviewForVerification { get; private set; }
     internal ModifierKeys? ModifiersForVerification { get; set; }
     private ModifierKeys ActiveModifiers => studio.PhotoMarkerVerification
@@ -163,6 +164,7 @@ public partial class PhotoMarkerWindow : Window
         InvalidateResult();
         string file = PhotoPath.Text;
         registeredIdentity = null;
+        selectedPhotoDigest = null;
         SuitOptions.Visibility = Visibility.Collapsed;
         LengthHint.Text = "Kemer dahil yan boy: etek 560–850, pantolon 980–1190 mm.";
         SuitComponent.SelectedIndex = -1;
@@ -176,9 +178,10 @@ public partial class PhotoMarkerWindow : Window
         FileCaption.ToolTip = file;
         try
         {
-            Photo.Source = ReadImage(file, 850);
             using var source = File.OpenRead(file);
-            registeredIdentity = RegisteredPhotoRequest.IdentifyPhoto(source);
+            Photo.Source = ReadImage(file, 850);
+            selectedPhotoDigest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(source));
+            registeredIdentity = RegisteredPhotoRequest.IdentifyPhoto(selectedPhotoDigest);
             if (registeredIdentity != null)
             {
                 EurSize.SelectedItem = "36";
@@ -201,7 +204,9 @@ public partial class PhotoMarkerWindow : Window
         catch (Exception ex) when (ex is IOException or NotSupportedException or FormatException or
             ArgumentException or InvalidOperationException or UnauthorizedAccessException or InvalidDataException or System.Runtime.InteropServices.COMException)
         {
-            Report("Önizleme okunamadı. Dosyayı pastal motorunda denetleyebilirsiniz.", true);
+            selectedPhotoDigest = null;
+            Photo.Source = null;
+            Report("Önizleme okunamadı. Geçerli bir fotoğraf seçin.", true);
         }
     }
 
@@ -267,6 +272,7 @@ public partial class PhotoMarkerWindow : Window
         BlankHint.Text = "Özgün fotoğraf ve modelin kendi ölçüleri denetleniyor.";
         try
         {
+            using var inputLock = LockPhotoInput(input);
             var copies = await PhotoMarkerJob.ReferenceAsync(input, cancellation.Token);
             if (closed || request != revision) return;
             cancellation.Token.ThrowIfCancellationRequested();
