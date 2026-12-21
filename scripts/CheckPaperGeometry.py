@@ -153,7 +153,7 @@ def read_contours(raw, width, height):
     return paths, closed
 
 
-def check_rigid(source, copy, label):
+def placed_points(source, copy, path, label):
     (a, b), (c, d) = points(source["grain"], label)
     (x0, y0), (x1, y1) = points(copy["grain"], label)
     length = math.hypot(c-a, d-b)
@@ -163,10 +163,39 @@ def check_rigid(source, copy, label):
     require(copy["mirror"] is mirror, f"Wrong mirror: {label}")
     cos, sin = (d-b)/length, (c-a)/length
     expected = []
-    for x, y in source["cut"]:
+    for x, y in path:
         u, v = (x-a)*cos - (y-b)*sin, (x-a)*sin + (y-b)*cos
         expected.append((x0 - u if mirror else x0 + u, y0 + v))
-    return compare(points(copy["cut"], label, True), expected, label)
+    return expected
+
+
+def plot_key(path, height):
+    return tuple((round(x * UNITS), round((height - y) * UNITS)) for x, y in path)
+
+
+def consume_closed_marks(source, copy, closed, polygon, height, shapely, label):
+    # Basting triangles on the lining are closed pen paths inside a piece.
+    # Account for each one against the source-frame mark and the actual PLT.
+    source_marks = [m for m in source["marks"] if m["role"] == "baste"]
+    placed_marks = [m["path"] for m in copy["marks"] if m["role"] == "baste"]
+    require(len(source_marks) == len(placed_marks), f"Basting mark count changed: {label}")
+    for mark in source_marks:
+        triangle = points(mark["points"], label, True)
+        require(len(triangle) == 4 and len(set(map(tuple, triangle))) == 3, f"Invalid basting triangle: {label}")
+        expected_path = placed_points(source, copy, triangle, label)
+        candidates = [p for p in placed_marks if len(p) == len(expected_path) and
+                      all(math.dist(a, b) <= EPS_MM for a, b in zip(p, expected_path))]
+        require(len(candidates) == 1, f"Unmatched or duplicate basting mark: {label}")
+        path = placed_marks.pop(placed_marks.index(candidates[0]))
+        key = plot_key(path, height)
+        require(closed[key] > 0, f"Missing PLT basting mark: {label}")
+        actual = [(x / UNITS, height - y / UNITS) for x, y in key]
+        compare(actual, expected_path, label, PLT_LIMIT_MM)
+        triangle_on_paper = shapely.Polygon(actual)
+        require(triangle_on_paper.is_valid and triangle_on_paper.area > 0 and polygon.contains(triangle_on_paper),
+                f"Basting mark outside its piece: {label}")
+        closed[key] -= 1
+    return len(source_marks)
 
 
 def check_page(folder, index, page, job, expected, shapely):
@@ -177,13 +206,14 @@ def check_page(folder, index, page, job, expected, shapely):
             f"Unexpected scale, name or dimensions: {filename}")
     raw, digest = read(folder, filename, page["pltSha256"])
     strokes, closed = read_contours(raw, width, height)
-    require(page["paths"] == strokes and sum(closed.values()) == len(page["pieces"]),
+    require(page["paths"] == strokes,
             f"Wrong path or CUT count: {filename}")
     # Consume actual parsed paths by exact ordered integer coordinates. Geometry
     # below uses those PLT coordinates, not the floating-point marker outlines.
     measured = {line: [(x / UNITS, height - y / UNITS) for x, y in line] for line in closed}
     polygons, boxes, copies = [], [], []
     worst = rigid = intersection = 0.0
+    closed_mark_paths = 0
     for copy in page["pieces"]:
         label = f"{filename} {copy['code']} set {copy['set']} copy {copy['copy']}"
         entry = expected.pop(copy["copyId"], None)
@@ -192,9 +222,10 @@ def check_page(folder, index, page, job, expected, shapely):
         require(copy["sourceId"] == origin and copy["code"] == src["id"] and
                 copy["set"] == group and copy["copy"] == number and copy["method"] == src["method"]
                 and copy["material"] == src["material"] == page["material"], f"Copy or material mismatch: {label}")
-        rigid = max(rigid, check_rigid(src, copy, label))
+        expected_cut = placed_points(src, copy, src["cut"], label)
+        rigid = max(rigid, compare(points(copy["cut"], label, True), expected_cut, label))
         path = copy["cut"]
-        key = tuple((round(x * UNITS), round((height - y) * UNITS)) for x, y in path)
+        key = plot_key(path, height)
         require(closed[key] > 0, f"PLT contour does not match marker: {label}")
         closed[key] -= 1
         actual = measured[key]
@@ -218,13 +249,14 @@ def check_page(folder, index, page, job, expected, shapely):
             intersection += area
             gap = max(box[0]-prior[2], prior[0]-box[2], box[1]-prior[3], prior[1]-box[3])
             require(gap >= 7.9999, f"Insufficient marker spacing: {label}")
+        closed_mark_paths += consume_closed_marks(src, copy, closed, poly, height, shapely, label)
         boxes.append(box)
         polygons.append(poly)
         copies.append({"code": src["id"], "set": group, "copy": number, "areaMm2": poly.area})
     require(not any(closed.values()) and height == math.ceil(max(b[3] for b in boxes) + 142),
             f"Unmatched polygon or page length mismatch: {filename}")
     return {"file": filename, "sha256": digest, "material": page["material"],
-            "widthMm": width, "lengthMm": height, "copies": copies, "contours": len(copies),
+            "widthMm": width, "lengthMm": height, "copies": copies, "contours": len(copies), "closedMarkPaths": closed_mark_paths,
             "pairsCompared": len(copies)*(len(copies)-1)//2, "intersectionMm2": intersection,
             "maxDeltaMm": worst, "maxRigidDeltaMm": rigid}
 
