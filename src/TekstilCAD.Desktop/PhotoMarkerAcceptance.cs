@@ -47,6 +47,24 @@ internal static class PhotoMarkerAcceptance
             _ = new WindowInteropHelper(studio).EnsureHandle();
             studio.LoadDocument(new TekstilCAD.Core.ProjectDocument());
             Layout(studio, 1440, 900);
+            if (File.Exists(Path.Combine(AppContext.BaseDirectory, "Sartoria", "runtime", "workspace.txt")))
+            {
+                // Exercise the packaged route through the same command as the entry button.
+                // The normal startup path itself is intentionally never shown in verification.
+                Require(MainWindow.WantsPhotoMarkerOnStartup(Array.Empty<string>()) &&
+                        !MainWindow.WantsPhotoMarkerOnStartup(new[] { "--verify" }) &&
+                        !MainWindow.WantsPhotoMarkerOnStartup(new[] { "--verify-photo-marker", destination }),
+                    "Paketin normal açılış ve denetim yönlendirmesi hatalı.");
+                studio.OpenPhotoMarker();
+                var startup = studio.CurrentPhotoMarker ?? throw new InvalidOperationException("Paketin fotoğraf komutu çalışmadı.");
+                _ = new WindowInteropHelper(startup).EnsureHandle();
+                Layout(startup, 1200, 800);
+                Require(Find<TextBox>(startup, "PhotoPath").Text.Length == 0 &&
+                        Find<Button>(startup, "Generate").Visibility == Visibility.Visible,
+                    "Paketin ilk ekranında boş fotoğraf girişi ve pastal düğmesi bekleniyordu.");
+                startup.Close();
+                checks.Add("packaged-photo-default-startup");
+            }
             Require(studio.CurrentPhotoMarker == null, "Girişten önce pastal penceresi oluşturuldu.");
             Click(Find<Button>(studio, "PhotoMarkerEntry"));
             window = studio.CurrentPhotoMarker ?? throw new InvalidOperationException("Ana pencere fotoğraf aracını açmadı.");
