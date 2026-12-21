@@ -191,6 +191,23 @@ class SizeEvidenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             marker_quality.series_evidence(jobs)
 
+    def test_matching_series_and_marker_lengths_must_match_both_sources(self):
+        jobs = self.copied_jobs()
+        length = jobs[0]["lengthMm"]
+        for job in jobs:
+            folder = Path(job["folder"])
+            marker = read(folder / "marker.json")
+            pattern = read(folder / "kalip.json")
+            study = read(folder / "fotograf.json")
+            self.assertEqual(job["lengthMm"], length)
+            self.assertEqual(marker["lengthMm"], length)
+            self.assertEqual(pattern["params"]["lengthMm"], length)
+            self.assertEqual(study["decision"]["inputs"]["lengthMm"], length)
+            job["lengthMm"] = marker["lengthMm"] = length + 10
+            save(folder / "marker.json", marker)
+        with self.assertRaises(ValueError):
+            marker_quality.series_evidence(jobs)
+
     def test_correct_eur_number_cannot_use_another_body_row(self):
         jobs = self.copied_jobs()
         folder = Path(jobs[1]["folder"])
