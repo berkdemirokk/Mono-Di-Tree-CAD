@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 import subprocess
@@ -123,6 +124,21 @@ def check_windows(rec, kit_folder, kit, acceptance):
          wpf["jobs"] == result["jobs"] == len(jobs) > 0, "WPF denetim veya iş sayısı farklı")
 
 
+def check_page_metrics(summary, pages):
+    closed_paths = 0
+    deltas = []
+    for page in pages:
+        paths, delta = page["closedMarkPaths"], page["maxDeltaMm"]
+        need(type(paths) is int and paths >= 0, "Geçersiz kapalı işaret yolu adedi")
+        need(type(delta) in (int, float) and math.isfinite(delta) and delta >= 0, "Geçersiz pafta sapması")
+        closed_paths += paths
+        deltas.append(delta)
+    need(type(summary["closedBastingPaths"]) is int and summary["closedBastingPaths"] == closed_paths,
+         "Kapalı işaret yollarının toplam adedi farklı")
+    need(deltas and type(summary["maxDeltaMm"]) in (int, float) and summary["maxDeltaMm"] == max(deltas),
+         "Paftalardaki en büyük sapma farklı")
+
+
 def check_geometry(folder, rec, geometry_file):
     geo, measured = read(geometry_file), read(folder / "telefon-konum.json")
     check_hash(rec["geometry"]["reportSha256"], hash_file(geometry_file), "Geometri raporu")
@@ -133,6 +149,7 @@ def check_geometry(folder, rec, geometry_file):
     original = {(row["model"], row["size"]): row for row in geo["jobs"]}
     need(len(phone) == len(measured["jobs"]) == len(original) == len(geo["jobs"]) == 36 and
          phone.keys() == original.keys(), "Telefon ve geometri raporlarında 36 aynı model/beden gerekli")
+    check_page_metrics(rec["geometry"], (page for job in geo["jobs"] for page in job["pages"]))
     sheets = cuts = grains = 0
     with ZipFile(folder / "Telefon.zip") as flat, ZipFile(folder / "Kayitli-modeller.zip") as registered:
         for identity, row in phone.items():
@@ -205,7 +222,12 @@ def self_test():
         need(history_text(root, base, delivery, history) == 1, "Geçerli UTF-8 kaydı okunamadı")
         history.write_text(subject.replace("iplik", "yanlış"), encoding="utf-8")
         rejects(lambda: history_text(root, base, delivery, history))
-    print("PASS: gerçek UTF-8 Git geçmişi, değiştirilmiş konu ve farklı SHA-256")
+    pages = [{"closedMarkPaths": 1, "maxDeltaMm": 0.017}, {"closedMarkPaths": 2, "maxDeltaMm": 0.012}]
+    valid = {"closedBastingPaths": 3, "maxDeltaMm": 0.017}
+    check_page_metrics(valid, pages)
+    rejects(lambda: check_page_metrics({**valid, "closedBastingPaths": 2}, pages))
+    rejects(lambda: check_page_metrics({**valid, "maxDeltaMm": math.nextafter(0.017, 0.0)}, pages))
+    print("PASS: UTF-8 Git geçmişi, SHA-256, kapalı işaret yolu toplamı ve en büyük pafta sapması")
 
 
 if __name__ == "__main__":
