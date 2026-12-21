@@ -83,8 +83,8 @@
     <Grid Margin="23,12,23,20">
      <Grid.RowDefinitions><RowDefinition Height="48"/><RowDefinition/><RowDefinition Height="29"/><RowDefinition Height="Auto"/><RowDefinition Height="46"/></Grid.RowDefinitions>
      <DockPanel>
-      <Button x:Name="Browse" Style="{StaticResource Soft}" DockPanel.Dock="Right" Click="ChoosePhoto" Height="34" MinHeight="32" VerticalAlignment="Center" ToolTip="Fotoğraf seç (Ctrl+O)" Content="Dosya seç"/>
-      <TextBlock Text="Ürün fotoğrafı" Style="{StaticResource Lead}"/>
+      <Button x:Name="Browse" Style="{StaticResource Soft}" DockPanel.Dock="Right" Click="ChoosePhoto" Height="34" MinHeight="32" VerticalAlignment="Center" ToolTip="Fotoğraf veya iPhone isteği aç (Ctrl+O)" Content="Dosya seç"/>
+      <TextBlock Text="Fotoğraf veya istek" Style="{StaticResource Lead}"/>
      </DockPanel>
      <Grid Grid.Row="1" Margin="0,6,0,0" ClipToBounds="True">
       <Button x:Name="DropArea" Click="ChoosePhoto" AutomationProperties.Name="Ürün fotoğrafı seç veya değiştir" Cursor="Hand" ToolTip="Dosya seçmek için tıklayın">
@@ -121,7 +121,7 @@
       <Grid>
        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
        <Grid.RowDefinitions><RowDefinition Height="23"/><RowDefinition Height="47"/><RowDefinition Height="23"/><RowDefinition Height="42"/></Grid.RowDefinitions>
-       <TextBlock Style="{StaticResource Hint}" Text="Beden (EUR)"/>
+       <TextBlock Style="{StaticResource Hint}" Text="Ana beden (EUR)"/>
        <ComboBox x:Name="EurSize" Grid.Row="1" Height="38" VerticalAlignment="Top" FontSize="15" FontWeight="SemiBold" AutomationProperties.Name="EUR beden"/>
        <TextBlock Grid.Column="2" Style="{StaticResource Hint}" Text="Takım sayısı"/>
        <TextBox x:Name="Sets" Grid.Row="1" Grid.Column="2" Style="{StaticResource Field}" Text="1" AutomationProperties.Name="Takım sayısı" ToolTip="1–10 tam takım"/>

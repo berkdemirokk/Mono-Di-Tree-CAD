@@ -39,7 +39,7 @@ public partial class PhotoMarkerWindow : Window
         EurSize.SelectionChanged += (_, _) => InvalidateResult();
         foreach (var field in new[] { LengthMm, WidthMm, Sets }) field.TextChanged += (_, _) => InvalidateResult();
         PhotoPath.TextChanged += (_, _) => UpdatePhoto();
-        Closed += (_, _) => { closed = true; pending?.Cancel(); };
+        Closed += (_, _) => { closed = true; pending?.Cancel(); ReleaseTemporaryPhoto(); };
         InvalidateResult();
     }
 
@@ -174,8 +174,8 @@ public partial class PhotoMarkerWindow : Window
     private void ChoosePhoto(object sender, RoutedEventArgs e)
     {
         if (pending != null) return;
-        var picker = new OpenFileDialog { Filter = "Ürün fotoğrafları|*.jpg;*.jpeg;*.png;*.bmp;*.webp", Title = "Ürün fotoğrafı seçin" };
-        if (picker.ShowDialog(this) == true) SetPhoto(picker.FileName);
+        var picker = new OpenFileDialog { Filter = "Ürün fotoğrafı veya iPhone isteği|*.jpg;*.jpeg;*.png;*.bmp;*.webp;*.json|iPhone isteği|*.json", Title = "Fotoğraf veya iPhone isteği seçin" };
+        if (picker.ShowDialog(this) == true) ImportPhotoFile(picker.FileName);
     }
 
     private void OnDragOverPhoto(object sender, DragEventArgs e)
@@ -188,8 +188,8 @@ public partial class PhotoMarkerWindow : Window
     {
         e.Handled = true;
         if (pending != null) return;
-        if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: 1 } paths) SetPhoto(paths[0]);
-        else { InvalidateResult(); Report("Tek bir fotoğraf bırakın.", true); }
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: 1 } paths) ImportPhotoFile(paths[0]);
+        else { ReleaseTemporaryPhoto(); SetPhoto(""); Report("Tek bir fotoğraf veya iPhone isteği bırakın.", true); }
     }
 
     private void Shortcuts(object sender, KeyEventArgs e)
@@ -265,7 +265,7 @@ public partial class PhotoMarkerWindow : Window
         finally
         {
             pending = null;
-            if (!closed) SetBusy(false);
+            if (!closed) SetBusy(false); else ReleaseTemporaryPhoto();
         }
     }
 
@@ -339,7 +339,7 @@ public partial class PhotoMarkerWindow : Window
         finally
         {
             pending = null;
-            if (!closed) SetBusy(false);
+            if (!closed) SetBusy(false); else ReleaseTemporaryPhoto();
         }
     }
 
