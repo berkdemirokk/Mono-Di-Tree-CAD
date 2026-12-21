@@ -325,7 +325,7 @@ def _skirt_fold(pattern):
 
 
 def _closure_report(pattern, evidence):
-    state, message = _closure(pattern, evidence)
+    state, _ = _closure(pattern, evidence)
     if pattern["kind"] == "olcupantolon":
         from .trouser_fold import measure_panel
 
@@ -337,7 +337,7 @@ def _closure_report(pattern, evidence):
         except ValueError as exc:
             raise _Issue("failed", str(exc)) from exc
         evidence["foldedWaist"] = dict(darts=darts, physicalFit=False, closedCutVerified=False)
-        return state, "Ön ve arka pensin iki NET kanadı kapandı. Kesim payının kapanış kabulü açık."
+        return state, "İki pantolon pensinin NET kanatları kapandı. Kesim payının ağız, tepe ve iki kanat boyu ölçüldü. CUT kabul toleransı açık."
     folded = _skirt_fold(pattern)
     evidence["foldedWaist"] = folded
     return "pass", f"Üç etek pensi ortaya kapatıldı. Katlanan çatılar ve pens bacaklarında en büyük fark {folded['maxResidualMm']:.4f} mm."

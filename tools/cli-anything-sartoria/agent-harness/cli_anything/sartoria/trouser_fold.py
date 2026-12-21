@@ -11,6 +11,51 @@ def wing_distance(points, apex, foot, waist):
     return max(min(segment_distance(vertex, start, end) for start, end in segments) for vertex in folded)
 
 
+def _cross(a, b):
+    return (a.conjugate()*b).imag
+
+
+def _ray_station(path, stations, apex, foot):
+    """First outline hit beyond this NET point; distances along the digitized CUT."""
+    ray = unit(foot-apex)
+    hits = []
+    for index, (a, b) in enumerate(zip(path, path[1:])):
+        edge = b-a
+        denominator = _cross(ray, edge)
+        if abs(denominator) < 1e-11:
+            continue
+        distance = _cross(a-apex, edge)/denominator
+        t = _cross(a-apex, ray)/denominator
+        if distance > abs(foot-apex) and -1e-9 <= t <= 1+1e-9:
+            t = min(1, max(0, t))
+            hits.append((distance, stations[index]+t*abs(edge), a+t*edge))
+    require(bool(hits), "Pens uzantısı kesim payına ulaşmıyor.")
+    _, station, hit = min(hits, key=lambda row: row[0])
+    return station, hit
+
+
+def _cut_observation(piece, apex, a, cap, b, rotation):
+    ring = [point(q) for q in piece["cut"]]
+    require(ring[0] == ring[-1], "Pantolon kesim hattı açık.")
+    stations = [0.]
+    for first, last in zip(ring, ring[1:]):
+        stations.append(stations[-1]+abs(last-first))
+    # Rotate the closed ring to put the measured sector away from the serialization seam.
+    # The trouser crotch/hem lies outside the waist sector on both panels.
+    seam = max(range(len(ring)-1), key=lambda i: ring[i].imag)
+    origin = stations[seam]
+    total = stations[-1]
+    require(total > 0, "Kesim hattının uzunluğu sıfır.")
+    cuts = [_ray_station(ring, stations, apex, q) for q in (a, cap, b)]
+    (s1,A),(s2,C),(s3,B) = [((s-origin)%total,q) for s,q in cuts]
+    require(s1 < s2 < s3, "Kesim hattında pens kanatları yerel sırada bulunamadı.")
+    return dict(mouthResidualMm=abs(A-apex-rotation*(B-apex)),
+                crownResidualMm=abs(reflect(apex,A,C) - (apex+rotation*(C-apex))),
+                centreWingLengthMm=s2-s1, sideWingLengthMm=s3-s2,
+                centreMouth=[A.real,A.imag], cap=[C.real,C.imag], sideMouth=[B.real,B.imag],
+                acceptanceToleranceMm=None)
+
+
 def measure_panel(piece):
     code = piece["id"]
     darts = piece.get("darts", [])
@@ -43,4 +88,5 @@ def measure_panel(piece):
     require(max(leg, tangent, left, right) < 0.001, f"{code} kapalı NET pens kapağı veya bel teğeti farklı.")
     return dict(piece=code, id=dart["id"], netCentreResidualMm=left, netSideResidualMm=right,
                 legResidualMm=leg, tangentAt10Mm=tangent, netToleranceMm=0.001,
-                centreSamples=n+1, sideSamples=len(roof)-n)
+                centreSamples=n+1, sideSamples=len(roof)-n,
+                cutObservation=_cut_observation(piece, apex, a, roof[n], b, rotation))
