@@ -1,10 +1,11 @@
-"""Read-only acceptance of the local 32-record workshop handoff (standard library only).
+"""Read-only acceptance of the local workshop handoff (standard library only).
 
 Usage: python -I -B scripts/TestWorkshopHandoff.py DELIVERY_DIRECTORY
 
 The checks target this exporter's formats. They compare delivered bytes, not
 physical fit, and detect common private fields and paths, not arbitrary PII.
 """
+import argparse
 from collections import Counter
 from hashlib import sha256
 from html.parser import HTMLParser
@@ -21,6 +22,7 @@ MODELS = {"duzetek": "Etek", "olcupantolon": "Pantolon"}
 SIZES = list(range(32, 63, 2))
 RECORDS = {(model, size): f"{name}/EUR-{size}/"
            for model, name in MODELS.items() for size in SIZES}
+CIRCLE = {("etek", size): f"Klosetek/EUR-{size}/" for size in (36, 38)}
 PHONE = ("marker.json", "telefon.pdf")
 SAMPLE = ("marker.json", "pastal.pdf", "kalip.dxf", "review.tcad", "pastal-01.plt", "pastal-02.plt")
 CHECKS = ("design", "body", "fabric-ease", "closure", "seams-notches", "fold",
@@ -87,7 +89,7 @@ class Index(HTMLParser):
         size = attr["data-size"]
         require(re.fullmatch(r"[0-9]{2}", size), "HTML beden biçimi hatalı")
         key = (attr["data-model"], int(size))
-        require(key in RECORDS and key not in self.rows, "HTML model veya beden satırı hatalı")
+        require((key in RECORDS or key in CIRCLE) and key not in self.rows, "HTML model veya beden satırı hatalı")
         checksum = attr["data-tcad-sha256"]
         require(re.fullmatch(r"[0-9a-fA-F]{64}", checksum), "HTML TCAD özeti eksik")
         self.rows[key] = checksum.lower()
@@ -101,13 +103,16 @@ class Index(HTMLParser):
             self.text.append(data)
 
 
-def index(path):
+def index(path, records):
     text = path.read_text(encoding="utf-8-sig")
     public(text)
     page = Index()
     page.feed(text)
     page.close()
-    require(page.rows.keys() == RECORDS.keys(), "32 tekil model ve beden satırı bulunamadı")
+    require(page.rows.keys() == records.keys(), "Beklenen tekil model ve beden satırları bulunamadı")
+    if records.keys() & CIRCLE.keys():
+        require("Kloş etek" in text and text.count("<td>Prova bekliyor</td>") == 2,
+                "Kloş etek veya açık basen kontrolü belirtilmedi")
     visible = " ".join(" ".join(page.text).split()).lower().replace("\u0307", "")
     public(visible)
     require(re.search(r"üretim.{0,40}(?:onay|onaysız).{0,30}(?:yok|verilme|değil|bulunm|alınma|lanma|sız)", visible),
@@ -115,8 +120,8 @@ def index(path):
     return page.rows
 
 
-def members(archive, names):
-    expected = {prefix + name for prefix in RECORDS.values() for name in names}
+def members(archive, names, records):
+    expected = {prefix + name for prefix in records.values() for name in names}
     entries = archive.infolist()
     require(not archive.comment and len(entries) == len(expected) and set(archive.namelist()) == expected,
             "ZIP içeriği eksik, fazla veya yinelenmiş")
@@ -141,8 +146,17 @@ def quality(job):
             and checks["plotter"]["evidence"]["deviceSent"] is False, "kanıtsız fiziksel sonuç")
     require(checks["body"]["evidence"]["size"] == job["size"], "vücut satırı farklı")
     series = checks["all-sizes"]["evidence"]
-    require(series["seriesSizes"] == SIZES and series["independentRows"] == series["uniqueGeometry"] == 16,
-            "16 bedenin ortak seri kaydı eksik")
+    sizes = [36, 38] if job["model"] == "etek" else SIZES
+    require(series["seriesSizes"] == sizes and series["independentRows"] == series["uniqueGeometry"] == len(sizes),
+            "Bedenlerin ortak seri kaydı eksik")
+    if job["model"] == "etek":
+        require(checks["fabric-ease"]["evidence"]["netHipMm"] is None and
+                checks["all-sizes"]["status"] == "blocked" and series["allControlPointsVerified"] is False and
+                series["sourceSha256"] == job["sources"]["kalip.json"] and
+                series["sector"]["physicalFitVerified"] is False and
+                abs(series["sector"]["arcDeg"] - 142) < 1e-6 and
+                checks["closure"]["status"] == "not_run" and actual["failed"] == 0,
+                "Kloş etek numune kapsamı veya seri kaydı yanlış")
 
 
 # The handoff writer emits single-revision, vector PDFs. Its streams have
@@ -252,16 +266,24 @@ def check_pair(key, prefix, tcad_hash, phone, sample):
     return job["photoSha256"]
 
 
-def verify(folder):
+def verify(folder, circle_series=None):
     files = [folder / name for name in ("BASLA.html", "Telefon.zip", "Numune.zip")]
     require(all(p.is_file() and not p.is_symlink() for p in files), "teslim dosyaları eksik veya bağlantı")
-    rows = index(files[0])
+    records = RECORDS | CIRCLE if circle_series else RECORDS
+    rows = index(files[0], records)
     with ZipFile(files[1]) as phone, ZipFile(files[2]) as sample:
-        members(phone, PHONE)
-        members(sample, SAMPLE)
+        members(phone, PHONE, records)
+        members(sample, SAMPLE, records)
         photos = {}
-        for key, prefix in RECORDS.items():
+        for key, prefix in records.items():
             try:
+                if key in CIRCLE:
+                    original = circle_series / f"EUR-{key[1]}"
+                    for name in SAMPLE:
+                        require(sample.read(prefix + name) == (original / name).read_bytes(),
+                                f"{name} özgün kloş etek serisinden farklı")
+                    require(phone.read(prefix + "telefon.pdf") == (original / "telefon.pdf").read_bytes(),
+                            "Kloş etek telefon PDF dosyası değişti")
                 source = check_pair(key, prefix, rows[key], phone, sample)
                 require(re.fullmatch(r"[0-9a-fA-F]{64}", source) and photos.setdefault(key[0], source) == source,
                         "aynı seride fotoğraf özeti değişti")
@@ -271,11 +293,15 @@ def verify(folder):
 
 
 if __name__ == "__main__":
+    cli = argparse.ArgumentParser()
+    cli.add_argument("folder", type=Path)
+    cli.add_argument("--circle-series", type=Path)
+    args = cli.parse_args()
     try:
-        require(len(sys.argv) == 2, "tek bir teslim klasörü belirtin")
-        verify(Path(sys.argv[1]))
+        verify(args.folder, args.circle_series)
     except Exception as error:
         detail = str(error) if type(error) is ValueError else "geçersiz dosya veya arşiv"
         print(f"Teslim denetimi başarısız, {detail}.")
         sys.exit(1)
-    print("Teslimde 32 kayıt, 64 telefon dosyası ve 192 numune dosyası doğrulandı.")
+    total = len(RECORDS) + (len(CIRCLE) if args.circle_series else 0)
+    print(f"Teslimde {total} kayıt, {total*len(PHONE)} telefon dosyası ve {total*len(SAMPLE)} numune dosyası doğrulandı.")

@@ -55,7 +55,7 @@ class Links(HTMLParser):
             self.active = False
 
 
-def sources(folder):
+def sources(folder, circle_series=None):
     links = Links()
     links.feed((folder / "BASLA.html").read_text(encoding="utf-8-sig"))
     links.close()
@@ -63,7 +63,14 @@ def sources(folder):
     hashes = {}
     with ZipFile(folder / "Numune.zip") as archive:
         entries = [name for name in archive.namelist() if name.rsplit("/", 1)[-1] == "marker.json"]
-        require(sorted(entries) == sorted(MARKERS), "Missing, repeated or unexpected marker.json")
+        # The two bias-bound skirts do not have a turned hem. Preserve the 32-job scope.
+        extra = {}
+        if circle_series:
+            extra = {f"Klosetek/EUR-{n}/marker.json": circle_series / f"EUR-{n}" / "marker.json"
+                     for n in (36, 38)}
+        require(sorted(entries) == sorted([*MARKERS, *extra]), "Missing, repeated or unexpected marker.json")
+        for member, original in extra.items():
+            require(archive.read(member) == original.read_bytes(), f"Unexpected circle source {member}")
         for name, key in MARKERS.items():
             marker = decode(archive.read(name))
             require((marker["model"], marker["size"]) == key and type(marker["size"]) is int,
@@ -140,8 +147,10 @@ def negative_tests(report, hashes):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("staging", type=Path)
-    folder = parser.parse_args().staging
-    hashes = sources(folder)
+    parser.add_argument("--circle-series", type=Path)
+    args = parser.parse_args()
+    folder = args.staging
+    hashes = sources(folder, args.circle_series)
     report = decode((folder / REPORT).read_bytes())
     validate(report, hashes)
     rejected = negative_tests(report, hashes)

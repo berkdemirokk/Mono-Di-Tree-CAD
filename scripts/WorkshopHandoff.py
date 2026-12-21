@@ -14,6 +14,8 @@ from zipfile import ZipFile, ZIP_DEFLATED
 WORK = Path(__file__).resolve().parents[1] / "work"
 STATUS = {"pass":"Geçti", "blocked":"Kanıt eksik", "failed":"Başarısız", "not_run":"Yapılmadı"}
 SIZES = tuple(range(32, 63, 2))
+CIRCLE_SIZES = (36, 38)
+CIRCLE_PHOTO = "31cbc7bac108ade9c4d9c7bbb2823db93bdda4afba50c2d32bf592daaeafe1d2"
 
 
 def digest(data):
@@ -43,6 +45,15 @@ def child(name, exists=True):
 
 def rel(folder):
     return h("../" + folder.relative_to(WORK).as_posix(), quote=True)
+
+
+def circle_source(value):
+    source = Path(value)
+    if source.is_absolute() or source.parts[:1] == ("work",):
+        source = source.absolute().relative_to(WORK)
+    elif source.parts[:1] != ("photo-journey",) and not (WORK / source).is_dir():
+        source = Path("photo-journey") / source
+    return child(str(source))
 
 
 def tr_num(x):
@@ -96,10 +107,14 @@ def build(args, output):
     jobs = {Path(x["folder"]).resolve():x for x in proof["jobs"]}
     rows, panels = [], []
     totals = Counter()
-    sizes = list(SIZES)
+    inputs = [("Etek", "duzetek", child("photo-journey/" + args.skirt), SIZES),
+              ("Pantolon", "olcupantolon", child("photo-journey/" + args.pants), SIZES)]
+    if args.circle_series:
+        inputs.append(("Klosetek", "etek", args.circle_series, CIRCLE_SIZES))
     with ZipFile(output/"Telefon.zip","x",ZIP_DEFLATED) as phone, ZipFile(output/"Numune.zip","x",ZIP_DEFLATED) as paper:
-        for title, kind, src in [("Etek","duzetek",args.skirt),("Pantolon","olcupantolon",args.pants)]:
-            series = child("photo-journey/"+src)
+        for section, kind, series, selection in inputs:
+            sizes = list(selection)
+            title = "Kloş etek" if kind == "etek" else section
             master = json.loads((series/"series.json").read_bytes())
             need(master["sizes"]==sizes and master["sizeEvidence"]["uniqueGeometry"]==len(sizes) and
                  not master["productionApproved"] and not master["deviceSent"],"Bedenlerin tamamı gerekli.")
@@ -108,7 +123,7 @@ def build(args, output):
                  and proof_rows["sizes"] == sizes and not proof_rows["productionApproved"]
                  and [j["size"] for j in master["jobs"]] == [r["size"] for r in proof_rows["rows"]] == sizes,
                  "Beden sırası veya seri kaydı farklı.")
-            for size, job, row in zip(SIZES, master["jobs"], proof_rows["rows"], strict=True):
+            for size, job, row in zip(sizes, master["jobs"], proof_rows["rows"], strict=True):
                 d = series / f"EUR-{size}"
                 independent = jobs[d]
                 need(independent["ok"], "Bağımsız çizim kontrolü geçmedi.")
@@ -122,11 +137,23 @@ def build(args, output):
                 need(len(checks)==len({r["id"] for r in checks})==13 and status==Counter(quality["counts"]) and
                      not status["failed"] and not quality["productionApproved"],"Denetim kaydı eksik.")
                 evidence = {r["id"]:r["evidence"] for r in checks}
-                need(evidence["all-sizes"]["seriesSizes"]==sizes and evidence["all-sizes"]["independentRows"]==16,
+                need(evidence["all-sizes"]["seriesSizes"]==sizes and evidence["all-sizes"]["independentRows"]==len(sizes),
                      "Eksik seri kanıtı.")
                 meta = json.loads(checked(d/"review.json", record["reviewMetadataSha256"]))
                 verify_row(job, row, record, evidence["body"], meta, d, proof_rows, master["jobs"][0])
-                prefix = f"{title}/EUR-{size}/"
+                fit = evidence["fabric-ease"]
+                if kind == "etek":
+                    pattern = json.loads(checked(d/"kalip.json", record["sources"]["kalip.json"]))
+                    need(record["photoSha256"] == CIRCLE_PHOTO and
+                         (record["lengthMm"], record["widthMm"], record["sets"]) == (680, 1500, 1) and
+                         (record["templates"], record["quantity"]) == (3, 4) and
+                         (pattern["kind"], pattern["size"], pattern["params"]["arcDeg"]) == (kind, size, 142) and
+                         abs(evidence["design"]["arcDeg"] - 142) < 1e-6 and fit["netHipMm"] is None and
+                         abs(fit["netClosedWaistMm"] - 10*row["body"]["waistCm"] - 20) <= .01 and
+                         meta["sha256"]["json"] == independent["patternSha256"] == record["sources"]["kalip.json"],
+                         "Kloş etek fotoğrafı, açısı, bel çevresi veya kaynak çizimi farklı.")
+                hip = "Prova bekliyor" if kind == "etek" else tr_num(fit["netHipMm"]/10)
+                prefix = f"{section}/EUR-{size}/"
                 phone.writestr(prefix+"marker.json",raw)
                 paper.writestr(prefix+"marker.json",raw)
                 phone.writestr(prefix+"telefon.pdf",checked(d/"telefon.pdf",record["mobileSha256"]))
@@ -140,22 +167,21 @@ def build(args, output):
                 for file, stamp in hashes.items():
                     paper.writestr(prefix+file,checked(d/file,stamp))
                 totals.update(jobs=1, pieces=record["quantity"], sheets=len(record["layouts"]))
-                fit = evidence["fabric-ease"]
                 a = rel(d)
                 if size==36:
                     checked(d/"pastal.png",record["previewSha256"])
                     panels.append(f'<figure><img alt="{title} pastalı" src="{a}/pastal.png"><figcaption>{title} · EUR 36 · {record["lengthMm"]} mm</figcaption></figure>')
                 steps = "".join(f'<li><b class="{x["status"]}">{STATUS[x["status"]]}</b><span>{h(x["name"])}<small>{h(x["message"])}</small></span></li>' for x in checks)
                 rows.append(f"""<tr data-model="{kind}" data-size="{size}" data-tcad-sha256="{meta['reviewSha256']}">
-<td>{title}</td><td><strong>{size}</strong></td><td>{tr_num(fit['netClosedWaistMm']/10)}</td><td>{tr_num(fit['netHipMm']/10)}</td>
+<td>{title}</td><td><strong>{size}</strong></td><td>{tr_num(fit['netClosedWaistMm']/10)}</td><td>{hip}</td>
 <td><details><summary>{status['pass']} geçti · {status['blocked']} eksik · {status['not_run']} yapılmadı</summary><ol>{steps}</ol></details></td>
 <td class="links"><a href="{a}/telefon.pdf">Telefon</a><a href="{a}/pastal.pdf">1:1 PDF</a><a href="{a}/review.tcad">CAD</a><a href="{a}/kalip.dxf">DXF</a></td></tr>""")
-    need(totals["jobs"]==32,"Beklenmeyen örnek sayısı.")
+    need(totals["jobs"] == sum(len(group[-1]) for group in inputs), "Beklenmeyen örnek sayısı.")
     registered = registered_models(output, photos) if args.include_registered else ""
     if args.include_registered:
         subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("PhoneCatalog.py")),
                         "--handoff", str(output), "--pdf-site",
-                        str(archive / "KalipAtolyesi/Sartoria/runtime/pdf-site")], check=True)
+                        str(archive / "KalipAtolyesi/Sartoria/runtime/pdf-site"), *args.circle_options], check=True)
     write_index(output, archive, photos, kit["commit"], totals, panels, rows, registered)
 
 def package_apple_sources(output):
@@ -240,6 +266,14 @@ def verify_installer(archive, commit):
 
 def write_index(output, archive, photos, commit, totals, panels, rows, registered):
     installer_link = ""
+    circle = totals["jobs"] == 34
+    scope = "Etek ve pantolon için EUR 32–62 aralığında 16’şar beden"
+    if circle:
+        scope += ", kloş etek için EUR 36 ve 38 hazır"
+    circle_note = ("<p><strong>Kloş etek</strong> · Kemer dâhil boy 68 cm. Fotoğraftan önerilen 142° açılımı "
+                   "kâğıt provada kontrol edin. Ön ortayı kumaş katına yerleştirin. Basen oturuşu kumaş provası bekliyor. "
+                   "Etek ucu biye ile temizlenir. Aşağıdaki kıvırma raporu yalnız düz etek ve temel pantolonu kapsar.</p>"
+                   if circle else "")
     if verify_installer(archive, commit):
         installer_link = f'<a href="{rel(archive)}/KalipAtolyesi-Kurulum.zip">Windows kurulumu</a>'
     page = """<!doctype html>
@@ -269,12 +303,13 @@ small{display:block;font-size:13px;color:#42546e;margin-top:3px}footer{margin-to
     page += f"""<body><main>
 <header><b>MONO DI TREE &nbsp; / &nbsp; KALIP ATÖLYESİ</b><span>Numune · Üretim onayı yok</span></header>
 <h1>{"Kalıp ve pastal dosyaları" if registered else "Etek ve pantolon kalıpları"}</h1>
-<p>EUR 32–62 aralığında 16’şar beden. İki seri toplam {totals['jobs']} düzenlenebilir kalıp, {totals['sheets']} pafta ve {totals['pieces']} kesim parçası içeriyor. Her beden ayrı pastallandı.</p>
+<p>{scope}. Bu seriler toplam {totals['jobs']} düzenlenebilir kalıp, {totals['sheets']} pafta ve {totals['pieces']} kesim parçası içeriyor. Her beden ayrı pastallandı.</p>
 <p>Bu sayfanın bağlantıları bu bilgisayardaki çalışma klasörünü kullanır. {("Telefona tek dosya taşımak için iPhone kataloğunu seçin." if registered else "Telefonda incelemek için istediğiniz modelin telefon.pdf dosyasını taşıyın.")} Windows paketi bu bilgisayarın yerel motorunu kullanır.</p>
 <nav>{installer_link}{'<a href="Telefon-katalog.pdf">iPhone · Tüm paftaları aç</a>' if registered else ''}<a href="{rel(archive)}/KalipAtolyesi-YEREL.zip">Taşınabilir Windows paketi</a><a href="Telefon.zip">Etek ve pantolon · iPhone</a><a href="Numune.zip">CAD ve paftalar</a><a href="{rel(photos)}/accept.png">Windows ekranı</a></nav>
 <article>{''.join(panels)}</article>
 {registered}
 <h2>Bedene göre dosyalar</h2>
+{circle_note}
 <p><a href="kivirma-kontrol.json">Etek ve paça kıvırma ölçüleri</a> her bedendeki ön ve arka kesim parçalarının kıvrıldığında hangi hatta oturduğunu gösterir. Ölçüler milimetredir.</p>
 <p>Tablodaki bel ve basen, kalıptaki dikiş hattından hesaplanan bitmiş giysi çevreleridir. Ölçü birimi cm. Yatay ve dikey cetvellerin ikisi de kâğıt üzerinde 100 mm ölçülmelidir. Telefon PDF’si ölçekli kesim için kullanılamaz.</p>
 <p>Her satırdaki özeti açarak 13 kontrolün ayrıntılarını okuyun. Kapalı pens dönüşleri, tam montaj, model ayrıntıları, tüm paylar, seri geçişleri ve cihaz kabulünde kanıt eksik. Fiziksel prova yapılmadı.</p>
@@ -299,7 +334,9 @@ def main():
     for key in ("kit","acceptance","geometry","skirt","pants","out"):
         cli.add_argument("--"+key, required=True)
     cli.add_argument("--include-registered", action="store_true")
+    cli.add_argument("--circle-series", type=circle_source, help="EUR 36 ve 38 kloş etek seri klasörü")
     args = cli.parse_args()
+    args.circle_options = ["--circle-series", str(args.circle_series)] if args.circle_series else []
     out = child(args.out, False)
     need(out.parent==WORK and not os.path.lexists(out),"Yeni teslim dizini seçin.")
     with tempfile.TemporaryDirectory(dir=WORK,prefix="handoff-") as tmp:
@@ -310,8 +347,9 @@ def main():
                             "--pants", str(child("photo-journey/" + args.pants))], stdout=report, check=True)
         build(args,stage)
         subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("TestHemHandoff.py")),
-                        str(stage)], check=True)
-        subprocess.run([sys.executable,"-I","-B",str(Path(__file__).with_name("TestWorkshopHandoff.py")),str(stage)],check=True)
+                        str(stage), *args.circle_options], check=True)
+        subprocess.run([sys.executable,"-I","-B",str(Path(__file__).with_name("TestWorkshopHandoff.py")),
+                        str(stage), *args.circle_options],check=True)
         if args.include_registered:
             subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("TestRegisteredHandoff.py")),
                             str(stage), str(child("photo-journey/" + args.acceptance))], check=True)
@@ -325,10 +363,10 @@ def main():
         if args.include_registered:
             with (stage / "telefon-katalog-kontrol.json").open("xb") as report:
                 subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("TestPhoneCatalog.py")),
-                                str(stage)], stdout=report, check=True)
+                                str(stage), *args.circle_options], stdout=report, check=True)
             receipt_args = ["--folder", str(stage), "--kit", str(child(args.kit)),
                             "--acceptance", str(child("photo-journey/" + args.acceptance)),
-                            "--geometry", str(child(args.geometry))]
+                            "--geometry", str(child(args.geometry)), *args.circle_options]
             for script in ("WorkshopReceipt.py", "TestHandoffReceipt.py"):
                 subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name(script)),
                                 *receipt_args], check=True)

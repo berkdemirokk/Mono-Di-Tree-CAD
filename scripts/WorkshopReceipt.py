@@ -22,7 +22,7 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
-def write_receipt(folder, kit, acceptance, geometry):
+def write_receipt(folder, kit, acceptance, geometry, circle_series=None):
     head = git("rev-parse", "HEAD")
     base = git("merge-base", "origin/main", head)
     history = git("log", "--format=%h %s", f"{base}..{head}")
@@ -62,6 +62,12 @@ def write_receipt(folder, kit, acceptance, geometry):
                   "reportSha256": sha(folder / "telefon-konum.json")},
         "realIPhoneTested": False, "physicalPlotter": False, "productionApproved": False,
     }
+    if circle_series:
+        receipt["circleSeries"] = {
+            "model": "etek", "sizes": [36, 38], "seriesSha256": sha(circle_series / "series.json"),
+            "sources": {str(size): sha(circle_series / f"EUR-{size}" / "kalip.json") for size in (36, 38)},
+            "physicalFitVerified": False, "productionApproved": False,
+        }
     if metadata["sha256"].lower() != receipt["kitSha256"] or installer["bundleSha256"].lower() != receipt["installer"]["bundleSha256"]:
         raise ValueError("Kurulum özeti paketle uyuşmuyor.")
     with (folder / "kayit.json").open("x", encoding="utf-8", newline="\n") as output:
@@ -73,5 +79,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("folder", "kit", "acceptance", "geometry"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--circle-series", type=Path)
     args = parser.parse_args()
-    write_receipt(args.folder, args.kit, args.acceptance, args.geometry)
+    write_receipt(args.folder, args.kit, args.acceptance, args.geometry, args.circle_series)

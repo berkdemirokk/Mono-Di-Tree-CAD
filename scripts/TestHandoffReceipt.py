@@ -139,7 +139,7 @@ def check_page_metrics(summary, pages):
          "Paftalardaki en büyük sapma farklı")
 
 
-def check_geometry(folder, rec, geometry_file):
+def check_geometry(folder, rec, geometry_file, circle_series=None):
     geo, measured = read(geometry_file), read(folder / "telefon-konum.json")
     check_hash(rec["geometry"]["reportSha256"], hash_file(geometry_file), "Geometri raporu")
     check_hash(rec["phone"]["reportSha256"], hash_file(folder / "telefon-konum.json"), "Telefon konum raporu")
@@ -147,11 +147,22 @@ def check_geometry(folder, rec, geometry_file):
          measured["deviceTested"] is False and measured["physicalScaleTested"] is False, "Geometri onay kapsamı farklı")
     phone = {(row["model"], row["size"]): row for row in measured["jobs"]}
     original = {(row["model"], row["size"]): row for row in geo["jobs"]}
-    need(len(phone) == len(measured["jobs"]) == len(original) == len(geo["jobs"]) == 36 and
-         phone.keys() == original.keys(), "Telefon ve geometri raporlarında 36 aynı model/beden gerekli")
+    expected = {(model, size) for model in ("duzetek", "olcupantolon") for size in range(32, 63, 2)}
+    expected.update((model, 36) for model in ("bluz", "elbise", "ceket", "pantolon"))
+    need(("circleSeries" in rec) == bool(circle_series), "Kloş etek teslim kapsamı farklı")
+    if circle_series:
+        expected.update({("etek", 36), ("etek", 38)})
+        circle = rec["circleSeries"]
+        check_hash(circle["seriesSha256"], hash_file(circle_series / "series.json"), "Kloş etek seri kaydı")
+        need(circle["model"] == "etek" and circle["sizes"] == [36, 38] and
+             set(circle["sources"]) == {"36", "38"} and circle["physicalFitVerified"] is False and
+             circle["productionApproved"] is False, "Kloş etek numune kapsamı farklı")
+    need(len(measured["jobs"]) == len(geo["jobs"]) == len(expected) and
+         phone.keys() == original.keys() == expected, "Telefon ve geometri raporlarında model/beden listesi farklı")
     check_page_metrics(rec["geometry"], (page for job in geo["jobs"] for page in job["pages"]))
     sheets = cuts = grains = 0
-    with ZipFile(folder / "Telefon.zip") as flat, ZipFile(folder / "Kayitli-modeller.zip") as registered:
+    with (ZipFile(folder / "Telefon.zip") as flat, ZipFile(folder / "Kayitli-modeller.zip") as registered,
+          ZipFile(folder / "Numune.zip") as samples):
         for identity, row in phone.items():
             g = original[identity]
             z = {"Telefon.zip": flat, "Kayitli-modeller.zip": registered}[row["archive"]]
@@ -160,6 +171,20 @@ def check_geometry(folder, rec, geometry_file):
             need((job["model"], job["size"]) == identity and g["ok"] is True and job["deviceSent"] is False,
                  "Marker/geometri kimliği veya cihaz durumu farklı")
             check_hash(g["markerSha256"], hashlib.sha256(raw).hexdigest(), row["folder"] + "/marker.json")
+            if identity[0] == "etek":
+                size = identity[1]
+                source = circle_series / f"EUR-{size}"
+                prefix = f"Klosetek/EUR-{size}/"
+                need(z is flat and row["folder"] + "/" == prefix and
+                     raw == samples.read(prefix + "marker.json") == (source / "marker.json").read_bytes() and
+                     job["physicalFit"] is False and job["productionApproved"] is False,
+                     "Kloş etek arşiv, pafta ve kaynak kaydı farklı")
+                source_sha = hash_file(source / "kalip.json")
+                for value in (circle["sources"][str(size)], g["patternSha256"], job["sources"]["kalip.json"]):
+                    check_hash(value, source_sha, "Kloş etek kalıp kaynağı")
+                for name in ("review.tcad", "kalip.dxf", "pastal.pdf", "pastal-01.plt", "pastal-02.plt"):
+                    check_hash(hashlib.sha256(samples.read(prefix + name)).hexdigest(),
+                               hash_file(source / name), prefix + name)
             digest = hashlib.sha256(z.read(row["folder"] + "/telefon.pdf")).hexdigest()
             check_hash(row["pdfSha256"], digest, "Konum raporundaki PDF")
             check_hash(job["mobileSha256"], digest, "Marker içindeki PDF")
@@ -171,10 +196,18 @@ def check_geometry(folder, rec, geometry_file):
                 cuts += qty
                 grains += screen["grain"]
     counts = (len(phone), sheets, cuts, grains)
-    need(counts == (36, 75, 200, 200) == tuple(measured[k] for k in ("jobCount", "sheetCount", "cutCount", "grainCount")),
+    target = (38, 79, 208, 208) if circle_series else (36, 75, 200, 200)
+    need(counts == target == tuple(measured[k] for k in ("jobCount", "sheetCount", "cutCount", "grainCount")),
          "Kaynak konum ölçümlerinin toplamları farklı")
     need(counts == tuple(rec["phone"][k] for k in ("jobs", "sheets", "cutContours", "grainLines")) and
          counts[:3] == tuple(rec["geometry"][k] for k in ("jobs", "sheets", "cutContours")), "Teslimdeki konum sayıları farklı")
+    if circle_series:
+        catalog = read(folder / "telefon-katalog-kontrol.json")
+        need((catalog["models"], catalog["bookmarks"], catalog["sheetPages"], catalog["qualityPages"]) ==
+             (counts[0], counts[0], counts[1], counts[0] * 3) and
+             catalog["pages"] == catalog["sheetPages"] + catalog["qualityPages"] + catalog["indexPages"],
+             "Katalog ve aktarım kaydında farklı sayfalar var")
+    return counts
 
 
 def verify(args):
@@ -188,10 +221,10 @@ def verify(args):
     need(apple["deviceTested"] is False, "Apple kaynağı fiziksel cihaz onayı içeriyor")
     count = check_history(folder, rec, kit, apple)
     check_windows(rec, args.kit, kit, args.acceptance)
-    check_geometry(folder, rec, args.geometry)
+    counts = check_geometry(folder, rec, args.geometry, args.circle_series)
     print(json.dumps({"status": "PASS", "files": len(rec["packagesAndIndex"]), "commits": count,
                       "wpfChecks": rec["WPF"]["checks"], "wpfJobs": rec["WPF"]["jobs"],
-                      "phone": [36, 75, 200, 200]}))
+                      "phone": counts}))
 
 
 def self_test():
@@ -235,6 +268,7 @@ if __name__ == "__main__":
     for name in ("folder", "kit", "acceptance", "geometry"):
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--circle-series", type=Path)
     args = parser.parse_args()
     if args.self_test:
         self_test()

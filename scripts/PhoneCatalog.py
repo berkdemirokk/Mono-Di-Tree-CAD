@@ -40,9 +40,10 @@ SECTIONS = (
         Entry("Klospantolon", "pantolon", "Kloş pantolon", 36, 1),
     ]),
 )
+CIRCLE = ("Kloş etek", [Entry(f"Klosetek/EUR-{n}", "etek", "Kloş etek", n, 2) for n in (36, 38)])
 
 
-def _append(fitz, doc, path, entries):
+def _append(fitz, doc, path, entries, circle_series=None):
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"{path.name} için yerel bir dosya gerekli.")
     with ZipFile(path) as archive:
@@ -52,7 +53,14 @@ def _append(fitz, doc, path, entries):
             raise ValueError(f"{path.name} içinde beklenen telefon PDF listesi bulunamadı.")
         for entry in entries:
             raw = archive.read(f"{entry.folder}/telefon.pdf")
-            job = json.loads(archive.read(f"{entry.folder}/marker.json"))
+            marker = archive.read(f"{entry.folder}/marker.json")
+            job = json.loads(marker)
+            if entry.model == "etek":
+                source = circle_series / f"EUR-{entry.size}"
+                if ((source / "marker.json").read_bytes() != marker or
+                        (source / "telefon.pdf").read_bytes() != raw or job["lengthMm"] != 680 or
+                        sha256((source / "kalip.json").read_bytes()).hexdigest() != job["sources"]["kalip.json"]):
+                    raise ValueError(f"{entry.label} Windows serisindeki kayıtla uyuşmuyor.")
             if not (job["schema"] == 1 and job["status"] == "paper_review" and
                     job["model"] == entry.model and job["size"] == entry.size and
                     len(job["layouts"]) == entry.sheets and len(job["quality"]["checks"]) == 13 and
@@ -75,14 +83,14 @@ def _append(fitz, doc, path, entries):
                 doc.insert_pdf(src, links=False, annots=False, widgets=False)
 
 
-def _index(fitz, doc):
+def _index(fitz, doc, sections):
     directory = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
     fonts = [("IndexText", directory / "segoeui.ttf"), ("IndexBold", directory / "segoeuib.ttf")]
     if not all(path.is_file() for _, path in fonts):
         raise ValueError("Türkçe dizin için Segoe UI yazı tipi gerekli.")
     targets = []
-    start = len(SECTIONS)
-    for number, (title, entries) in enumerate(SECTIONS):
+    start = len(sections)
+    for number, (title, entries) in enumerate(sections):
         page = doc.new_page(width=420, height=760)
         for key, path in fonts:
             page.insert_font(fontname=key, fontfile=str(path))
@@ -95,10 +103,10 @@ def _index(fitz, doc):
         page.draw_polyline([(22, 33), (29, 20), (36, 33), (43, 20)], color=MINT, width=2.6, lineJoin=1)
         page.draw_circle((43, 20), 2.6, color=MINT, fill=MINT)
         text(55, 32, "PASTAL KATALOĞU", 15, MINT, True)
-        text(302, 32, f"Dizin   {number + 1} / {len(SECTIONS)}", 15, WHITE, True)
+        text(302, 32, f"Dizin   {number + 1} / {len(sections)}", 15, WHITE, True)
         text(21, 81, title, 31, WHITE, True)
         text(22, 138, "İlk paftayı açmak için bir karta dokunun.", 16, SLATE)
-        wide = len(entries) == 4
+        wide = len(entries) <= 4
         for i, entry in enumerate(entries):
             x = 20 if wide else 20 + 196 * (i % 2)
             y = 153 + (125 * i if wide else 62 * (i // 2))
@@ -112,6 +120,13 @@ def _index(fitz, doc):
                                color=TEAL, width=2, lineJoin=1)
             targets.append((number, box, entry.label, start))
             start += entry.sheets + 3
+        if title == CIRCLE[0]:
+            text(22, 443, "142° açılım   ·   Kemer dâhil 68 cm", 18, INK, True)
+            text(22, 481, "İlk pafta kumaş katındaki önü gösterir.", 16, SLATE)
+            text(22, 510, "İkinci paftada iki arka parça ve kemer var.", 16, SLATE)
+            text(22, 571, "Prova notu", 16, TEAL, True)
+            text(22, 600, "Basen oturuşunu ve etek ucu dengesini", 16, SLATE)
+            text(22, 625, "kumaşı askıda dinlendirdikten sonra kontrol edin.", 16, SLATE)
         text(22, 673, "Her bölümde paftalardan sonra 3 denetim sayfası var.", 14, SLATE)
         page.draw_rect((0, 693, 420, 760), color=None, fill=(1, .954, .866))
         text(22, 719, "Ölçeksiz numune   /   1:1 değildir", 16, INK, True)
@@ -142,7 +157,7 @@ def _publish(destination, data):
         temp.unlink(missing_ok=True)
 
 
-def build_catalog(handoff: Path, pdf_site: Path | None = None) -> Path:
+def build_catalog(handoff: Path, pdf_site: Path | None = None, circle_series: Path | None = None) -> Path:
     site = pdf_site or DEFAULT_SITE
     if not (site / "pymupdf/__init__.py").is_file():
         raise ValueError("Projenin PDF bileşeni bulunamadı.")
@@ -153,20 +168,23 @@ def build_catalog(handoff: Path, pdf_site: Path | None = None) -> Path:
         sys.path.pop(0)
     if fitz.__version__ != "1.26.6" or not Path(fitz.__file__).resolve().is_relative_to(site.resolve()):
         raise ValueError("Projenin PyMuPDF 1.26.6 bileşeni gerekli.")
+    sections = SECTIONS[:-1] + ((CIRCLE,) if circle_series else ()) + SECTIONS[-1:]
+    flat_entries = [e for _, group in sections[:-1] for e in group]
     with fitz.open() as doc:
-        targets = _index(fitz, doc)
-        _append(fitz, doc, handoff / "Telefon.zip", SECTIONS[0][1] + SECTIONS[1][1])
-        _append(fitz, doc, handoff / "Kayitli-modeller.zip", SECTIONS[2][1])
+        targets = _index(fitz, doc, sections)
+        _append(fitz, doc, handoff / "Telefon.zip", flat_entries, circle_series)
+        _append(fitz, doc, handoff / "Kayitli-modeller.zip", sections[-1][1])
         for index, box, _, start in targets:
             doc[index].insert_link({"kind": fitz.LINK_GOTO, "page": start, "to": fitz.Point(0, 0), "from": box})
         outline = [[1, label, start + 1] for _, _, label, start in targets]
         doc.set_toc([row + [0] for row in outline])
-        doc.set_metadata({"title": "Pastal kataloğu · 36 numune"})
+        doc.set_metadata({"title": f"Pastal kataloğu · {len(targets)} numune"})
         data = doc.tobytes(garbage=3, deflate=True, no_new_id=True)
     with fitz.open(stream=data, filetype="pdf") as doc:
-        if len(doc) != 183 + len(SECTIONS) or doc.embfile_count() or doc.is_repaired:
+        expected_pages = len(sections) + sum(e.sheets + 3 for _, group in sections for e in group)
+        if len(doc) != expected_pages or doc.embfile_count() or doc.is_repaired:
             raise ValueError("Katalog eksik veya PDF yapısı bozuk.")
-        links = [link for i in range(len(SECTIONS)) for link in doc[i].get_links()]
+        links = [link for i in range(len(sections)) for link in doc[i].get_links()]
         if (doc.get_toc() != outline or any(link["kind"] != fitz.LINK_GOTO for link in links) or
                 [link["page"] for link in links] != [start for _, _, _, start in targets]):
             raise ValueError("Dizin kartları veya yer imleri doğrulanamadı.")
@@ -183,5 +201,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--handoff", required=True, type=Path)
     parser.add_argument("--pdf-site", type=Path)
+    parser.add_argument("--circle-series", type=Path)
     args = parser.parse_args()
-    print(build_catalog(args.handoff, args.pdf_site).name)
+    print(build_catalog(args.handoff, args.pdf_site, args.circle_series).name)
