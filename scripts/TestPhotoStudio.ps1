@@ -46,6 +46,14 @@ function Assert-StudioQuality($Quality, [bool]$IsSeries, [string]$Folder, [bool]
         if ($IsSeries -and $id -ceq 'all-sizes') {
             Assert-StudioEvidence (($row.evidence.seriesSizes -join ',') -ceq '36,38' -and
                 $row.evidence.independentRows -eq 2 -and $row.evidence.uniqueGeometry -eq 2) "Missing independent size evidence in $Folder"
+            Assert-StudioEvidence ($null -ne $row.evidence.PSObject.Properties['trouserDartGrade']) "Missing trouserDartGrade in $Folder"
+            $grade = $row.evidence.trouserDartGrade
+            $digest = (Get-FileHash -LiteralPath (Join-Path $Folder 'kalip.json') -Algorithm SHA256).Hash
+            Assert-StudioEvidence ($grade.sourceSha256 -eq $digest -and
+                (Split-Path -Leaf $Folder) -ceq "EUR-$($grade.size)" -and $grade.dartCount -eq 4 -and
+                $grade.stepCount -eq 1 -and $grade.darts.Count -eq 2 -and
+                ($grade.darts.piece -join ',') -ceq 'M01,M02' -and $null -eq $grade.gradeToleranceMm -and
+                $grade.physicalFitVerified -eq $false -and $grade.productionApproved -eq $false) "Wrong trouser grade in $Folder"
         }
     }
     foreach ($state in 'pass','blocked','failed','not_run') {
@@ -149,6 +157,7 @@ $required = @(
     'cancel-tcad-preserves-document-and-marker-38', 'ctrl-s-protects-review-38',
     'ctrl-s-protects-review-36', # EUR 36 must also protect the second review opened from the series.
     'series-select-preview-and-open-each-size', 'series-invalid-extra-no-output',
+    'selected-size-trouser-darts-in-13-checks',
     'missing-photo-no-stale-actions', 'failed-job-no-stale-actions'
 )
 if ($ReferencePhoto) {
@@ -218,6 +227,13 @@ foreach ($job in @(
         $marker.productionApproved -eq $false -and $marker.deviceSent -eq $false -and $marker.physicalFit -eq $false -and
         $job.ids.Count -eq 17) "Unexpected marker or CAD inventory in $($job.path)"
     Assert-StudioQuality $marker.quality ($job.path -ne $result.folder) $job.path
+    if ($job.path -ne $result.folder) {
+        $seen = $result.PSObject.Properties["series$($job.size)DartGrade"].Value
+        $seriesCheck = $marker.quality.checks | Where-Object { $_.id -ceq 'all-sizes' }
+        Assert-StudioEvidence ($seen.size -eq $job.size -and $seen.sourceSha256 -eq $marker.sources.'kalip.json' -and
+            $seen.message -ceq $seriesCheck.message -and $seen.message.Contains($seen.front) -and
+            $seen.message.Contains($seen.back) -and (Test-Path -LiteralPath $seen.screenshot -PathType Leaf)) "Wrong rendered trouser grade in $($job.path)"
+    }
     Assert-StudioEvidence ($marker.layouts -is [array] -and $marker.layouts.Count -eq 2 -and
         $marker.layouts[0].material -ne $marker.layouts[1].material) "Expected two material layouts in $($job.path)"
     $previews = @(Get-StudioPreviewHash (Join-Path $job.path 'pastal.png') $marker.previewSha256)

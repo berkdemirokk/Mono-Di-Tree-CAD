@@ -466,8 +466,11 @@ internal static partial class PhotoMarkerAcceptance
                 return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pixels));
             }
             string first = CheckSize(36);
+            report["series36DartGrade"] = CheckTrouserGrade(window, manifest.RootElement, series[0], 36, directory);
             resultSize.SelectedItem = "38";
             Require(CheckSize(38) != first, "38 seçildiğinde 36 pastalı ekranda kaldı.");
+            report["series38DartGrade"] = CheckTrouserGrade(window, manifest.RootElement, series[0], 38, directory);
+            checks.Add("selected-size-trouser-darts-in-13-checks");
             report["plotterProfileReview"] = CheckPlotterProfile(studio, window, series[0], directory);
             checks.Add("selected-size-read-only-plotter-profile-and-stale-photo");
             report["seriesScreenshot"] = Snapshot(window, directory, "series-38.png");
