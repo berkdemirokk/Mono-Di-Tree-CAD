@@ -125,7 +125,7 @@ final class PaperMarkerFaceTests: XCTestCase {
             ("bluz", "saved", 700, "Dantel detaylı bluz"),
             ("ceket", "saved", 620, "Dantel kollu ceket"),
             ("pantolon", "saved", 1120, "Kloş pantolon"),
-            ("duzetek", "generated", 650, "Düz etek"),
+            ("duzetek", "generated", 650, "Etek"),
             ("olcupantolon", "generated", 1080, "Ölçülü pantolon")
         ] {
             var job = simpleJob()

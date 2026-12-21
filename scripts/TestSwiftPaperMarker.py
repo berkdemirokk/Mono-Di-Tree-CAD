@@ -24,14 +24,16 @@ APP = ROOT / "Apple" / "TekstilCADViewer"
 SOURCES = ("PaperMarker.swift", "RegisteredMarkerCatalog.swift", "RegisteredMarkers.json")
 MODELS = {
     # marker code: (hand-off directory, display name, length mm, size rows)
-    "duzetek": ("Etek", "Düz etek", 650, range(32, 63, 2)),
-    "olcupantolon": ("Pantolon", "Ölçülü pantolon", 1090, range(32, 63, 2)),
+    "duzetek": ("Etek", "Evaze etek", 650, range(32, 63, 2)),
+    "olcupantolon": ("Pantolon", "Ölçülü pantolon · Düz paça", 1090, range(32, 63, 2)),
     "etek": ("Klosetek", "Kloş etek", 680, (36, 38)),
     "bluz": ("Bluz", "Dantel detaylı bluz", 700, (36,)),
     "elbise": ("Elbise", "Tek omuz drapeli elbise", 1100, (36,)),
     "ceket": ("Ceket", "Dantel kollu ceket", 620, (36,)),
     "pantolon": ("Klospantolon", "Kloş pantolon", 1120, (36,)),
 }
+# Printed labels in this handoff, independent of the internal recipe code.
+RELEASE_LABELS = {"duzetek": "Evaze etek", "olcupantolon": "Düz paça", "etek": "Kloş etek"}
 CHECKS = ("design", "body", "fabric-ease", "closure", "seams-notches", "fold", "allowance",
           "all-sizes", "inventory", "labels", "export", "plotter", "fit")
 SERIALIZATION_EPSILON_MM = 1e-8
@@ -56,6 +58,11 @@ def run_command(command):
         raise ValueError(f"{Path(command[0]).name} exited {result.returncode}: "
                          + result.stderr.decode("utf-8", errors="replace").strip())
     return result.stdout.decode("utf-8")
+
+
+def design_label(job):
+    design = next(check for check in job["quality"]["checks"] if check["id"] == "design")
+    return (design.get("evidence") or {}).get("label")
 
 
 def released_inputs(handoff, geometry, directory):
@@ -91,6 +98,7 @@ def released_inputs(handoff, geometry, directory):
                 require((job["model"], job["size"], job["lengthMm"]) == (model, size, length), member)
                 require((job["quantity"], job["templates"]) == (row["quantity"], row["templates"]), member)
                 require([c["id"] for c in job["quality"]["checks"]] == list(CHECKS), f"13 checks: {member}")
+                require(design_label(job) == RELEASE_LABELS.get(model), f"Unexpected design label: {member}")
                 for sheet, page in zip(job["layouts"], row["pages"], strict=True):
                     require(all(sheet[k] == page[k] for k in ("material", "widthMm", "lengthMm")), member)
                     identity = ("code", "set", "copy")
@@ -147,6 +155,8 @@ def compare_review(actual, expected, label):
     def without(data, *keys):
         return {k: v for k, v in data.items() if k not in keys}
 
+    require(actual.get("displayName") == expected["displayName"],
+            f"{label}: expected title {expected['displayName']!r}, Swift returned {actual.get('displayName')!r}")
     require(without(actual, "layouts") == without(expected, "layouts"), f"{label}: job metadata or stored text")
     for sheet, ref in zip(actual["layouts"], expected["layouts"], strict=True):
         require(without(sheet, "pieces") == without(ref, "pieces"), f"{label}: sheet")
@@ -159,6 +169,47 @@ def compare_review(actual, expected, label):
             for i, (m, orig) in enumerate(zip(p["marks"], target["marks"], strict=True)):
                 require(without(m, "path") == without(orig, "path"), f"{where}: mark {i}")
                 compare_points(m["path"], orig["path"], f"{where}/marks[{i}]/path")
+
+
+def check_display_names(exe, inputs, directory):
+    # Synthetic label controls are separate from the 38 original archive reads.
+    fixtures = {job["model"]: path for path, _, job, _ in inputs if job["size"] == 36}
+    cases = [
+        ("duzetek", "Düz etek", "Düz etek"),
+        ("duzetek", "Evaze etek", "Evaze etek"),
+        ("olcupantolon", "Düz paça", "Ölçülü pantolon · Düz paça"),
+        ("olcupantolon", "Açılan paça", "Ölçülü pantolon · Açılan paça"),
+        ("olcupantolon", "Daralan paça", "Ölçülü pantolon · Daralan paça"),
+        ("duzetek", "Düz paça", "Etek"),
+        ("duzetek", "Kloş etek", "Etek"),
+        ("olcupantolon", "Evaze etek", "Ölçülü pantolon"),
+        ("olcupantolon", "Kloş pantolon", "Ölçülü pantolon"),
+        ("etek", "Evaze etek", "Kloş etek"),
+        ("pantolon", "Açılan paça", "Kloş pantolon"),
+        ("bluz", "Düz etek", "Dantel detaylı bluz"),
+    ]
+    for model, fallback in (("duzetek", "Etek"), ("olcupantolon", "Ölçülü pantolon")):
+        cases.extend((model, value, fallback) for value in (None, "", "Bilinmeyen"))
+    files = []
+    for i, (model, value, _) in enumerate(cases):
+        job = json.loads(fixtures[model].read_bytes())
+        checks = {check["id"]: check for check in job["quality"]["checks"]}
+        evidence = checks["design"].setdefault("evidence", {})
+        if value is None:
+            evidence.pop("label", None)
+            # A valid-looking label on an unrelated check must not leak into the title.
+            checks["body"].setdefault("evidence", {})["label"] = RELEASE_LABELS[model]
+        else:
+            evidence["label"] = value
+        path = directory / f"title-{i}-{model}.json"
+        path.write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
+        files.append(path)
+    opened = json.loads(run_command([exe, *files]))
+    rows = []
+    for result, path, (model, value, title) in zip(opened, files, cases, strict=True):
+        compare_review(result, expected_review(json.loads(path.read_bytes()), title), path.name)
+        rows.append(dict(model=model, designLabel=value, displayName=result["displayName"]))
+    return rows
 
 
 def check_swapped_cuts(exe, circle, directory):
@@ -198,6 +249,7 @@ def verify(handoff, geometry, swiftc, directory):
         pieces = [piece for layout in result["layouts"] for piece in layout["pieces"]]
         marks = [mark for p in pieces for mark in p["marks"]]
         rows.append(dict(model=result["model"], size=result["size"], lengthMm=result["lengthMm"],
+                         designLabel=design_label(job), displayName=result["displayName"],
                          pages=len(result["layouts"]), pieces=result["quantity"],
                          cutContours=len(pieces), cutPoints=sum(len(p["cut"]) for p in pieces),
                          notches=sum(p["notches"] for p in pieces), marks=len(marks),
@@ -219,12 +271,13 @@ def verify(handoff, geometry, swiftc, directory):
         bad.write_text(json.dumps(changed, ensure_ascii=False), encoding="utf-8")
         require(run_command([exe, "--reject", reason, bad]).strip() == reason, f"Expected {reason} rejection")
     check_swapped_cuts(exe, circle, directory)
+    title_controls = check_display_names(exe, inputs, directory)
     totals = {k: sum(row[k] for row in rows)
               for k in ("cutContours", "cutPoints", "notches", "marks", "markPoints", "retainedTexts")}
     return dict(status="PASS", swift=version, jobs=counts[0], pages=counts[1], pieces=counts[2], **totals,
                 serializationEpsilonMm=SERIALIZATION_EPSILON_MM, markTextSource="validated Snapshot.bytes",
                 checksCompared=13 * counts[0], rejected=["physicalFit", "mirror", "reversedGrain"],
-                comparisonRejected=["swappedE02Cuts"], models=rows,
+                comparisonRejected=["swappedE02Cuts"], models=rows, titleControls=title_controls,
                 geometrySha256=digest(geometry), realIPhoneTested=False, xcodeTested=False,
                 securityScopedPickerTested=False, physicalPlotter=False, productionApproved=False)
 
@@ -242,7 +295,8 @@ def main():
     with args.report.open("x", encoding="utf-8") as out:
         json.dump(result, out, ensure_ascii=False, indent=2)
     print(f"PASS 38 Swift reads, {result['cutPoints']} CUT points, {result['marks']} internal marks, "
-          "494 quality rows, 3 reader rejections, swapped CUT comparison rejected")
+          f"494 quality rows, {len(result['titleControls'])} title controls, "
+          "3 reader rejections, swapped CUT comparison rejected")
 
 
 if __name__ == "__main__":
