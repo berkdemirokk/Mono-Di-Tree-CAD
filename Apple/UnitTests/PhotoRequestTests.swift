@@ -83,17 +83,31 @@ final class PhotoRequestTests: XCTestCase {
         XCTAssertNil(jpeg.range(of: Data("PrivateTestArtist".utf8)))
     }
 
+    // Independent Windows contract from RegisteredPhotoRequest.ExpectedLength.
+    // No private pictures or file paths are bundled with this test target.
+    private let blouse = "c630c1f0ab699eea714ba52fd9f61be4b22865e6f3c4800a960d63042e45877a"
+    private let dress = "08b9af54d835f332fbafd1232eb1edb8d2f5259bb901b67b1519f3869ba6b1a5"
+    private let suit = "fc6104ebd27192993804a580e9b1fd1fb5b988bcbfa49d00fb169d4eb381880a"
+
+    private struct CatalogItem: Decodable {
+        let photoSha256: String
+    }
+
     func testRegisteredRequestSharesOnlyOriginalDigestAndSelectedMeasurements() throws {
-        // This is a valid but uncatalogued photo. The Windows catalogue decides
-        // which original files match and which garment a selection belongs to.
-        let original = try photograph()
-        let digest = SHA256.hash(data: original).map { String(format: "%02x", $0) }.joined()
-        let cases: [(String?, Int, Int, Int)] = [
-            (nil, 700, 1500, 1), (nil, 1100, 1500, 2),
-            ("ceket", 620, 300, 1), ("pantolon", 1120, 3200, 10)
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "RegisteredMarkers", withExtension: "json"))
+        let catalog = try JSONDecoder().decode([String: CatalogItem].self, from: Data(contentsOf: url))
+        let cases: [(String, String, String?, Int, Int, Int)] = [
+            ("bluz", blouse, nil, 700, 1500, 1),
+            ("elbise", dress, nil, 1100, 1500, 2),
+            ("ceket", suit, "ceket", 620, 300, 1),
+            ("pantolon", suit, "pantolon", 1120, 3200, 10)
         ]
-        for (component, length, width, sets) in cases {
-            let bytes = try PhotoRequest.makeRegistered(imageData: original, sizes: [36], lengthMm: length,
+        for (code, digest, component, length, width, sets) in cases {
+            XCTAssertEqual(catalog[code]?.photoSha256, digest, code)
+            let model = try XCTUnwrap(RegisteredGarment(markerCode: code))
+            XCTAssertEqual(model.length, length)
+            XCTAssertEqual(model.component, component)
+            let bytes = try PhotoRequest.makeRegistered(sourceSha256: digest, sizes: [36], lengthMm: length,
                                                         widthMm: width, sets: sets, component: component)
             let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: bytes) as? JSON)
             var keys: Set<String> = ["schema", "kind", "sizes", "lengthMm", "widthMm", "sets", "sourceSha256"]
@@ -107,9 +121,42 @@ final class PhotoRequestTests: XCTestCase {
             XCTAssertEqual(object["sets"] as? Int, sets)
             XCTAssertEqual(object["component"] as? String, component)
             XCTAssertEqual(object["sourceSha256"] as? String, digest)
-            XCTAssertNil(bytes.range(of: Data("PrivateTestArtist".utf8)))
-            XCTAssertNil(bytes.range(of: Data("2000:01:02 03:04:05".utf8)))
-            XCTAssertNil(bytes.range(of: original.base64EncodedData()))
+        }
+    }
+
+    func testRegisteredRequestRejectsCrossedPhotoLengthAndComponent() throws {
+        let cases: [(String, Int, String?)] = [
+            (blouse, 1100, nil), (dress, 700, nil),
+            (blouse, 620, "ceket"), (dress, 1120, "pantolon"),
+            (suit, 700, nil), (suit, 1100, nil),
+            (suit, 620, nil), (suit, 1120, nil),
+            (suit, 620, "pantolon"), (suit, 1120, "ceket"),
+            (dress, 1100, "ceket"), (blouse, 700, "pantolon"),
+            (String(repeating: "0", count: 64), 1100, nil),
+            (String(dress.dropLast()), 1100, nil), (dress.uppercased(), 1100, nil)
+        ]
+        for (digest, length, component) in cases {
+            XCTAssertThrowsError(try PhotoRequest.makeRegistered(sourceSha256: digest, sizes: [36],
+                                                                 lengthMm: length, widthMm: 1500,
+                                                                 sets: 1, component: component),
+                                 "Unexpected match for \(digest.prefix(8)) at \(length) mm")
+        }
+    }
+
+    func testUnregisteredJPEGMayOnlyTravelAsAnOrdinaryRequest() throws {
+        let image = try photograph()
+        let cases: [(Int, String?)] = [(700, nil), (1100, nil), (620, "ceket"), (1120, "pantolon")]
+        for (length, component) in cases {
+            XCTAssertThrowsError(try PhotoRequest.makeRegistered(imageData: image, sizes: [36], lengthMm: length,
+                                                                 widthMm: 1500, sets: 1, component: component))
+            // Every one of these lengths is also valid for an ordinary skirt or trouser request.
+            let ordinary = try PhotoRequest.make(imageData: image, sizes: [36], lengthMm: length,
+                                                 widthMm: 1500, sets: 1)
+            let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: ordinary) as? JSON)
+            XCTAssertEqual(object["kind"] as? String, "photo_request")
+            XCTAssertNil(object["sourceSha256"])
+            XCTAssertNil(object["component"])
+            XCTAssertNotNil((object["photo"] as? JSON)?["base64"])
         }
     }
 
@@ -119,13 +166,13 @@ final class PhotoRequestTests: XCTestCase {
         let artist = try XCTUnwrap(edited.range(of: Data("PrivateTestArtist".utf8)))
         edited.replaceSubrange(artist, with: Data("ChangedTestArtist".utf8))
         _ = try imageProperties(edited)
-        let bytes = try PhotoRequest.makeRegistered(imageData: edited, sizes: [36], lengthMm: 700,
-                                                    widthMm: 1500, sets: 1)
-        let request = try XCTUnwrap(try JSONSerialization.jsonObject(with: bytes) as? JSON)
-        let digest = try XCTUnwrap(request["sourceSha256"] as? String)
-        XCTAssertEqual(digest, SHA256.hash(data: edited).map { String(format: "%02x", $0) }.joined())
-        XCTAssertNotEqual(digest, SHA256.hash(data: original).map { String(format: "%02x", $0) }.joined())
-        XCTAssertNil(bytes.range(of: Data("ChangedTestArtist".utf8)))
+        let before = try PhotoRequest.originalDigest(imageData: original)
+        let after = try PhotoRequest.originalDigest(imageData: edited)
+        XCTAssertEqual(before, SHA256.hash(data: original).map { String(format: "%02x", $0) }.joined())
+        XCTAssertEqual(after, SHA256.hash(data: edited).map { String(format: "%02x", $0) }.joined())
+        XCTAssertNotEqual(before, after)
+        XCTAssertThrowsError(try PhotoRequest.makeRegistered(imageData: edited, sizes: [36], lengthMm: 700,
+                                                             widthMm: 1500, sets: 1))
     }
 
     func testRegisteredRequestsRejectInvalidImageSizeMeasurementsAndComponent() throws {
@@ -135,16 +182,16 @@ final class PhotoRequestTests: XCTestCase {
                                                                  widthMm: 1500, sets: 1))
         }
         for sizes in [[], [34], [38], [36, 36], [36, 38], [38, 36]] {
-            XCTAssertThrowsError(try PhotoRequest.makeRegistered(imageData: image, sizes: sizes, lengthMm: 700,
+            XCTAssertThrowsError(try PhotoRequest.makeRegistered(sourceSha256: blouse, sizes: sizes, lengthMm: 700,
                                                                  widthMm: 1500, sets: 1), "Invalid sizes \(sizes)")
         }
         for (length, width, sets) in [(559, 1500, 1), (910, 1500, 1), (1191, 1500, 1),
                                       (700, 299, 1), (700, 3201, 1), (700, 1500, 0), (700, 1500, 11)] {
-            XCTAssertThrowsError(try PhotoRequest.makeRegistered(imageData: image, sizes: [36], lengthMm: length,
+            XCTAssertThrowsError(try PhotoRequest.makeRegistered(sourceSha256: blouse, sizes: [36], lengthMm: length,
                                                                  widthMm: width, sets: sets))
         }
         for component in ["", "takim", "bluz", "elbise", "ceket ", "CEKET", "../ceket"] {
-            XCTAssertThrowsError(try PhotoRequest.makeRegistered(imageData: image, sizes: [36], lengthMm: 620,
+            XCTAssertThrowsError(try PhotoRequest.makeRegistered(sourceSha256: suit, sizes: [36], lengthMm: 620,
                                                                  widthMm: 1500, sets: 1, component: component))
         }
     }
