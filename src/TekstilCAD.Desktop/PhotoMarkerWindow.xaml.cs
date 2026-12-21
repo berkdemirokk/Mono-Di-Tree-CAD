@@ -103,7 +103,7 @@ public partial class PhotoMarkerWindow : Window
         SheetInfo.ToolTip = null;
         bool empty = string.IsNullOrWhiteSpace(PhotoPath.Text);
         BlankHeading.Text = empty ? "İlk pastalınızı hazırlayın" : "Ölçüleri kontrol edin";
-        BlankHint.Text = empty ? "Etek, pantolon, kayıtlı bluz veya tek omuz elbise fotoğrafını seçin.\nÖlçüleri kontrol edip Pastal hazırla’ya basın."
+        BlankHint.Text = empty ? "Etek, pantolon veya arşivdeki bluz, elbise ya da takım fotoğrafını seçin.\nÖlçüleri kontrol edip Pastal hazırla’ya basın."
             : "Bitmiş boy ve kullanılabilir en doğruysa\nPastal hazırla’ya basın.";
         Report(empty ? "Önce ürünün önden çekilmiş bir fotoğrafını seçin." :
             "Seçilen bedenin vücut ölçüleri kullanılır. Bitmiş boyu ayrıca girin.");
@@ -313,7 +313,7 @@ public partial class PhotoMarkerWindow : Window
         InvalidateResult();
         string input = PhotoPath.Text;
         int length = Number(LengthMm), width = Number(WidthMm), sets = Number(Sets);
-        if (!Local(input) || !File.Exists(input)) { Report("Etek, pantolon, kayıtlı bluz veya tek omuz elbise fotoğrafını seçin.", true); return; }
+        if (!Local(input) || !File.Exists(input)) { Report("Etek, pantolon veya arşivdeki bluz, elbise ya da takım fotoğrafını seçin.", true); return; }
         if (length is not (>= 560 and <= 850 or >= 980 and <= 1190))
         {
             Report("Etekte 560–850, pantolonda 980–1190 mm yan boy girin. Kayıtlı EUR 36 için omuzdan boy bluzda 700, elbisede 1100 mm.", true);
