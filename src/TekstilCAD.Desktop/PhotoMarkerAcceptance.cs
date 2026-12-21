@@ -148,6 +148,7 @@ internal static class PhotoMarkerAcceptance
                 Require(Directory.EnumerateFiles(jobs[0], "*." + extension, SearchOption.AllDirectories)
                     .Any(path => new FileInfo(path).Length > 0), $"Dosya eksik veya boş {extension}");
             report["screenshot"] = Snapshot(window, directory, "accept.png");
+            PhotoPageAcceptance.Check(window, jobs[0], directory, checks);
             CheckPdfLabels();
             var theme = Find<Button>(window, "Theme");
             var lightText = window.FindResource("Studio.Text").ToString();
