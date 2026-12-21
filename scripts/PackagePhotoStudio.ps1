@@ -82,6 +82,7 @@ try {
     [IO.File]::WriteAllText("$archive.sha256","$zipHash  KalipAtolyesi-YEREL.zip")
     [pscustomobject]@{studio=$app; commit=$head; archive=$archive; sha256=$zipHash; scope='local-only'} |
         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $kit 'kit.json') -Encoding utf8
+    & (Join-Path $PSScriptRoot 'NewWorkshopInstaller.ps1') -KitDirectory $kit | Out-Null
     Write-Output "KIT $kit"
 } finally {
     Pop-Location
