@@ -559,6 +559,15 @@ def _allowance_support(pieces, evidence):
     return proved, total
 
 
+def _waistband_fold(piece, evidence=None):
+    from .waistband_fold import measure
+    _bind_edges(piece)
+    try:
+        return measure(piece, evidence)
+    except ValueError as err:
+        raise _Issue("failed", str(err)) from err
+
+
 def _review_bytes(folder, job):
     if "reviewMetadataSha256" in job:
         return _read(folder, "review.json", job["reviewMetadataSha256"])
@@ -1100,6 +1109,12 @@ def build_report(job, folder):
         for p,src,page in items:
             _check(_same(p["cut"],_transfer(p,src,src["cut"])), "Yerleşimde CUT değişmiş veya ikinci pay eklenmiş.")
         e.update(edges=len(edges), allowancesMm=sorted({edge["sa"] for edge in edges}), rigidCopies=len(items))
+        band_id = {"duzetek":"D03", "olcupantolon":"M03"}.get(job.get("model"))
+        if band_id and job["model"] == pattern.get("kind"):
+            for piece in pattern["pieces"]:
+                if piece["id"] == band_id and piece.get("name") == _FLAT[job["model"]][band_id][0]:
+                    e["waistbandFold"] = {"piece":band_id}
+                    _waistband_fold(piece, e["waistbandFold"])
         proved,total = _allowance_support(pattern["pieces"], e)
         # A partial geometric test coupon has no pattern identity. Its measured
         # offset still matters, but a recipe cannot be inferred from a reused id.
@@ -1113,6 +1128,9 @@ def build_report(job, folder):
             sector(pattern)
             e.update(hemAllowanceMm=0, frontFoldMm=0, backCenterMm=15)
             return "blocked", "Etek ucu ve ön kat paysız. Arka orta 15 mm. Biye ve kat dönüşünü numunede kontrol edin."
+        if "waistbandFold" in e:
+            return "blocked", (f"{proved}/{total} NET doğrultusunda pay ölçüldü. {band_id} kemerinin katlanmış "
+                               "CUT kenarları ve dört köşesi eşleşti. Diğer parçaların köşe ve kat dönüşleri açık.")
         return "blocked", (f"{proved}/{total} NET doğrultusunda pay ölçüldü. Pastalda ikinci pay yok. "
                            "Köşe ve kat dönüşleri ayrıca kontrol edilmeli.")
 
