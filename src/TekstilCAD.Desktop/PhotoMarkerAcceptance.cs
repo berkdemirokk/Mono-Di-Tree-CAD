@@ -279,10 +279,69 @@ internal static class PhotoMarkerAcceptance
             CheckActions(false);
             report["missingLengthStatus"] = status.Text;
             checks.Add("empty-length-not-reused");
-            length.Text = "1080";
-            sets.Text = "1";
             var beforeSeries = Directory.GetDirectories(output).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            extra.Text = "38";
+            // Use the picker/drop import path. Only the Generate click below may start the series.
+            string requestPath = Path.Combine(AppPaths.DataDirectory, "photo-request.json");
+            byte[] phoneBytes = File.ReadAllBytes(photo!);
+            string phoneDigest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(phoneBytes))
+                .ToLowerInvariant();
+            var phoneImage = Find<Image>(window, "Photo");
+            var phonePayload = new Dictionary<string, object>
+            {
+                ["mediaType"] = "image/jpeg", ["sha256"] = phoneDigest, ["base64"] = Convert.ToBase64String(phoneBytes)
+            };
+            var phoneRequest = new Dictionary<string, object>
+            {
+                ["schema"] = 1, ["kind"] = "photo_request", ["sizes"] = new[] { 36, 38 },
+                ["lengthMm"] = 1080, ["widthMm"] = 1500, ["sets"] = 1, ["photo"] = phonePayload
+            };
+            void ImportPhoneFile(string path)
+            {
+                window.ImportPhotoFile(path);
+                window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                CheckActions(false);
+                Require(resultSize.Items.Count == 0 && !Find<Button>(window, "Zoom").IsEnabled &&
+                        Find<Button>(window, "CancelJob").Visibility != Visibility.Visible &&
+                        beforeSeries.SetEquals(Directory.GetDirectories(output)),
+                    "Dosya açılırken önceki sonuç kaldı veya kullanıcı onayı olmadan üretim başladı.");
+            }
+            void RejectPhoneFile(string reason, Dictionary<string, object>? invalid)
+            {
+                input.Text = Path.GetFullPath(photo!);
+                Require(phoneImage.Source != null, "Ret kontrolünden önce örnek fotoğraf yüklenemedi.");
+                if (invalid != null) File.WriteAllBytes(requestPath, JsonSerializer.SerializeToUtf8Bytes(invalid));
+                ImportPhoneFile(invalid == null ? Path.Combine(jobs[0], "marker.json") : requestPath);
+                Require(input.Text.Length == 0 && phoneImage.Source == null && !string.IsNullOrWhiteSpace(status.Text),
+                    $"Geçersiz iPhone isteği temizlenmedi ({reason}).");
+                checks.Add($"phone-request-reject-{reason}");
+            }
+            try
+            {
+                RejectPhoneFile("sha256", new(phoneRequest)
+                    { ["photo"] = new Dictionary<string, object>(phonePayload) { ["sha256"] = new string('0', 64) } });
+                RejectPhoneFile("sets", new(phoneRequest) { ["sets"] = 0 });
+                RejectPhoneFile("numeric-string", new(phoneRequest) { ["widthMm"] = "1500" });
+                RejectPhoneFile("command", new(phoneRequest) { ["command"] = "unexpected" });
+                RejectPhoneFile("path", new(phoneRequest)
+                    { ["photo"] = new Dictionary<string, object>(phonePayload) { ["path"] = "unexpected.jpg" } });
+                RejectPhoneFile("marker", null);
+
+                sizes.SelectedItem = "40";
+                extra.Text = "42";
+                length.Text = "650";
+                width.Text = "1200";
+                sets.Text = "2";
+                File.WriteAllBytes(requestPath, JsonSerializer.SerializeToUtf8Bytes(phoneRequest));
+                ImportPhoneFile(requestPath);
+            }
+            finally { File.Delete(requestPath); }
+            Require(phoneImage.Source is BitmapSource { PixelWidth: > 1, PixelHeight: > 1 } &&
+                    File.Exists(input.Text) && File.ReadAllBytes(input.Text).AsSpan().SequenceEqual(phoneBytes),
+                "iPhone isteğindeki fotoğraf veya önizleme eksik ya da fotoğraf baytları değişti.");
+            Require(sizes.SelectedItem as string == "36" && extra.Text == "38" && length.Text == "1080" &&
+                    width.Text == "1500" && sets.Text == "1" && generate.IsEnabled && generate.Visibility == Visibility.Visible,
+                "iPhone isteğinin bedenleri, boyu, eni ve takım adedi üretim öncesinde doldurulmadı.");
+            checks.Add("phone-request-fills-fields-without-generating");
             Generate();
             var series = Directory.GetDirectories(output).Where(path => !beforeSeries.Contains(path)).ToArray();
             Require(series.Length == 1, "Yeni seri tek klasörde olmalı.");
@@ -301,6 +360,9 @@ internal static class PhotoMarkerAcceptance
                 Require(resultSize.SelectedItem as string == size.ToString() &&
                         Regex.IsMatch(summary.Text, $@"\bEUR {size}\b"), "Özet seçilen bedene geçmedi.");
                 var folder = Path.Combine(series[0], $"EUR-{size}");
+                using var marker = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "marker.json")));
+                Require(string.Equals(marker.RootElement.GetProperty("photoSha256").GetString(), phoneDigest,
+                        StringComparison.OrdinalIgnoreCase), $"EUR {size} işi iPhone fotoğrafından üretilmedi.");
                 report[$"series{size}MobileSha256"] = CheckMobilePdf(folder);
                 using var pattern = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "kalip.json")));
                 var body = pattern.RootElement.GetProperty("body");
