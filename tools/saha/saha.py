@@ -84,6 +84,22 @@ def check_pdf(path):
             if len(marks) != len(targets) or any(
                     abs(a - b) > 0.25 for a, b in zip(marks, targets)):
                 raise ValueError(f"{fixed} mm kesitinde beklenen {targets}, bulunan {marks}")
+            if horizontal and fixed == 286.25:
+                # Uç tikleri doğru yerde olsa bile aradaki cetvel çizgisi kopuk olabilir.
+                mid = ink_spans(False, 35, 285, 289)
+                if len(mid) != 1:
+                    raise ValueError("Alt cetvelin orta çizgisi eksik veya belirsiz")
+                y = sum(mid[0]) / 2
+                # PatternBriefPDF.swift: alt kenar 282 mm, cetvel bunun 14 pt altında.
+                if abs(y - (282 + 14 / unit)) > 0.25:
+                    raise ValueError("Alt cetvelin yüksekliği hatalı")
+                bar = ink_spans(True, y, 9, 61)
+                if len(bar) != 1 or bar[0][0] > marks[0] or bar[0][1] < marks[1]:
+                    raise ValueError("Alt cetvel çizgisi iki uç arasında kesintisiz olmalı")
+                for x in marks:
+                    tick = ink_spans(False, x, 285, 289)
+                    if len(tick) != 1 or not (tick[0][0] <= fixed < y <= tick[0][1]):
+                        raise ValueError("Alt cetvelin uç işareti çizgiye bağlı olmalı")
             if not horizontal and fixed == 52:
                 # Düşey kesit tek başına kısalmış veya kopuk bir çizgiyi ayıramaz.
                 inner = ink_spans(True, marks[1], 16, 148)

@@ -100,4 +100,4 @@ python -m unittest -v test_saha
 python saha.py telefon.tcad windows.tcad donus.tcad telefon.pdf
 ```
 
-Örnek adları kendi çıktı adlarınızla değiştirin. Referans dosyasını değiştirmeyin. TCAD denetimi yalnız bu örneğin nokta konumlarını (0,01 mm), parça türlerini ve sayısını karşılaştırır. PDF denetimi iPhone çıktısında yedi kesiti (0,25 mm) ve A4 boyutunu kontrol eder. İç çizgi 32 mm ile 82 mm arasında kesintisiz uzanmalı ve 50 mm olmalıdır. Şema, tüm sayfa, ekran görünümü ve fiziksel baskı ayrıca değerlendirilir. Dijital eşikler baskı toleransı değildir.
+Örnek adları kendi çıktı adlarınızla değiştirin. Referans dosyasını değiştirmeyin. TCAD denetimi yalnız bu örneğin nokta konumlarını (0,01 mm), parça türlerini ve sayısını karşılaştırır. PDF denetimi iPhone çıktısında on bir kesiti (0,25 mm) ve A4 boyutunu kontrol eder. İç çizgi 32 mm ile 82 mm arasında kesintisiz uzanmalı ve 50 mm olmalıdır. Alt cetvelin yatay çizgisi de iki uç işareti arasında kesintisiz olmalıdır. Şema, tüm sayfa, ekran görünümü ve fiziksel baskı ayrıca değerlendirilir. Dijital eşikler baskı toleransı değildir.
