@@ -65,6 +65,7 @@ try {
         'Sartoria/agent-harness/cli_anything/sartoria/skirt_fold.py',
         'Sartoria/agent-harness/cli_anything/sartoria/trouser_fold.py',
         'Sartoria/agent-harness/cli_anything/sartoria/trouser_assembly.py',
+        'Sartoria/agent-harness/cli_anything/sartoria/final_cut.py',
         'Sartoria/agent-harness/cli_anything/sartoria/registered_blouse.py',
         'Sartoria/agent-harness/cli_anything/sartoria/registered_quality.py',
         'Sartoria/agent-harness/cli_anything/sartoria/marker_page.py',
