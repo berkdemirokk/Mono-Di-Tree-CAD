@@ -40,8 +40,9 @@ def _copy(p, row, set_no, instance):
     for m in p["marks"]:
         if m.get("text"):
             from .paper_output import label
-            require(code == "S01" and m.get("type") == "text" and m["text"] == m.get("role") == "ÖN"
-                    and len(m["points"]) == 1 and m.get("heightMm") == 6 and not m.get("copyScope"),
+            height = {"S01":6, "J05":5, "J06":5, "J07":5}.get(code)
+            require(height is not None and m.get("type") == "text" and m["text"] == m.get("role") == "ÖN"
+                    and len(m["points"]) == 1 and m.get("heightMm") == height and not m.get("copyScope"),
                     "Desteklenmeyen parça yazısı.")
             # Reflect the sleeve and its anchor. Both printed words read left to right.
             anchor = xy(m["points"][0])
@@ -55,7 +56,7 @@ def _copy(p, row, set_no, instance):
         # Reflection describes geometry, not which face is up on the table.
         # Keep both transformed locations for review, never plot either one.
         if scope == "wearer-left-only" or role == "left-copy-zip-stop":
-            require(code in ("M01", "M02") and role == "left-copy-zip-stop"
+            require(code in ("M01", "M02", "T01", "T02") and role == "left-copy-zip-stop"
                     and scope in (None, "wearer-left-only"), "Yalnız pantolon fermuarı tek kopyaya ayrılabilir.")
             mark.update(copyScope="wearer-left-only",plot=False)
         else:
@@ -139,7 +140,7 @@ def _new_output(out):
     return out
 
 
-def run_marker(photo, size, length_mm, width_mm, sets, sheet, out, *, _in_series=False):
+def run_marker(photo, size, length_mm, width_mm, sets, sheet, out, *, component=None, _in_series=False):
     from .paper_output import render
     require(type(size) is int and size in range(32,63,2) and type(sets) is int and 1<=sets<=10 and
             type(width_mm) is int and 300<=width_mm<=3200, "Beden, adet veya en geçersiz.")
@@ -147,7 +148,8 @@ def run_marker(photo, size, length_mm, width_mm, sets, sheet, out, *, _in_series
     if registered_kind(Path(photo)):
         require(not _in_series, "Kayıtlı model yalnız EUR 36 bedenindedir. Seri kaydedilmedi.")
         require(sheet is None, "Kayıtlı modelin pastalı kendi doğrulanmış kalıp kaydını kullanır.")
-        return run_registered(photo, size, length_mm, width_mm, sets, out)
+        return run_registered(photo, size, length_mm, width_mm, sets, out, component=component)
+    require(component is None, "Bileşen seçimi yalnız kayıtlı takım fotoğrafında kullanılabilir.")
     out = _new_output(out)
     with tempfile.TemporaryDirectory(dir=out.parent,prefix=".pastal-") as tmp:
         base=Path(tmp)

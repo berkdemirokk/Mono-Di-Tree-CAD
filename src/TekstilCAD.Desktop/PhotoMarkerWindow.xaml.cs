@@ -43,6 +43,13 @@ public partial class PhotoMarkerWindow : Window
         };
         EurSize.SelectionChanged += (_, _) => InvalidateResult();
         foreach (var field in new[] { LengthMm, WidthMm, Sets }) field.TextChanged += (_, _) => InvalidateResult();
+        SuitComponent.ItemsSource = new[] { "Ceket", "Pantolon" };
+        SuitComponent.SelectionChanged += (_, _) =>
+        {
+            if (SuitComponent.SelectedIndex >= 0)
+                LengthMm.Text = SuitComponent.SelectedIndex == 0 ? "620" : "1120";
+            InvalidateResult();
+        };
         PhotoPath.TextChanged += (_, _) => UpdatePhoto();
         Closed += (_, _) => { closed = true; pending?.Cancel(); ReleaseTemporaryPhoto(); };
         InvalidateResult();
@@ -152,6 +159,8 @@ public partial class PhotoMarkerWindow : Window
     {
         InvalidateResult();
         string file = PhotoPath.Text;
+        SuitOptions.Visibility = Visibility.Collapsed;
+        SuitComponent.SelectedIndex = -1;
         Photo.Source = null;
         DropPrompt.Visibility = Visibility.Visible;
         FileCaption.Text = "Düz zeminde tek ürün, önden çekim";
@@ -163,6 +172,13 @@ public partial class PhotoMarkerWindow : Window
         try
         {
             Photo.Source = ReadImage(file, 850);
+            // The reviewed two-component source requires a garment choice.
+            // The CLI independently verifies the complete photo and its study.
+            using var source = File.OpenRead(file);
+            if (source.Length == 2224649 &&
+                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(source)).Equals(
+                    "FC6104EBD27192993804A580E9B1FD1FB5B988BCBFA49D00FB169D4EB381880A", StringComparison.Ordinal))
+                SuitOptions.Visibility = Visibility.Visible;
             DropPrompt.Visibility = Visibility.Collapsed;
         }
         catch (Exception ex) when (ex is IOException or NotSupportedException or FormatException or
@@ -321,13 +337,25 @@ public partial class PhotoMarkerWindow : Window
                 sizes.Add(n);
             }
         }
+        string? component = null;
+        if (SuitOptions.Visibility == Visibility.Visible)
+        {
+            component = SuitComponent.SelectedIndex switch { 0 => "ceket", 1 => "pantolon", _ => null };
+            if (component == null) { Report("Pastal için ceket veya pantolon seçin.", true); SuitComponent.Focus(); return; }
+            int expected = component == "ceket" ? 620 : 1120;
+            if (sizes.Count != 1 || size != 36 || length != expected)
+            {
+                Report($"Kayıtlı {component} için EUR 36 ve {expected} mm bitmiş boy girin.", true);
+                return;
+            }
+        }
         int request = revision;
         using var cancellation = pending = new CancellationTokenSource();
         SetBusy(true);
         try
         {
             using var phoneLock = LockPhoneInput(input);
-            var results = await PhotoMarkerJob.RunSeriesAsync(input, sizes.ToArray(), length, width, sets, cancellation.Token);
+            var results = await PhotoMarkerJob.RunSeriesAsync(input, sizes.ToArray(), length, width, sets, cancellation.Token, component);
             if (phoneLock != null && results.Any(r => !string.Equals(r.InputDigest, requestPhotoDigest, StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException("Pastal ve iPhone isteğinin fotoğrafları farklı.");
             if (closed || request != revision) return;
@@ -386,7 +414,9 @@ public partial class PhotoMarkerWindow : Window
                 " Ana kumaş ve astar ayrı paftalarda. Tek kat yerleşim yönünü kesmeden önce kontrol edin." :
                 result.Model == "bluz" ?
                 " Dokuma ve dantel ayrı paftalarda. Bağları verev iplik okuna göre kesin. Yazıcıya gönderilmedi." :
-                result.Model == "olcupantolon" ?
+                result.Model == "ceket" ?
+                " Ana kumaş, dantel ve tela ayrı paftalarda. Kat işaretlerini kontrol edin." :
+                result.Model is "olcupantolon" or "pantolon" ?
                 " Fermuar için giyenin solunu kumaş yüzünde kontrol edin. Yazıcıya gönderilmedi." :
                 " Kumaş katını ve iplik yönünü numunede kontrol edin. Yazıcıya gönderilmedi."));
         }

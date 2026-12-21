@@ -242,11 +242,12 @@ def photo_series(ctx, photo, sizes, length_mm, width_mm, sets, out):
 @click.option("--sets", type=click.IntRange(1,10), default=1, show_default=True)
 @click.option("--sheet", type=click.Path(path_type=Path, file_okay=False, exists=True))
 @click.option("--out", type=click.Path(path_type=Path), required=True)
+@click.option("--component", type=click.Choice(["ceket","pantolon"]), help="Kayıtlı takımın kesilecek bileşeni.")
 @click.pass_context
-def photo_marker(ctx, photo, size, length_mm, width_mm, sets, sheet, out):
+def photo_marker(ctx, photo, size, length_mm, width_mm, sets, sheet, out, component):
     """Fotoğraftan doğrulanmış kaynağa bağlı 1:1 kâğıt pastalı hazırla."""
     from .marker import run_marker
-    result(ctx,run_marker(photo, size, length_mm, width_mm, sets, sheet, out))
+    result(ctx,run_marker(photo, size, length_mm, width_mm, sets, sheet, out, component=component))
 
 
 def run(argv):

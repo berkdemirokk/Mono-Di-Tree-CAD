@@ -390,7 +390,7 @@ def _preview(fitz,folder,job):
                 for mark in _marks(piece):
                     poly = list(map(pt,mark["path"]))
                     inside.append(poly)
-                    dashed = mark["role"] in ("fold","press-line")
+                    dashed = mark["role"] in ("fold","press-line","Bilek katlama hattı")
                     page.draw_polyline(poly,color=edge,width=2*k,
                                        dashes=f"[{7*k} {5*k}] 0" if dashed else None)
                 if piece.get("fold"):

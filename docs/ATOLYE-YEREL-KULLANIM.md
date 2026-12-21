@@ -34,6 +34,12 @@ Bir takımda 7 şablondan 14 parça çıkar. Dokuma paftalarında 11, dantel paf
 
 Kağıtların yazıları her iki paftada da üstten okunur. Numune kesim planında ana kumaşın düzgün yüzü yukarı, astarın düzgün yüzü aşağı bakar. P06-R ve L06-R giyenin sağı, P06-L ve L06-L giyenin soludur. Sol arka ile eşleşen parçayı etiketten kontrol edin. Üst beden ve etekteki drape işaretleri ile astardaki altı teyel üçgeni iç işarettir. Ön izlemede görülen bu işaretleri kesmeyin.
 
+## Dantel kollu ceket ve kloş pantolon
+
+Kayıtlı bordo takım fotoğrafını seçtiğinizde **Takım parçası** alanı açılır. Ceket veya Pantolon seçimi bitmiş boy alanını doldurur. EUR 36 için ceket 620 mm, pantolon kemer üstünden 1120 mm olarak hazırlanır. Bir parçanın pastalını kaydettikten sonra diğerini seçerek ayrı bir iş oluşturabilirsiniz.
+
+Bir ceket için 12 şablondan 21 parça çıkmalıdır. Ana dokuma, desenli dantel ve ince dokuma tela paftalarını ayrı inceleyin. Arka orta ve katlı pervazlar kenara yerleştirilir. Pantolonda 3 şablondan 5 parça çıkar. Fermuar giyenin soluna takılır. İki aynalı kopyadan hangisinin sola geldiğini kumaş yüzünde belirleyin.
+
 ## Kayıtlı kalıp
 
 Kayıtlı kalıp düğmesi yerel arşive bağlanmış üç özgün fotoğrafı tanır. EUR 36 seçin ve ek bedenleri boş bırakın. Özgün dosyayı seçip Kayıtlı kalıp düğmesine basın. Bu yolda ürünün kendi kayıtlı boyu kullanılır. Dosyayı yeniden kaydetmek, kırpmak veya mesajlaşma uygulamasında sıkıştırmak eşleşmeyi bozabilir.

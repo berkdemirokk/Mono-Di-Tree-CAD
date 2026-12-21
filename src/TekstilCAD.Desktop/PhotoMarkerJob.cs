@@ -54,13 +54,15 @@ internal sealed class PhotoMarkerJob
         (await RunSeriesAsync(input, [size], length, width, sets, cancellationToken).ConfigureAwait(false))[0];
 
     public static async Task<PhotoMarkerJob[]> RunSeriesAsync(string input, int[] sizes, int length, int width, int sets,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, string? component = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(input) || !File.Exists(input))
             throw new InvalidDataException("Geçerli bir ürün fotoğrafı seçin.");
         if (sizes is not { Length: >= 1 and <= 16 })
             throw new InvalidDataException("EUR 32–62 aralığında en az bir beden seçin.");
+        if (component is not null && (component is not ("ceket" or "pantolon") || sizes.Length != 1))
+            throw new InvalidDataException("Kayıtlı takım için tek bir bileşen ve beden seçin.");
         sizes = (int[])sizes.Clone();
         if (sizes.Distinct().Count() != sizes.Length)
             throw new InvalidDataException("Aynı bedeni seriye yalnızca bir kez ekleyin.");
@@ -74,7 +76,7 @@ internal sealed class PhotoMarkerJob
         {
             input = Path.GetFullPath(input);
             string folder = NewFolder(sizes[0]);
-            var payload = await InvokeAsync(input, folder, sizes, length, width, sets, timeout.Token).ConfigureAwait(false);
+            var payload = await InvokeAsync(input, folder, sizes, length, width, sets, timeout.Token, component: component).ConfigureAwait(false);
             Result[] results = sizes.Length == 1
                 ? [payload.Deserialize<Result>(Json) ?? throw new InvalidDataException(InvalidResult)]
                 : await ReadSeriesAsync(payload, folder, sizes, timeout.Token).ConfigureAwait(false);
@@ -88,7 +90,7 @@ internal sealed class PhotoMarkerJob
                     data.LengthMm != length || data.WidthMm != width || data.Sets != sets ||
                     data.Mode is not ("saved" or "generated") || data.ProductionApproved != false || data.DeviceSent != false ||
                     string.IsNullOrWhiteSpace(data.Model) || data.Model != results[0].Model || data.PhotoSha256 != results[0].PhotoSha256 ||
-                    data.Templates < 1 || data.Quantity / sets < data.Templates || data.Quantity % sets != 0 ||
+                    (component != null && data.Model != component) || data.Templates < 1 || data.Quantity / sets < data.Templates || data.Quantity % sets != 0 ||
                     data.PlotFiles.Length == 0 || data.PlotFiles.Length != data.LengthsMm.Length)
                     throw new InvalidDataException(InvalidResult);
                 jobs[i] = await VerifyAsync(input, expected, data, timeout.Token).ConfigureAwait(false);
@@ -205,7 +207,7 @@ internal sealed class PhotoMarkerJob
     }
 
     private static async Task<JsonElement> InvokeAsync(string input, string folder, int[] sizes, int length, int width, int sets,
-        CancellationToken token, bool reference = false)
+        CancellationToken token, bool reference = false, string? component = null)
     {
         string? root = Environment.GetEnvironmentVariable("SARTORIA_TOOL_ROOT");
         if (string.IsNullOrWhiteSpace(root)) root = Path.Combine(AppContext.BaseDirectory, "Sartoria");
@@ -230,6 +232,11 @@ internal sealed class PhotoMarkerJob
         foreach (string arg in new[] { "-P", "-B", "-X", "utf8", "-m", "cli_anything.sartoria", "--json", command,
             input, sizes.Length == 1 ? "--size" : "--sizes", string.Join(",", sizes.Select(Number)), "--out", folder })
             start.ArgumentList.Add(arg);
+        if (component != null)
+        {
+            start.ArgumentList.Add("--component");
+            start.ArgumentList.Add(component);
+        }
         if (!reference)
         {
             foreach (string arg in new[] { "--length-mm", Number(length), "--width-mm", Number(width), "--sets", Number(sets) })

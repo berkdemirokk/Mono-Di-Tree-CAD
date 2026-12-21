@@ -87,7 +87,7 @@ def _drawing(page, pieces, palette, bottom):
         for m in p["marks"]:
             if not m.get("plot",True) or m.get("copyScope") or m["role"] == "left-copy-zip-stop":
                 continue
-            dashed = m["role"] in ("fold","press-line")
+            dashed = m["role"] in ("fold","press-line","Bilek katlama hattı")
             page.draw_polyline(project(m["path"]),color=edge,width=.8,dashes="[3 2] 0" if dashed else None)
         if p["fold"]:
             page.draw_polyline(project(p["fold"]),color=INK,width=2.5,dashes="[6 4] 0")
@@ -103,7 +103,7 @@ def _drawing(page, pieces, palette, bottom):
 
 def _material(canvas, job, layout, index, palette):
     pieces = layout["pieces"]
-    model = {"olcupantolon":"Pantolon","duzetek":"Etek","etek":"Kloş etek","bluz":"Dantelli bluz","elbise":"Tek omuz elbise"}.get(job["model"],"Numune")
+    model = {"olcupantolon":"Pantolon","duzetek":"Etek","etek":"Kloş etek","bluz":"Dantelli bluz","elbise":"Tek omuz elbise","ceket":"Dantel kollu ceket","pantolon":"Kloş pantolon"}.get(job["model"],"Numune")
     canvas.text(22,87,f"{model}   /   EUR {job['size']}   /   {job['sets']} set",16,TEAL,True)
     canvas.text(398,87,f"Pastal {index:02}",14,SLATE,True,right=True)
     canvas.text(22,124,layout["material"],27,INK,True)

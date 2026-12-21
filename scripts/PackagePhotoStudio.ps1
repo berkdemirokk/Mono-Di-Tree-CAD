@@ -68,6 +68,7 @@ try {
         'Sartoria/agent-harness/cli_anything/sartoria/registered_quality.py',
         'Sartoria/agent-harness/cli_anything/sartoria/registered_marker.py',
         'Sartoria/agent-harness/cli_anything/sartoria/registered_dress_quality.py',
+        'Sartoria/agent-harness/cli_anything/sartoria/registered_suit_quality.py',
         'Sartoria/runtime/python-site/click/__init__.py','Sartoria/runtime/pdf-site/pymupdf/__init__.py') {
         if (!(Test-Path -LiteralPath (Join-Path $app $file) -PathType Leaf)) { throw "Missing $file" }
     }

@@ -18,24 +18,44 @@ class _Study:
     kind: str
     label: str
     copies: dict[str, int]
+    length_path: tuple[str, ...]
+
+    def length_mm(self, entry):
+        value = entry["measurements"][self.kind]
+        for key in self.length_path:
+            value = value[key]
+        return value * 10
 
 
 # Route by content even if the catalogue has moved. A known photo must fail
 # closed if its supporting records can no longer be verified.
 _STUDIES = {
-    "c630c1f0ab699eea714ba52fd9f61be4b22865e6f3c4800a960d63042e45877a":
+    "c630c1f0ab699eea714ba52fd9f61be4b22865e6f3c4800a960d63042e45877a": (
         _Study("bluz", "Dantelli bağlamalı bluz",
-               {"B01": 2, "B02": 1, "S01": 2, "L01": 2, "L02": 1, "T01": 4, "C01": 2}),
-    "08b9af54d835f332fbafd1232eb1edb8d2f5259bb901b67b1519f3869ba6b1a5":
+               {"B01": 2, "B02": 1, "S01": 2, "L01": 2, "L02": 1, "T01": 4, "C01": 2},
+               ("sampleTargetsCm", "length")),
+    ),
+    "08b9af54d835f332fbafd1232eb1edb8d2f5259bb901b67b1519f3869ba6b1a5": (
         _Study("elbise", "Tek omuzlu elbise",
-               {f"{layer}{n:02}": 2 if n == 6 else 1 for layer in "PL" for n in range(1, 8)}),
+               {f"{layer}{n:02}": 2 if n == 6 else 1 for layer in "PL" for n in range(1, 8)},
+               ("approvedLengthCm",)),
+    ),
+    "fc6104ebd27192993804a580e9b1fd1fb5b988bcbfa49d00fb169d4eb381880a": (
+        _Study("ceket", "Kuplu dantel kollu ceket",
+               {f"J{n:02}": 1 if n in (3, 9, 11) else 2 for n in range(1, 13)},
+               ("sampleTargetsCm", "verticalLength")),
+        _Study("pantolon", "Kloş pantolon", {"T01": 2, "T02": 2, "T03": 1},
+               ("interpretedCm", "sideAlongSeamIncludingBand")),
+    ),
 }
 _FACE_PLAN = "cb0b33caffb92848e3a07afdf957f416f1cb7933a2492eadf70650a100ed197b"
 
 
 def registered_kind(photo):
-    study = _STUDIES.get(core.digest(_local(photo, limit=36)))
-    return study.kind if study else None
+    family = _STUDIES.get(core.digest(_local(photo, limit=36)))
+    if not family:
+        return None
+    return family[0].kind if len(family) == 1 else "takim"
 
 
 def is_blouse(photo):
@@ -49,9 +69,12 @@ def is_dress(photo):
 def _copy_study(batch, stage, folder, body, stamp, study, targets):
     """Keep the exact sheet bytes and CAD identifiers produced by run_reference."""
     require(batch["match"] == "exact_sha256" and batch["photoSha256"] == stamp
-            and batch["body"] == body and len(batch["jobs"]) == 1,
+            and batch["body"] == body
+            and [r["model"] for r in batch["jobs"]] == [s.kind for s in _STUDIES[stamp]],
             "Çizim, kayıtlı fotoğrafla eşleşmiyor.")
-    row = batch["jobs"][0]
+    # Both suit studies were verified together. Only the explicitly selected
+    # study's own receipt, sheet and CAD review may leave the staging directory.
+    row = next(r for r in batch["jobs"] if r["model"] == study.kind)
     sheet = _local(row["folder"], folder=True)
     require(sheet.parent == stage and row["model"] == study.kind and row["size"] == 36
             and row["lengthMm"] == targets[3] and row["status"] == "review_only",
@@ -72,7 +95,10 @@ def _copy_study(batch, stage, folder, body, stamp, study, targets):
         require(core.digest(folder / name) == expected, f"Pafta kaynağı değişti: {name}")
 
     pattern, review = _read(folder / "kalip.json"), _read(folder / "review.json")
-    require(pattern["studyId"] == row["studyId"] and pattern["body"] == body
+    require(record["kind"] == pattern["kind"] == review["model"] == study.kind
+            and record["size"] == pattern["size"] == review["size"] == 36
+            and record["options"] == pattern["params"] and pattern["params"]["lengthMm"] == targets[3]
+            and pattern["studyId"] == row["studyId"] and pattern["body"] == body
             and review["reviewSha256"] == row["reviewSha256"]
             and review["manifestSha256"] == row["manifestSha256"]
             and review["sha256"] == {"json": sources["kalip.json"], "dxf": sources["kalip.dxf"]}
@@ -91,15 +117,15 @@ def _copy_study(batch, stage, folder, body, stamp, study, targets):
     return pattern, review, sources, hashes
 
 
-def _photo_record(entry, body, stamp, revision, catalogue, study, length_mm):
+def _photo_record(entry, body, stamp, pattern, catalogue, study):
     # Carry the evidence identities, not private paths or paths into the temporary study.
     return dict(schema=1, match="exact_sha256", photoSha256=stamp, catalogSha256=catalogue,
-                reference=entry["reference"], body=body, drawingId=revision,
+                reference=entry["reference"], body=body, drawingId=pattern["studyId"],
                 evidenceRecords=[dict(field=e["field"], sha256=e["sha256"]) for e in entry["evidenceRecords"]],
                 measurements=entry["measurements"], details=entry["details"], limits=entry["limits"],
                 trace=dict(inputSha256=stamp),
                 decision=dict(kind=study.kind, label=study.label, size=36, row=body,
-                              inputs=dict(lengthMm=length_mm), lengthSource="registered",
+                              inputs=pattern["params"], lengthSource="registered",
                               bodyFromImage=False, fitApproved=False),
                 physicalFit=False, nativeVerified=False, productionApproved=False, deviceSent=False)
 
@@ -170,7 +196,7 @@ def run_dress(photo, size, length_mm, width_mm, sets, out):
     return run_registered(photo, size, length_mm, width_mm, sets, out, _expected="elbise")
 
 
-def run_registered(photo, size, length_mm, width_mm, sets, out, *, _expected=None):
+def run_registered(photo, size, length_mm, width_mm, sets, out, component=None, *, _expected=None):
     from .marker import _layouts, _new_output, _write
     from .marker_quality import build_report
     from .mobile_paper import make_mobile_pdf
@@ -179,9 +205,17 @@ def run_registered(photo, size, length_mm, width_mm, sets, out, *, _expected=Non
 
     photo = _local(photo, limit=36)
     stamp = core.digest(photo)
-    study = _STUDIES.get(stamp)
-    require(study and _expected in (None, study.kind), "Kayıtlı modelin özgün fotoğrafı gerekli.")
+    family = _STUDIES.get(stamp)
+    require(family, "Kayıtlı modelin özgün fotoğrafı gerekli.")
+    if len(family) > 1:
+        study = next((s for s in family if s.kind == component), None)
+        require(study, "Bu takım için ceket veya pantolon seçin.")
+    else:
+        require(component in (None, ""), "Parça seçimi yalnız kayıtlı takım için kullanılabilir.")
+        study = family[0]
+    require(_expected in (None, study.kind), "Fotoğraf seçilen modele ait değil.")
     kind = study.kind
+    selection = {"component": kind} if len(family) > 1 else {}
     targets = _TARGETS[kind]
     require(type(size) is int and size == 36 and type(length_mm) is int and length_mm == targets[3],
             f"Kayıtlı {kind} yalnız EUR 36 ve {targets[3]} mm numune boyuna bağlı.")
@@ -190,11 +224,9 @@ def run_registered(photo, size, length_mm, width_mm, sets, out, *, _expected=Non
     require(settings.CONFIGURED, "Kayıtlı yerel atölye gerekli.")
     root = _local(settings.WORKSPACE, folder=True)
     entry, body, dependencies, resolved, catalog = _resolve(photo, size, root)
-    require(stamp == resolved and entry["kinds"] == [kind], "Kayıtlı tasarım fotoğraftan farklı.")
-    measurement = entry["measurements"][kind]
-    length_cm = (measurement["approvedLengthCm"] if kind == "elbise"
-                 else measurement["sampleTargetsCm"]["length"])
-    require(length_cm * 10 == length_mm, "Numune boyu kayıtlı ölçüden farklı.")
+    require(stamp == resolved and entry["kinds"] == [s.kind for s in family],
+            "Kayıtlı tasarım fotoğraftan farklı.")
+    require(study.length_mm(entry) == length_mm, "Numune boyu kayıtlı ölçüden farklı.")
     if kind == "elbise":
         face_plan, pairs = _face_plan(root, dependencies)
     target = Path(out).expanduser()
@@ -217,8 +249,10 @@ def run_registered(photo, size, length_mm, width_mm, sets, out, *, _expected=Non
             path = _local(root / name, limit=64)
             require(path.is_relative_to(root) and dependencies.setdefault(path, expected) == expected,
                     "Çizim için kullanılan kaynaklar tutarsız.")
-        _write(folder / "fotograf.json",
-               _photo_record(entry, body, stamp, pattern["studyId"], _CATALOG, study, length_mm))
+        receipt = _photo_record(entry, body, stamp, pattern, _CATALOG, study)
+        if selection:
+            receipt.update(selection, manifestSha256=sources["kayit.json"])
+        _write(folder / "fotograf.json", receipt)
         sources["fotograf.json"] = core.digest(folder / "fotograf.json")
 
         layouts = _layouts(pattern, review, sets, width_mm, folder, base)
@@ -233,7 +267,7 @@ def run_registered(photo, size, length_mm, width_mm, sets, out, *, _expected=Non
                    inputMode="saved", sourceLength="registered", referenceMatch="exact_sha256",
                    catalogSha256=_CATALOG, photoSha256=stamp, sources=sources,
                    reviewMetadataSha256=verified["review.json"], physicalFit=False,
-                   nativeVerified=False, productionApproved=False, deviceSent=False)
+                   nativeVerified=False, productionApproved=False, deviceSent=False, **selection)
         if kind == "elbise":
             _dress_layouts(pattern, layouts, pairs)
             job.update(facePlan=face_plan, physicalFaceVerified=False)
@@ -272,4 +306,5 @@ def run_registered(photo, size, length_mm, width_mm, sets, out, *, _expected=Non
                 sets=sets, templates=targets[0], quantity=len(copies), photoSha256=stamp, mode=job["inputMode"],
                 files={k: str(out / v) for k, v in outputs.items()},
                 plotFiles=[str(out / page["plt"]) for page in layouts],
-                lengthsMm=[page["lengthMm"] for page in layouts], productionApproved=False, deviceSent=False)
+                lengthsMm=[page["lengthMm"] for page in layouts], productionApproved=False, deviceSent=False,
+                **selection)

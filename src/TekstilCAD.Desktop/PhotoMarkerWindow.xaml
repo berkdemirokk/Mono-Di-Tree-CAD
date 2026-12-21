@@ -118,6 +118,11 @@
      <StackPanel x:Name="Settings" Grid.Row="3">
       <Border Height="1" Background="{DynamicResource Studio.Border}" Margin="0,10,0,14"/>
       <TextBlock Text="Pastal ayarları" Style="{StaticResource Lead}" Margin="0,0,0,12"/>
+      <StackPanel x:Name="SuitOptions" Visibility="Collapsed" Margin="0,0,0,8">
+       <TextBlock Text="Takım parçası" Style="{StaticResource Hint}"/>
+       <ComboBox x:Name="SuitComponent" Height="36" AutomationProperties.Name="Takım parçası"
+                 ToolTip="Ceket 620 mm, pantolon 1120 mm. Her parça ayrı bir pastal oluşturur."/>
+      </StackPanel>
       <Grid>
        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
        <Grid.RowDefinitions><RowDefinition Height="23"/><RowDefinition Height="47"/><RowDefinition Height="23"/><RowDefinition Height="42"/></Grid.RowDefinitions>

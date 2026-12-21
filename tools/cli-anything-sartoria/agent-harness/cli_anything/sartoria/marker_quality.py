@@ -668,7 +668,8 @@ def build_report(job, folder):
 
     from . import registered_quality as blouse
     from . import registered_dress_quality as dress
-    registered = {"bluz":blouse,"elbise":dress}.get(job.get("model"))
+    from . import registered_suit_quality as suit
+    registered = {"bluz":blouse,"elbise":dress,"ceket":suit,"pantolon":suit}.get(job.get("model"))
 
     def source(name):
         if name not in sources:
@@ -916,8 +917,8 @@ def build_report(job, folder):
         return "blocked", "PLT iki eksende 100 mm. Cihaz profili ve fiziksel ölçek açık."
 
     def closure(pattern, items, evidence):
-        if registered is dress:
-            return dress.closure(pattern,items,evidence)
+        if registered in (dress,suit):
+            return registered.closure(pattern,items,evidence)
         if registered is blouse:
             return "not_run","Bluzda dikilen pens veya drape tanımlı değil. Lastikli kanalın toplanması provada ölçülür."
         return _closure_report(pattern,evidence)
