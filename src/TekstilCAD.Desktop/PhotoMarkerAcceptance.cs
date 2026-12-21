@@ -414,6 +414,55 @@ internal static class PhotoMarkerAcceptance
                 checks.Add("failed-job-no-stale-actions");
             }
             finally { File.Delete(brokenPhoto); }
+
+            string? reference = Environment.GetEnvironmentVariable("SARTORIA_TEST_REFERENCE");
+            if (!string.IsNullOrWhiteSpace(reference))
+            {
+                Require(File.Exists(reference), "SARTORIA_TEST_REFERENCE özgün bluz fotoğrafı olmalı.");
+                var existing = Directory.GetDirectories(output).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var beforePhoto = ProjectStorage.CaptureVersion(reference);
+                var previous = studio.Document;
+                Exception? openError = null;
+                int reads = 0;
+                studio.BeforeProjectReadForVerification = () => Interlocked.Increment(ref reads);
+                studio.ProjectOpenErrorForVerification = error => openError = error;
+                studio.ConfirmOpenDiscardForVerification = () => (true, false);
+
+                void CheckNoPastal()
+                {
+                    CheckActions(false);
+                    Require(resultSize.Items.Count == 0 && !Find<Button>(window, "Zoom").IsEnabled &&
+                            Find<Button>(window, "Quality").Visibility != Visibility.Visible,
+                        "Kayıtlı bluz açıkken önceki pastal seçilebilir durumda.");
+                }
+
+                input.Text = Path.GetFullPath(reference);
+                sizes.SelectedItem = "36";
+                Layout(window, 1200, 800);
+                CheckNoPastal();
+                var button = Find<Button>(window, "OpenReference");
+                var caption = button.Content as string ?? string.Join(" ",
+                    DesktopVerification.Descendants<TextBlock>(button).Select(text => text.Text));
+                Require(caption.Contains("Kayıtlı kalıp", StringComparison.Ordinal) &&
+                        AutomationProperties.GetName(button) == "Kayıtlı kalıbı CAD’de aç",
+                    "Kayıtlı kalıp düğmesinin etiketi veya erişilebilir adı eksik.");
+                Click(button);
+                WaitFor(() => openError != null || !ReferenceEquals(studio.Document, previous),
+                    "Kayıtlı bluz fotoğrafının kalıbı CAD’e aktarılmadı.");
+                window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                if (openError != null) throw new InvalidOperationException("Bluz kalıbı açılamadı.", openError);
+                Require(reads == 1 && !markerClosed && studio.CurrentPhotoMarker == window &&
+                        !Application.Current.Windows.Cast<Window>().Any(item => item.IsVisible),
+                    "Kayıtlı kalıp tek bir gizli CAD açılışıyla yüklenmedi.");
+                CheckNoPastal();
+                var added = Directory.GetDirectories(output).Where(path => !existing.Contains(path)).ToArray();
+                Require(added.Length == 1, "Kayıtlı bluz için tek bir yeni çalışma klasörü bekleniyordu.");
+                CheckBlouseCopy(studio, added[0], beforePhoto);
+                Require(Equals(beforePhoto, ProjectStorage.CaptureVersion(reference)), "Özgün bluz fotoğrafı değişti.");
+                report["referenceFolder"] = added[0];
+                report["referenceStatus"] = status.Text;
+                checks.Add("registered-blouse-opens-editable-cut-and-net");
+            }
             report["ok"] = true;
         }
         catch (Exception error)
@@ -435,6 +484,63 @@ internal static class PhotoMarkerAcceptance
             studio?.Close();
         }
         return (bool)report["ok"] ? 0 : 1;
+    }
+
+    private static void CheckBlouseCopy(MainWindow studio, string folder, ProjectFileVersion photo)
+    {
+        string FindFile(string name) => Directory.EnumerateFiles(folder, name, SearchOption.AllDirectories).Single();
+        var original = FindFile("review.tcad");
+        using var manifest = JsonDocument.Parse(File.ReadAllBytes(FindFile("reference.json")));
+        var result = manifest.RootElement;
+        var job = result.GetProperty("jobs").EnumerateArray().Single();
+        Require(result.GetProperty("match").GetString() == "exact_sha256" && photo.Sha256 != null &&
+                string.Equals(result.GetProperty("photoSha256").GetString(), photo.Sha256, StringComparison.OrdinalIgnoreCase) &&
+                result.GetProperty("deviceSent").ValueKind == JsonValueKind.False &&
+                result.GetProperty("physicalFit").ValueKind == JsonValueKind.False &&
+                result.GetProperty("productionApproved").ValueKind == JsonValueKind.False &&
+                job.GetProperty("model").GetString() == "bluz" && job.GetProperty("size").GetInt32() == 36 &&
+                string.Equals(job.GetProperty("reviewSha256").GetString(), ProjectStorage.CaptureVersion(original).Sha256,
+                    StringComparison.OrdinalIgnoreCase),
+            "Kayıtlı fotoğraf ile açılan bluz kalıbının kimlikleri veya numune durumu uyuşmuyor.");
+        using var pattern = JsonDocument.Parse(File.ReadAllBytes(FindFile("kalip.json")));
+        using var review = JsonDocument.Parse(File.ReadAllBytes(FindFile("review.json")));
+        var sheet = pattern.RootElement;
+        var document = studio.Document;
+        Require(sheet.GetProperty("kind").GetString() == "bluz" && sheet.GetProperty("size").GetInt32() == 36 &&
+                sheet.GetProperty("params").GetProperty("lengthMm").GetDouble() == 700 &&
+                sheet.GetProperty("productionApproved").ValueKind == JsonValueKind.False &&
+                document.Name.Contains("bluz", StringComparison.OrdinalIgnoreCase) &&
+                TekstilCAD.Core.DocumentSession.ContentEquals(document, ProjectStorage.Load(original)),
+            "CAD’deki kalıp, kayıtlı EUR 36 bluzun yeni inceleme kopyasıyla uyuşmuyor.");
+        const System.Reflection.BindingFlags fields =
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        Require(typeof(MainWindow).GetField("filePath", fields)!.GetValue(studio) == null &&
+                typeof(MainWindow).GetField("fileVersion", fields)!.GetValue(studio) == null,
+            "Bluzun ilk kaydında dosya adını kullanıcı seçmeli.");
+
+        var cuts = document.Pieces.Where(p => p.Closed).ToArray();
+        var nets = document.Pieces.Where(p => !p.Closed && p.Name.EndsWith(" · NET", StringComparison.Ordinal)).ToArray();
+        Require(cuts.Length == 7 && nets.Length == 7 && cuts.Sum(p => p.Metadata?.Quantity ?? 0) == 14 &&
+                cuts.Sum(p => p.Notches?.Count ?? 0) == 22, "Bluzun kesim, NET, adet veya çıt sayısı değişti.");
+        var rows = review.RootElement.GetProperty("pieces").EnumerateArray().ToDictionary(p => p.GetProperty("id").GetString()!);
+        var sources = sheet.GetProperty("pieces").EnumerateArray().ToDictionary(p => p.GetProperty("id").GetString()!);
+        foreach (string code in new[] { "B01", "B02", "S01", "L01", "L02", "T01", "C01" })
+        {
+            var row = rows[code];
+            var source = sources[code];
+            var cut = cuts.Single(p => p.Id == row.GetProperty("tcadId").GetGuid());
+            var net = nets.Single(p => p.Id == row.GetProperty("helperIds")[0].GetGuid());
+            var offset = row.GetProperty("translationMm");
+            TekstilCAD.Core.Point2 Placed(JsonElement xy) =>
+                new(xy[0].GetDouble() + offset[0].GetDouble(), xy[1].GetDouble() + offset[1].GetDouble());
+            Require(cut.Name.StartsWith(code + " · " + source.GetProperty("name").GetString() + " · ", StringComparison.Ordinal) &&
+                    cut.Metadata is { Role: "Kesim", Size: "36" } &&
+                    cut.Metadata.Quantity == source.GetProperty("quantity").GetInt32() &&
+                    net.Name == code + " · NET" && net.Metadata is { Role: "Yardımcı", Size: "36" } &&
+                    cut.Points.SequenceEqual(source.GetProperty("cut").EnumerateArray().SkipLast(1).Select(Placed)) &&
+                    net.Points.SequenceEqual(source.GetProperty("net").EnumerateArray().Select(Placed)),
+                $"Bluzun {code} etiketi, kesim yolu veya NET hattı kaynakla eşleşmiyor.");
+        }
     }
 
     private static void CheckProjectDirectoryFallback()
