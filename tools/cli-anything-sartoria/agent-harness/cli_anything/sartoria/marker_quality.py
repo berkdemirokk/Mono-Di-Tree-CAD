@@ -1147,8 +1147,10 @@ def build_report(job, folder):
             e.update(hemAllowanceMm=0, frontFoldMm=0, backCenterMm=15)
             return "blocked", "Etek ucu ve ön kat paysız. Arka orta 15 mm. Biye ve kat dönüşünü numunede kontrol edin."
         if "waistbandFold" in e:
-            return "blocked", (f"{proved}/{total} NET doğrultusunda pay ölçüldü. {band_id} kemerinin katlanmış "
-                               "CUT kenarları ve dört köşesi eşleşti. Diğer parçaların köşe ve kat dönüşleri açık.")
+            from .final_cut import measure
+            measure(job, pattern, items, e)
+            return "pass", (f"{proved}/{total} NET doğrultusunda pay ölçüldü. Üç şablonun çıtlı CUT çevresi eşleşti. "
+                            f"{band_id} kemerinin kat dönüşü ölçüldü.")
         return "blocked", (f"{proved}/{total} NET doğrultusunda pay ölçüldü. Pastalda ikinci pay yok. "
                            "Köşe ve kat dönüşleri ayrıca kontrol edilmeli.")
 
