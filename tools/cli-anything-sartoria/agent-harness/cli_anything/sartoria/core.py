@@ -31,7 +31,7 @@ def digest(path):
 
 
 def backend(action, path, *args):
-    if action not in ("inspect", "report", "preview"):
+    if action not in ("inspect", "report", "preview", "paper-layout"):
         raise ValueError("Desteklenmeyen işlem.")
     if not DLL.is_file() or not DOTNET.is_file():
         raise RuntimeError("SartoriaBridge veya .NET kurulumu eksik.")

@@ -17,6 +17,7 @@ try
         ["inspect", var path] => Inspect(path, null),
         ["inspect", var path, var unit] => Inspect(path, unit),
         ["report", var path] => Report(path),
+        ["paper-layout", var path] => ArrangePaper(path),
         ["preview", var path, var text] => Preview(path, text, null),
         ["preview", var path, var text, var id] => Preview(path, text, id),
         _ => throw new ArgumentException("inspect PATH [mm|cm|in] | report PATH | preview PATH TEXT [PIECE_ID]")
@@ -36,6 +37,42 @@ void Write(object result)
     using var output = Console.OpenStandardOutput();
     output.Write(bytes);
     output.WriteByte(10);
+}
+
+// One input contour per actual paper copy. The photo adapter has already
+// expanded quantities, aligned grain and separated material/fold groups.
+static object ArrangePaper(string path)
+{
+    if (new FileInfo(path).Length > 16 * 1024 * 1024)
+        throw new InvalidDataException("Pastal isteği çok büyük.");
+    using var input = JsonDocument.Parse(File.ReadAllBytes(path));
+    var request = input.RootElement;
+    var width = request.GetProperty("width").GetInt32();
+    var copies = request.GetProperty("copies");
+    if (width is < 300 or > 3200 || copies.GetArrayLength() is < 1 or > 256)
+        throw new InvalidDataException("Pastal eni veya parça adedi desteklenmiyor.");
+    var pieces = new List<PatternPiece>();
+    foreach (var copy in copies.EnumerateArray())
+    {
+        var points = copy.GetProperty("points").EnumerateArray()
+            .Select(p => new Point2(p[0].GetDouble(), p[1].GetDouble())).ToList();
+        pieces.Add(new PatternPiece { Id = copy.GetProperty("id").GetGuid(),
+            Name = $"Kopya {pieces.Count+1}", Points = points, Closed = true });
+    }
+    var plan = TekstilCAD.Nesting.NestingEngine.Arrange(pieces, width, gap: 8, edgeMargin: 12);
+    var byId = plan.Layout.Pieces.ToDictionary(p => p.Id);
+    var placements = pieces.Select(original =>
+    {
+        var output = byId[original.Id];
+        var dx = output.Points[0].X - original.Points[0].X;
+        var dy = output.Points[0].Y - original.Points[0].Y;
+        if (output.Points.Count != original.Points.Count ||
+            original.Points.Where((pt,i) => Math.Abs(pt.X+dx-output.Points[i].X) > 1e-6 ||
+                Math.Abs(pt.Y+dy-output.Points[i].Y) > 1e-6).Any())
+            throw new InvalidDataException("Yerleşimde kontur değişti.");
+        return new { original.Id, dx, dy };
+    }).ToArray();
+    return new { placements, plan.UsedLength, plan.UtilizationPercent };
 }
 
 static ProjectLoadResult ReadProject(string path)

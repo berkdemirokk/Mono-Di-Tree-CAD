@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.cs" />
+    <ProjectReference Include="../../../src/TekstilCAD.Nesting/TekstilCAD.Nesting.csproj" />
     <ProjectReference Include="../../../src/TekstilCAD.FileFormats/TekstilCAD.FileFormats.csproj" />
   </ItemGroup>
 </Project>

@@ -202,6 +202,21 @@ def sample(ctx,model,sizes,values):
     result(ctx,draw(api.WORKSPACE,model,list(sizes),list(values)))
 
 
+@cli.command("photo-marker")
+@click.argument("photo", type=click.Path(path_type=Path))
+@click.option("--size", type=click.IntRange(32,62), required=True)
+@click.option("--length-mm", type=click.IntRange(200,2000), required=True)
+@click.option("--width-mm", type=click.IntRange(300,3200), required=True)
+@click.option("--sets", type=click.IntRange(1,10), default=1, show_default=True)
+@click.option("--sheet", type=click.Path(path_type=Path, file_okay=False, exists=True))
+@click.option("--out", type=click.Path(path_type=Path), required=True)
+@click.pass_context
+def photo_marker(ctx, photo, size, length_mm, width_mm, sets, sheet, out):
+    """Fotoğraftan doğrulanmış kaynağa bağlı 1:1 kâğıt pastalı hazırla."""
+    from .marker import run_marker
+    result(ctx,run_marker(photo, size, length_mm, width_mm, sets, sheet, out))
+
+
 def run(argv):
     json_mode="--json" in argv
     if json_mode:
