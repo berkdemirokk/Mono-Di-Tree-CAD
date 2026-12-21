@@ -190,7 +190,10 @@ def run_series(photo, sizes, length_mm, width_mm, sets, out):
         jobs = []
         for size in sizes:
             name = f"EUR-{size}"
-            row = run_marker(photo, size, length_mm, width_mm, sets, None, stage / name, _in_series=True)
+            try:
+                row = run_marker(photo, size, length_mm, width_mm, sets, None, stage / name, _in_series=True)
+            except ValueError as error:
+                raise ValueError(f"EUR {size} · {error} Seri kaydedilmedi.") from error
             if jobs:
                 require(row["photoSha256"] == jobs[0]["photoSha256"] and row["model"] == jobs[0]["model"],
                         "Seri sırasında fotoğraf veya model değişti.")
