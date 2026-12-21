@@ -12,6 +12,10 @@ internal sealed class PhotoMarkerJob
 {
     public required int Size { get; init; }
     public required string ReviewDigest { get; init; }
+    public required string PreviewDigest { get; init; }
+    public required IReadOnlyDictionary<string, string> Digests { get; init; }
+    public required string Input { get; init; }
+    public required string InputDigest { get; init; }
     public required int Templates { get; init; }
     public required int Quantity { get; init; }
     public required string Model { get; init; }
@@ -29,9 +33,10 @@ internal sealed class PhotoMarkerJob
         Dictionary<string, string> Files, string[] PlotFiles, int[] LengthsMm);
     private sealed record Report(int Schema, string Status, int Size, int LengthMm, int WidthMm, int Sets,
         string Model, string InputMode, int Templates, int Quantity, bool? ProductionApproved, bool? DeviceSent,
-        bool? PhysicalFit, string PhotoSha256, string PdfSha256, string MobileSha256, Dictionary<string, string> Sources, Layout[] Layouts);
+        bool? PhysicalFit, string PhotoSha256, string PdfSha256, string MobileSha256, string PreviewSha256, string ReviewMetadataSha256,
+        Dictionary<string, string> Sources, Layout[] Layouts);
     private sealed record Review(string Status, bool ProductionApproved, string Model, int Size, int Templates,
-        int Quantity, string ReviewSha256);
+        int Quantity, string ReviewSha256, Dictionary<string, string> Sha256);
     private sealed record Layout(string Plt, string PltSha256, int WidthMm, int LengthMm, JsonElement Pieces);
 
     private static readonly JsonSerializerOptions Json = new()
@@ -249,8 +254,21 @@ internal sealed class PhotoMarkerJob
         await using var reviewStream = File.OpenRead(CheckFile(folder, "review.json"));
         var review = await JsonSerializer.DeserializeAsync<Review>(reviewStream, Json, token).ConfigureAwait(false);
         if (review is not { Status: "review_only", ProductionApproved: false } || review.Model != data.Model ||
-            review.Size != data.Size || review.Templates != data.Templates || review.Quantity != data.Quantity / data.Sets)
+            review.Size != data.Size || review.Templates != data.Templates || review.Quantity != data.Quantity / data.Sets ||
+            review.Sha256 == null || report.Sources == null ||
+            review.Sha256.GetValueOrDefault("json") != report.Sources.GetValueOrDefault("kalip.json") ||
+            review.Sha256.GetValueOrDefault("dxf") != report.Sources.GetValueOrDefault("kalip.dxf"))
             throw new InvalidDataException(InvalidResult);
+        var digests = new Dictionary<string, string>
+        {
+            ["pastal.png"] = report.PreviewSha256, ["review.json"] = report.ReviewMetadataSha256,
+            ["telefon.pdf"] = report.MobileSha256, ["pastal.pdf"] = report.PdfSha256,
+            ["review.tcad"] = review.ReviewSha256
+        };
+        stream.Position = 0;
+        digests["marker.json"] = Convert.ToHexString(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false));
+        await VerifyHashAsync(files["preview"], report.PreviewSha256, token).ConfigureAwait(false);
+        await VerifyHashAsync(reviewStream.Name, report.ReviewMetadataSha256, token).ConfigureAwait(false);
         await VerifyHashAsync(input, report.PhotoSha256, token).ConfigureAwait(false);
         await VerifyHashAsync(files["mobile"], report.MobileSha256, token).ConfigureAwait(false);
         await VerifyHashAsync(files["pdf"], report.PdfSha256, token).ConfigureAwait(false);
@@ -258,6 +276,7 @@ internal sealed class PhotoMarkerJob
         foreach (string source in new[] { "kalip.json", "kalip.dxf", "kayit.json", "fotograf.json" })
         {
             if (!report.Sources.TryGetValue(source, out string? hash)) throw new InvalidDataException(InvalidResult);
+            digests[source] = hash;
             await VerifyHashAsync(CheckFile(folder, source), hash, token).ConfigureAwait(false);
         }
         var plots = new string[report.Layouts.Length];
@@ -270,6 +289,7 @@ internal sealed class PhotoMarkerJob
                 page.LengthMm != data.LengthsMm[i] || page.Pieces.ValueKind != JsonValueKind.Array || page.Pieces.GetArrayLength() == 0)
                 throw new InvalidDataException(InvalidResult);
             quantity += page.Pieces.GetArrayLength();
+            digests[name] = page.PltSha256;
             plots[i] = CheckFile(folder, name);
             if (!string.Equals(plots[i], data.PlotFiles[i], PathComparison)) throw new InvalidDataException(InvalidResult);
             await VerifyHashAsync(plots[i], page.PltSha256, token).ConfigureAwait(false);
@@ -278,8 +298,17 @@ internal sealed class PhotoMarkerJob
         return new PhotoMarkerJob
         {
             Size = data.Size, Templates = data.Templates, Quantity = data.Quantity, Model = data.Model, InputMode = data.Mode,
+            Input = input, InputDigest = report.PhotoSha256, Digests = digests, PreviewDigest = report.PreviewSha256,
             ReviewDigest = review.ReviewSha256, Folder = folder, Files = files, PlotFiles = plots, LengthsMm = data.LengthsMm
         };
+    }
+
+    public async Task RecheckAsync()
+    {
+        CheckFolder(Folder);
+        await VerifyHashAsync(Input, InputDigest, CancellationToken.None).ConfigureAwait(false);
+        foreach (var (name, digest) in Digests)
+            await VerifyHashAsync(CheckFile(Folder, name), digest, CancellationToken.None).ConfigureAwait(false);
     }
 
     private static async Task VerifyHashAsync(string path, string expected, CancellationToken token)

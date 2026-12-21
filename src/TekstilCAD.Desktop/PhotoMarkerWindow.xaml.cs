@@ -110,9 +110,16 @@ public partial class PhotoMarkerWindow : Window
 
     private void CancelWork(object sender, RoutedEventArgs e) => pending?.Cancel();
 
-    private static BitmapImage ReadImage(string file, int longest)
+    private static BitmapImage ReadImage(string file, int longest, string? digest = null)
     {
         using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (digest != null)
+        {
+            string current = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+            if (!string.Equals(current, digest, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Önizleme değişti.");
+            stream.Position = 0;
+        }
         if (stream.Length > 48 * 1024 * 1024) throw new InvalidDataException("Fotoğraf çok büyük.");
         var source = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
         if ((long)source.PixelWidth * source.PixelHeight > 60000000) throw new InvalidDataException("Çözünürlük çok yüksek.");
@@ -260,7 +267,7 @@ public partial class PhotoMarkerWindow : Window
         var result = series[ResultSize.SelectedIndex];
         try
         {
-            Preview.Source = ReadImage(result.Files["preview"], 2200);
+            Preview.Source = ReadImage(result.Files["preview"], 2200, result.PreviewDigest);
             job = result;
             SetActions(true);
             Quality.Visibility = Visibility.Visible;
@@ -301,9 +308,34 @@ public partial class PhotoMarkerWindow : Window
         popup.ShowDialog();
     }
 
+    private bool rechecking;
+
+    private async Task<bool> CurrentIsValidAsync()
+    {
+        if (job == null || rechecking || closed) return false;
+        var selected = job;
+        int request = revision;
+        rechecking = true;
+        try
+        {
+            await selected.RecheckAsync();
+            return !closed && request == revision && job == selected;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            if (!closed && request == revision && job == selected)
+            {
+                InvalidateResult();
+                Report("Fotoğraf veya iş dosyası değişti. Pastalı yeniden hazırlayın.", true);
+            }
+            return false;
+        }
+        finally { rechecking = false; }
+    }
+
     private async void OpenOutput(object sender, RoutedEventArgs e)
     {
-        if (job == null || sender is not Button { Tag: string key }) return;
+        if (sender is not Button { Tag: string key } || !await CurrentIsValidAsync() || job == null) return;
         string file = key == "folder" ? job.Folder : job.Files[key];
         try
         {
@@ -345,9 +377,9 @@ public partial class PhotoMarkerWindow : Window
         }
     }
 
-    private void OpenQuality(object sender, RoutedEventArgs e)
+    private async void OpenQuality(object sender, RoutedEventArgs e)
     {
-        if (job == null) return;
+        if (!await CurrentIsValidAsync() || job == null) return;
         try
         {
             using var report = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(job.Folder, "marker.json")));
