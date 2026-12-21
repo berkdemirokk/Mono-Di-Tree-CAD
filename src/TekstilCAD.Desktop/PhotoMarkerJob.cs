@@ -231,7 +231,10 @@ internal sealed class PhotoMarkerJob
         if (page < 1 || page > Materials.Length) throw new InvalidDataException(InvalidResult);
         if (pageDrawings.TryGetValue(page, out var saved) && File.Exists(saved.Tcad))
         {
-            await VerifyHashAsync(saved.Tcad, saved.Sha256, token);
+            await RecheckAsync(token);
+            string cachedFolder = Path.GetDirectoryName(saved.Tcad) ?? throw new InvalidDataException(InvalidResult);
+            CheckFolder(cachedFolder);
+            await VerifyHashAsync(CheckFile(cachedFolder, "pafta.tcad"), saved.Sha256, token);
             return saved;
         }
         string folder = NewFolder(Size);
@@ -329,11 +332,26 @@ internal sealed class PhotoMarkerJob
 
     private static string CheckFile(string folder, string name)
     {
+        if (string.IsNullOrEmpty(name) || name is "." or ".." || name != Path.GetFileName(name) ||
+            name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new InvalidDataException(InvalidResult);
         string path = Path.Combine(folder, name);
         var file = new FileInfo(path);
         if (!file.Exists || file.Length == 0 || file.Attributes.HasFlag(FileAttributes.ReparsePoint))
             throw new InvalidDataException($"Bu çalışmaya ait geçerli bir {name} dosyası bulunamadı.");
         return path;
+    }
+
+    private static HashSet<string> SourceNames(string model)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal)
+            { "kalip.json", "kalip.dxf", "kayit.json", "fotograf.json" };
+        if (model is "duzetek" or "olcupantolon") return names;
+        if (model is not ("bluz" or "elbise" or "ceket" or "pantolon"))
+            throw new InvalidDataException(InvalidResult);
+        names.UnionWith(["kalip.pdf", "yontemler.json", "olcu.csv"]);
+        if (model == "elbise") names.Add("pafta-kontrol.json");
+        return names;
     }
 
     private static async Task<PhotoMarkerJob> VerifyAsync(string input, string folder, Result data, CancellationToken token)
@@ -378,11 +396,14 @@ internal sealed class PhotoMarkerJob
         await VerifyHashAsync(files["mobile"], report.MobileSha256, token).ConfigureAwait(false);
         await VerifyHashAsync(files["pdf"], report.PdfSha256, token).ConfigureAwait(false);
         await VerifyHashAsync(files["tcad"], review.ReviewSha256, token).ConfigureAwait(false);
-        foreach (string source in new[] { "kalip.json", "kalip.dxf", "kayit.json", "fotograf.json" })
+        // Check the complete set before opening anything named in marker.sources.
+        var sources = SourceNames(data.Model);
+        if (!sources.SetEquals(report.Sources.Keys)) throw new InvalidDataException(InvalidResult);
+        foreach (string source in sources)
         {
-            if (!report.Sources.TryGetValue(source, out string? hash)) throw new InvalidDataException(InvalidResult);
-            digests[source] = hash;
+            string hash = report.Sources[source];
             await VerifyHashAsync(CheckFile(folder, source), hash, token).ConfigureAwait(false);
+            digests.Add(source, hash);
         }
         var plots = new string[report.Layouts.Length];
         long quantity = 0;
@@ -416,12 +437,14 @@ internal sealed class PhotoMarkerJob
         };
     }
 
-    public async Task RecheckAsync()
+    public Task RecheckAsync() => RecheckAsync(CancellationToken.None);
+
+    private async Task RecheckAsync(CancellationToken token)
     {
         CheckFolder(Folder);
-        await VerifyHashAsync(Input, InputDigest, CancellationToken.None).ConfigureAwait(false);
+        await VerifyHashAsync(Input, InputDigest, token).ConfigureAwait(false);
         foreach (var (name, digest) in Digests)
-            await VerifyHashAsync(CheckFile(Folder, name), digest, CancellationToken.None).ConfigureAwait(false);
+            await VerifyHashAsync(CheckFile(Folder, name), digest, token).ConfigureAwait(false);
     }
 
     private static async Task VerifyHashAsync(string path, string expected, CancellationToken token)
