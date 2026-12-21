@@ -95,6 +95,18 @@ class FoldedSkirtTests(unittest.TestCase):
         with self.assertRaises((marker_quality._Issue, ValueError)):
             marker_quality._skirt_fold(self.pattern)
 
+    def test_front_sewn_dart_cannot_be_left_only_or_suppressed(self):
+        for field, value in (("copyScope", "wearer-left-only"), ("plot", False)):
+            with self.subTest(field=field):
+                pattern = copy.deepcopy(self.pattern)
+                front, = [p for p in pattern["pieces"] if p["id"] == "D01"]
+                mark, = [m for m in front["marks"] if m["id"] == "F1" and m["role"] == "sewn_dart"]
+                self.assertIsNone(mark.get("copyScope"))
+                self.assertIs(mark.get("plot", True), True)
+                mark[field] = value
+                with self.assertRaises((marker_quality._Issue, ValueError)):
+                    marker_quality._skirt_fold(pattern)
+
     def test_cut_roof_moved_but_the_two_notches_are_intact(self):
         piece, dart = self.darts["D01", "F1"]
         _, roof, _ = locations(piece, dart)
