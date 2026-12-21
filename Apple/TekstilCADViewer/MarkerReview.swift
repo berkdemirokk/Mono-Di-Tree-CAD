@@ -1,0 +1,259 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Keep this route separate from importing editable .tcad projects. A review
+/// never archives a draft, writes a local project or offers a device action.
+struct MarkerReviewEntry: View {
+    @State private var selected: MarkerSelection?
+
+    var body: some View {
+        MarkerPicker(replacing: false) { selected = $0 }
+            .buttonStyle(.plain)
+            .appCard()
+            .sheet(item: $selected) { MarkerReviewSheet(initial: $0) }
+    }
+}
+
+private struct MarkerSelection: Identifiable, Sendable {
+    enum Source: Sendable {
+        case file(URL)
+        case unavailable
+        #if DEBUG && targetEnvironment(simulator)
+        case fixture(String)
+        #endif
+    }
+
+    let id = UUID()
+    let source: Source
+
+    func read() throws -> PaperMarker {
+        switch source {
+        case .file(let url): return try PaperMarker.read(url)
+        case .unavailable: throw PaperMarker.Problem.file
+        #if DEBUG && targetEnvironment(simulator)
+        case .fixture(let base64):
+            guard let data = Data(base64Encoded: base64) else { throw PaperMarker.Problem.format }
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(id).json")
+            try data.write(to: url, options: .atomic)
+            defer { try? FileManager.default.removeItem(at: url) }
+            return try PaperMarker.read(url)
+        #endif
+        }
+    }
+}
+
+private struct MarkerPicker: View {
+    let replacing: Bool
+    let select: (MarkerSelection) -> Void
+    @State private var picking = false
+
+    var body: some View {
+        Button(action: choose) {
+            if replacing {
+                Text("Pastal değiştir")
+            } else {
+                HStack(spacing: 12) {
+                    Image(systemName: "square.grid.3x2")
+                        .font(.title2)
+                        .foregroundStyle(AppTheme.accent)
+                        .frame(width: 44, height: 44)
+                        .background(AppTheme.accentSoft, in: RoundedRectangle(cornerRadius: 10))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Pastal").font(.headline)
+                        Text("Windows’tan gelen marker.json dosyasını incele.")
+                            .font(.subheadline)
+                            .foregroundStyle(AppTheme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "folder").foregroundStyle(AppTheme.accent)
+                }
+                .contentShape(Rectangle())
+            }
+        }
+        .accessibilityLabel(replacing ? "Pastal değiştir" : "Pastal")
+        .accessibilityHint("Dosyalar’dan bir marker.json seçerek kâğıt yerleşimini inceleyin.")
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.json]) { result in
+            switch result {
+            case .success(let url): select(MarkerSelection(source: .file(url)))
+            case .failure(let error):
+                let reason = error as NSError
+                if reason.domain == NSCocoaErrorDomain && reason.code == NSUserCancelledError { return }
+                select(MarkerSelection(source: .unavailable))
+            }
+        }
+    }
+
+    private func choose() {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("--ui-test-marker") {
+            let key = replacing ? "TCAD_UI_TEST_MARKER_NEXT" : "TCAD_UI_TEST_MARKER"
+            select(MarkerSelection(source: .fixture(ProcessInfo.processInfo.environment[key] ?? "")))
+            return
+        }
+        #endif
+        picking = true
+    }
+}
+
+private struct MarkerReviewSheet: View {
+    let initial: MarkerSelection
+    @Environment(\.dismiss) private var dismiss
+    @State private var replacement: MarkerSelection?
+
+    var body: some View {
+        let selection = replacement ?? initial
+        NavigationStack {
+            // A replacement discards the entire old summary and preview, even
+            // while the new file is being read or if a later page is invalid.
+            MarkerReader(selection: selection)
+                .id(selection.id)
+                .navigationTitle("Pastal")
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Kapat") { dismiss() } }
+                    ToolbarItem(placement: .primaryAction) {
+                        MarkerPicker(replacing: true) { replacement = $0 }
+                    }
+                }
+        }
+        #if os(macOS)
+        .frame(minWidth: 460, idealWidth: 660, minHeight: 520, idealHeight: 760)
+        #endif
+    }
+}
+
+private struct MarkerReader: View {
+    let selection: MarkerSelection
+    @State private var result: Result<PaperMarker, Error>?
+
+    var body: some View {
+        ScrollView {
+            Group {
+                switch result {
+                case .none:
+                    ProgressView("Pastal okunuyor…").padding(.top, 40)
+                case .some(.success(let document)):
+                    MarkerPages(document: document)
+                case .some(.failure(let error)):
+                    VStack(alignment: .leading, spacing: 12) {
+                        Label("Pastal açılamadı", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(AppTheme.warning)
+                            .font(.headline)
+                        Text(verbatim: ((error as? PaperMarker.Problem) ?? .file).rawValue)
+                            .accessibilityIdentifier("marker-error")
+                        Text("Yeni bir dosya seçmek için Pastal değiştir’e dokunun.")
+                            .font(.subheadline).foregroundStyle(AppTheme.muted)
+                    }
+                    .appCard()
+                }
+            }
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+            .padding()
+        }
+        .background(AppTheme.page.ignoresSafeArea())
+        .task {
+            guard result == nil else { return }
+            let request = selection
+            let loaded = await Task.detached(priority: .userInitiated) {
+                Result { try request.read() }
+            }.value
+            if !Task.isCancelled { result = loaded }
+        }
+    }
+}
+
+private struct MarkerPages: View {
+    let document: PaperMarker
+    @State private var pageIndex = 0
+
+    private var summary: Text {
+        let model = ["olcupantolon": "Ölçülü pantolon", "duzetek": "Düz etek"][document.model] ?? document.model
+        let title = "\(model) · EUR \(document.size)"
+        let dimensions = "Ürün boyu \(document.lengthMm) mm · Kumaş eni \(document.widthMm) mm"
+        let inventory = "\(document.templates) şablon · \(document.quantity) parça · \(document.sets) takım"
+        return Text(verbatim: title).font(.title2.bold()) +
+            Text(verbatim: "\n\(dimensions)\n\(inventory)").font(.subheadline)
+    }
+
+    private func pageName(_ index: Int) -> String {
+        let material = document.layouts[index].material
+        let repeated = document.layouts.indices.contains { $0 != index && document.layouts[$0].material == material }
+        return repeated ? "\(material) · \(index + 1)" : material
+    }
+
+    var body: some View {
+        let sheet = document.layouts[pageIndex]
+        VStack(alignment: .leading, spacing: 14) {
+            summary
+                .lineSpacing(5)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("marker-summary")
+            HStack(spacing: 6) {
+                Image(systemName: "lock").accessibilityHidden(true)
+                Text("Kâğıt önizlemesi • üretim onayı yok")
+                    .accessibilityIdentifier("marker-notice")
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(AppTheme.warning)
+            if document.layouts.count > 1 { materialBar }
+            MarkerPaperPreview(sheet: sheet)
+                .id(pageIndex)
+            pieces(on: sheet)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var materialBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(spacing: 8) {
+                ForEach(document.layouts.indices, id: \.self) { index in
+                    let selected = pageIndex == index
+                    let title = pageName(index)
+                    Button {
+                        pageIndex = index
+                    } label: {
+                        HStack(spacing: 6) {
+                            if selected { Image(systemName: "checkmark").font(.footnote.bold()) }
+                            Text(verbatim: title).font(.subheadline.weight(.semibold))
+                        }
+                        .foregroundStyle(selected ? AppTheme.onAccent : AppTheme.accent)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 44)
+                        .background(selected ? AppTheme.accent : AppTheme.card, in: Capsule())
+                        .overlay(Capsule().strokeBorder(AppTheme.accent.opacity(0.4)))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(verbatim: title))
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+        }
+    }
+
+    private func pieces(on sheet: PaperMarker.Sheet) -> some View {
+        LazyVStack(alignment: .leading, spacing: 12) {
+            Text("Paftadaki parçalar").font(.headline).accessibilityAddTraits(.isHeader)
+            ForEach(sheet.pieces, id: \.copyId) { piece in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: "\(piece.code) · \(piece.name)").font(.body.weight(.medium))
+                    let placement = piece.mirror ? " · Aynalı" : sheet.fold ? " · Kumaş katında" : ""
+                    Text(verbatim: "\(piece.set). takım · \(piece.copy). kopya\(placement) · \(piece.notches) çıt")
+                        .font(.subheadline).foregroundStyle(AppTheme.muted)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            if sheet.pieces.contains(where: { $0.marks.contains { !$0.appearsOnPaper } }) {
+                Text(sheet.pieces.contains(where: { $0.marks.contains { $0.role == "left-copy-zip-stop" } })
+                    ? "Kumaşın yüzünü kontrol edin. Fermuar giyenin solundadır. İki kopyaya da işaret basılmadı."
+                    : "Kâğıt çıktısına alınmayan işaretler burada da gizlidir.")
+                    .foregroundStyle(AppTheme.warning).font(.footnote)
+            }
+        }
+        .appCard()
+    }
+}

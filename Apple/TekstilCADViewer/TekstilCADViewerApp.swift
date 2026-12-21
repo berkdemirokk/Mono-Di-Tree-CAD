@@ -625,7 +625,7 @@ private struct ContentView: View {
                             .fixedSize(horizontal: true, vertical: false)
                         VStack(spacing: 4) { homeTools }
                     }
-
+                    MarkerReviewEntry()
                 }
 
                 VStack(alignment: .leading, spacing: 10) {

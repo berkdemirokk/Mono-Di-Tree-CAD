@@ -1,0 +1,164 @@
+import Foundation
+
+/// A read-only snapshot of the Windows photo-marker job. Coordinates are already
+/// placed on paper, in mm from its top left. Never re-nest, reflect or open
+/// other files (in particular the PLT paths) named by the document.
+struct PaperMarker: Decodable, Sendable {
+    struct Point: Decodable, Equatable, Sendable {
+        let x, y: Double
+
+        init(from decoder: Decoder) throws {
+            var values = try decoder.unkeyedContainer()
+            x = try values.decode(Double.self)
+            y = try values.decode(Double.self)
+            guard values.isAtEnd, x.isFinite, y.isFinite else { throw Problem.geometry }
+        }
+    }
+
+    struct Mark: Decodable, Sendable {
+        let role: String
+        let path: [Point]
+        let plot: Bool?
+        let copyScope: String?
+
+        // Match paper_output._marks. An ambiguous left-only mark must never
+        // appear on both mirrored pieces as if both should receive it.
+        var appearsOnPaper: Bool {
+            plot != false && copyScope == nil && role != "left-copy-zip-stop"
+        }
+    }
+
+    struct Piece: Decodable, Sendable {
+        let code, name, method, material: String
+        let copyId, sourceId: UUID
+        let set, copy, notches: Int
+        let mirror: Bool
+        let cut, grain, fold: [Point]
+        let marks: [Mark]
+
+        var copiesPerSet: Int {
+            switch method {
+            case "tam", "kat": return 1
+            case "çift", "2": return 2
+            case "4": return 4
+            default: return 0
+            }
+        }
+    }
+
+    struct Sheet: Decodable, Sendable {
+        let material: String
+        let widthMm, lengthMm: Int
+        let fold: Bool
+        let pieces: [Piece]
+    }
+
+    let schema, size, lengthMm, widthMm, sets, templates, quantity: Int
+    let model, status, inputMode: String
+    let productionApproved, physicalFit, deviceSent: Bool
+    let layouts: [Sheet]
+
+    enum Problem: String, Error {
+        case file = "Dosya okunamadı. Dosyalar’dan erişebildiğiniz bir marker.json dosyası seçin."
+        case large = "Pastal bu cihazda görüntülenemeyecek kadar büyük. Daha az takımla yeniden oluşturun."
+        case format = "Pastal bilgileri eksik veya biçimi desteklenmiyor. Windows’ta oluşturulan marker.json dosyasını seçin."
+        case status = "Yalnızca prova, üretim onayı ve makineye gönderim kaydı olmayan kâğıt incelemeleri açılabilir."
+        case inventory = "Paftalardaki şablonlar, takımlar veya kesim adetleri dosya özetiyle uyuşmuyor."
+        case geometry = "Paftada açık bir kesim çizgisi, geçersiz işaret veya kâğıt sınırını aşan bir nokta var."
+    }
+
+    static func read(_ url: URL) throws -> Self {
+        guard url.pathExtension.lowercased() == "json" else { throw Problem.format }
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        let limit = 16 * 1024 * 1024
+        let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard info.isRegularFile == true else { throw Problem.file }
+        guard (info.fileSize ?? 0) <= limit else { throw Problem.large }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        let bytes = try file.read(upToCount: limit + 1) ?? Data()
+        guard bytes.count <= limit else { throw Problem.large }
+        let document: Self
+        do { document = try JSONDecoder().decode(Self.self, from: bytes) }
+        catch let reason as Problem { throw reason }
+        catch { throw Problem.format }
+        try document.validate()
+        return document
+    }
+
+    /// Validate all pages before exposing even the first. A code can recur
+    /// across copies, but it must always refer to one template in this job.
+    private func validate() throws {
+        guard schema == 1, inputMode == "saved" || inputMode == "generated",
+              validText(model), (32...62).contains(size), size.isMultiple(of: 2),
+              (200...2000).contains(lengthMm), (300...3200).contains(widthMm),
+              (1...10).contains(sets), (1...500).contains(templates),
+              (templates * sets...templates * sets * 4).contains(quantity),
+              !layouts.isEmpty, layouts.count <= quantity else { throw Problem.format }
+        guard status == "paper_review", !productionApproved, !physicalFit, !deviceSent else {
+            throw Problem.status
+        }
+
+        var pointCount = 0
+        var copies = Set<UUID>()
+        var templatesByID: [UUID: Piece] = [:]
+        var slots: [UUID: Set<Int>] = [:]
+        for sheet in layouts {
+            guard validText(sheet.material), sheet.widthMm == widthMm,
+                  (1...4990).contains(sheet.lengthMm), !sheet.pieces.isEmpty,
+                  sheet.pieces.count <= quantity - copies.count,
+                  !sheet.fold || sheet.pieces.count == 1 else { throw Problem.inventory }
+            for piece in sheet.pieces {
+                guard validText(piece.code), validText(piece.name), piece.material == sheet.material,
+                      piece.notches >= 0, copies.insert(piece.copyId).inserted,
+                      (1...sets).contains(piece.set), piece.copy >= 1, piece.copy <= piece.copiesPerSet,
+                      piece.mirror == (piece.method == "çift" && piece.copy == 2),
+                      sheet.fold == (piece.method == "kat") else { throw Problem.inventory }
+                if let previous = templatesByID[piece.sourceId] {
+                    guard previous.code == piece.code, previous.name == piece.name,
+                          previous.method == piece.method, previous.material == piece.material else {
+                        throw Problem.inventory
+                    }
+                } else {
+                    templatesByID[piece.sourceId] = piece
+                }
+                let slot = (piece.set - 1) * piece.copiesPerSet + piece.copy
+                guard slots[piece.sourceId, default: []].insert(slot).inserted else { throw Problem.inventory }
+                try checkGeometry(piece, on: sheet, count: &pointCount)
+            }
+        }
+        guard copies.count == quantity, templatesByID.count == templates,
+              Set(templatesByID.values.map(\.code)).count == templates,
+              templatesByID.values.allSatisfy({ slots[$0.sourceId]?.count == sets * $0.copiesPerSet }) else {
+            throw Problem.inventory
+        }
+    }
+
+    private func validText(_ value: String) -> Bool {
+        value.utf8.count <= 512 && !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            value.rangeOfCharacter(from: .controlCharacters) == nil
+    }
+
+    private func checkGeometry(_ piece: Piece, on sheet: Sheet, count: inout Int) throws {
+        let paths = [piece.cut, piece.grain, piece.fold] + piece.marks.map(\.path)
+        for path in paths {
+            count += path.count
+            guard count <= 250_000 else { throw Problem.large }
+            guard path.allSatisfy({ $0.x >= 0 && $0.x <= Double(widthMm) &&
+                                    $0.y >= 0 && $0.y <= Double(sheet.lengthMm) }) else { throw Problem.geometry }
+        }
+        guard piece.cut.count >= 4, piece.cut.first == piece.cut.last,
+              piece.grain.count == 2, abs(piece.grain[0].x - piece.grain[1].x) < 0.00001,
+              piece.grain[0].y < piece.grain[1].y,
+              piece.fold.count == (sheet.fold ? 2 : 0),
+              piece.fold.allSatisfy({ abs($0.x - 12) < 0.00001 }),
+              piece.marks.allSatisfy({ validText($0.role) && $0.path.count >= 2 &&
+                  ($0.copyScope == nil || $0.copyScope == "wearer-left-only") }) else { throw Problem.geometry }
+        var twiceArea = 0.0
+        for (a, b) in zip(piece.cut, piece.cut.dropFirst()) {
+            twiceArea += a.x * b.y - b.x * a.y
+        }
+        guard abs(twiceArea) > 0 else { throw Problem.geometry }
+    }
+}
