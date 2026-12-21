@@ -261,6 +261,13 @@ def main():
         if args.include_registered:
             subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("TestRegisteredHandoff.py")),
                             str(stage), str(child("photo-journey/" + args.acceptance))], check=True)
+        archives = [stage / "Telefon.zip"]
+        if args.include_registered:
+            archives.append(stage / "Kayitli-modeller.zip")
+        # Fail the handoff if the distributed PDFs lose a paper edge or shift a cut.
+        with (stage / "telefon-konum.json").open("xb") as report:
+            subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("VerifyPhoneArchive.py")),
+                            *map(str, archives)], stdout=report, check=True)
         stage.rename(out)
     print(out/"BASLA.html")
 
