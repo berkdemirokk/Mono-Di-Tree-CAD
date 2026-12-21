@@ -316,6 +316,19 @@ internal static class PhotoMarkerAcceptance
                     $"Geçersiz iPhone isteği temizlenmedi ({reason}).");
                 checks.Add($"phone-request-reject-{reason}");
             }
+            string CurrentPhoneCopy(string expectedWidth = "1500")
+            {
+                string copy = Path.GetFullPath(input.Text);
+                Require(phoneImage.Source != null && sizes.SelectedItem as string == "36" && extra.Text == "38" &&
+                        length.Text == "1080" && width.Text == expectedWidth && sets.Text == "1" && generate.IsEnabled,
+                    "Geçerli iPhone isteği üretim için hazırlanmadı.");
+                Require(copy.StartsWith(Path.TrimEndingDirectorySeparator(AppPaths.DataDirectory) + Path.DirectorySeparatorChar,
+                            StringComparison.OrdinalIgnoreCase) && File.Exists(copy) &&
+                        !FileIdentity.SameExistingFile(copy, photo!) && File.ReadAllBytes(copy).AsSpan().SequenceEqual(phoneBytes),
+                    "iPhone fotoğrafı doğrulama dizininde bağımsız bir kopya olarak bulunamadı.");
+                ProjectStorage.EnsureWritableDestination(copy);
+                return copy;
+            }
             try
             {
                 RejectPhoneFile("sha256", new(phoneRequest)
@@ -334,6 +347,49 @@ internal static class PhotoMarkerAcceptance
                 sets.Text = "2";
                 File.WriteAllBytes(requestPath, JsonSerializer.SerializeToUtf8Bytes(phoneRequest));
                 ImportPhoneFile(requestPath);
+                string locked = CurrentPhoneCopy();
+                string intermediate;
+                using (File.Open(locked, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    File.WriteAllBytes(requestPath, JsonSerializer.SerializeToUtf8Bytes(
+                        new Dictionary<string, object>(phoneRequest) { ["widthMm"] = 1400 }));
+                    ImportPhoneFile(requestPath);
+                    intermediate = input.Text;
+                    Require(intermediate.Length == 0 ? phoneImage.Source == null :
+                            !FileIdentity.SameExistingFile(locked, CurrentPhoneCopy("1400")),
+                        "İkinci istek kilitli eski fotoğrafla devam etti.");
+                }
+                File.WriteAllBytes(requestPath, JsonSerializer.SerializeToUtf8Bytes(phoneRequest));
+                ImportPhoneFile(requestPath);
+                string replaced = CurrentPhoneCopy();
+                Require(!File.Exists(locked) && !File.Exists(intermediate),
+                    "Kilit kalkıp istek yeniden açıldığında eski geçici fotoğraf temizlenmedi.");
+                checks.Add("phone-request-retries-locked-copy-cleanup");
+
+                // A JPEG comment changes the digest while preserving all image data.
+                // Decode the replacement so a broken-image rejection cannot pass this check.
+                byte[] replacement = [0xff, 0xd8, 0xff, 0xfe, 0x00, 0x03, 0x41, .. phoneBytes[2..]];
+                using (var data = new MemoryStream(replacement, writable: false))
+                {
+                    var decoded = new JpegBitmapDecoder(data, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                    Require(decoded.Frames.Count == 1 && decoded.Frames[0] is { PixelWidth: >= 64, PixelHeight: >= 64 } &&
+                            !string.Equals(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(replacement)),
+                                phoneDigest, StringComparison.OrdinalIgnoreCase),
+                        "Değiştirme örneği farklı ve okunabilir bir JPEG olmalı.");
+                }
+                File.WriteAllBytes(replaced, replacement);
+                var beforeMismatch = Directory.GetFileSystemEntries(output).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                string beforeMessage = status.Text;
+                Click(generate);
+                WaitFor(() => status.Text != beforeMessage && Find<Button>(window, "CancelJob").Visibility != Visibility.Visible,
+                    "Değiştirilen geçici fotoğraf için işlem sonuçlanmadı.");
+                CheckActions(false);
+                Require(!string.IsNullOrWhiteSpace(status.Text) && resultSize.Items.Count == 0 &&
+                        beforeMismatch.SetEquals(Directory.GetFileSystemEntries(output)),
+                    "İstekle eşleşmeyen geçici JPEG için sonuç veya çalışma klasörü üretildi.");
+                checks.Add("phone-request-replaced-jpeg-no-output");
+                ImportPhoneFile(requestPath);
+                Require(!File.Exists(replaced), "Değiştirilen geçici kopya yeniden açılışta temizlenmedi.");
             }
             finally { File.Delete(requestPath); }
             Require(phoneImage.Source is BitmapSource { PixelWidth: > 1, PixelHeight: > 1 } &&
