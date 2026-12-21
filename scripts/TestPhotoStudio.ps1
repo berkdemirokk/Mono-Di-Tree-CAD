@@ -160,7 +160,8 @@ if ($DressPhoto) {
     $required += @(
         'registered-dress-generate-two-materials-and-13-checks', 'dress-photo-zoom-control-wheel-escape',
         'dress-photo-ctrl-enter-reopens-selected-page', 'dress-photo-layout-pages-and-overview',
-        'ctrl-s-protects-review-36', 'reenter-marker-after-cad-36', 'registered-dress-marker-opens-in-cad'
+        'ctrl-s-protects-review-36', 'reenter-marker-after-cad-36', 'registered-dress-marker-opens-in-cad',
+        'registered-dress-cached-page-rejects-changed-control-source'
     )
 }
 if ($SuitPhoto) {
