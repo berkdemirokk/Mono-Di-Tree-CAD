@@ -25,6 +25,7 @@ public partial class PhotoMarkerWindow : Window
     private string? registeredIdentity;
     private string? selectedPhotoDigest;
     internal Window? PreviewForVerification { get; private set; }
+    internal Window? QualityForVerification { get; private set; }
     internal ModifierKeys? ModifiersForVerification { get; set; }
     private ModifierKeys ActiveModifiers => studio.PhotoMarkerVerification
         ? ModifiersForVerification ?? Keyboard.Modifiers : Keyboard.Modifiers;
@@ -670,10 +671,17 @@ public partial class PhotoMarkerWindow : Window
                     Foreground = (Brush)Resources["Studio.Muted"], Margin = new Thickness(0, 0, 0, 6) });
                 stack.Children.Add(new Border { Height = 1, Background = (Brush)Resources["Studio.Border"] });
             }
-            var popup = new Window { Owner = this, Title = "Kalıp Atölyesi   ·   Denetim", Background = Background, Foreground = Foreground,
+            var popup = new Window { Title = "Kalıp Atölyesi   ·   Denetim", Background = Background, Foreground = Foreground,
                 FontSize = 14, Content = new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
                 Width = 630, Height = Math.Min(730, Height), WindowStartupLocation = WindowStartupLocation.CenterOwner };
             popup.PreviewKeyDown += (_, args) => { if (args.Key == Key.Escape) popup.Close(); };
+            if (studio.PhotoMarkerVerification)
+            {
+                QualityForVerification = popup;
+                popup.Closed += (_, _) => QualityForVerification = null;
+                return;
+            }
+            popup.Owner = this;
             popup.ShowDialog();
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or
