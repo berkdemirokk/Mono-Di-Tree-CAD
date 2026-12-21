@@ -326,7 +326,10 @@ public partial class PhotoMarkerWindow : Window
         SetBusy(true);
         try
         {
+            using var phoneLock = LockPhoneInput(input);
             var results = await PhotoMarkerJob.RunSeriesAsync(input, sizes.ToArray(), length, width, sets, cancellation.Token);
+            if (phoneLock != null && results.Any(r => !string.Equals(r.InputDigest, requestPhotoDigest, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException("Pastal ve iPhone isteğinin fotoğrafları farklı.");
             if (closed || request != revision) return;
             cancellation.Token.ThrowIfCancellationRequested();
             series = results;
@@ -442,7 +445,7 @@ public partial class PhotoMarkerWindow : Window
             }
             return false;
         }
-        finally { rechecking = false; }
+        finally { rechecking = false; RetryCleanup(); }
     }
 
     private async void OpenOutput(object sender, RoutedEventArgs e)

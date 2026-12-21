@@ -10,6 +10,8 @@ namespace TekstilCAD.Desktop;
 public partial class PhotoMarkerWindow
 {
     private string? temporaryPhoto;
+    private string? requestPhotoDigest;
+    private readonly HashSet<string> pendingCleanup = new(StringComparer.OrdinalIgnoreCase);
 
     // The request carries JPEG bytes and measurements, never a destination or command.
     internal void ImportPhotoFile(string path)
@@ -66,6 +68,7 @@ public partial class PhotoMarkerWindow
             using (var image = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 temporaryPhoto = temporary;
+                requestPhotoDigest = sha;
                 image.Write(jpeg);
             }
             SetPhoto(temporary);
@@ -98,18 +101,44 @@ public partial class PhotoMarkerWindow
         if (wanted.Count != 0) throw new InvalidDataException();
     }
 
-    private void ReleaseTemporaryPhoto()
+    // Keep the selected bytes read-locked throughout the background job.
+    private FileStream? LockPhoneInput(string input)
     {
-        if (temporaryPhoto is not { } path) return;
+        if (temporaryPhoto == null) return null;
+        if (!string.Equals(input, temporaryPhoto, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("İstek fotoğrafı değişti. İsteği yeniden açın.");
+        var file = File.Open(input, FileMode.Open, FileAccess.Read, FileShare.Read);
         try
         {
-            ProjectStorage.EnsureWritableDestination(path);
-            File.Delete(path);
-            temporaryPhoto = null;
+            if (file.Length > 8388608 || !string.Equals(Convert.ToHexString(SHA256.HashData(file)),
+                    requestPhotoDigest, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Geçici fotoğraf değişti. iPhone isteğini yeniden açın.");
+            return file;
         }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+        catch { file.Dispose(); throw; }
+    }
+
+    private void ReleaseTemporaryPhoto()
+    {
+        if (temporaryPhoto is { } owned) pendingCleanup.Add(owned);
+        temporaryPhoto = requestPhotoDigest = null;
+        RetryCleanup();
+    }
+
+    private void RetryCleanup()
+    {
+        foreach (var path in pendingCleanup.ToArray())
         {
-            // A running worker may still hold the image. Its completion path retries cleanup.
+            try
+            {
+                ProjectStorage.EnsureWritableDestination(path);
+                File.Delete(path);
+                pendingCleanup.Remove(path);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                // Only retry app-created files on release, new input and completion of outstanding reads.
+            }
         }
     }
 }
