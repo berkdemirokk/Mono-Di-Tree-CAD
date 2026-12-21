@@ -141,6 +141,122 @@ def _label_inside(piece, page, paths):
     _check(inside, f"{text} etiketi CUT çevresi dışında.")
 
 
+# These are the two flat-photo recipes only, not defaults for other designs.
+# Local sources: duzfoto/fotokalip.py decision, duzetek.py panel/band,
+# olcupantolon.py panel and pantolon.py band_piece. A new construction needs
+# its own mapping even when the generator happens to reuse a piece code.
+_FLAT = {
+    "duzetek": {
+        "D01": ("Ön etek","kat","Dokuma", {"bel":10,"yan":12,"etek":15,"orta":0}),
+        "D02": ("Arka etek","çift","Dokuma", {"bel":10,"yan":12,"etek":15,"orta":20}),
+        "D03": ("Arkadan fermuarlı düz kemer","tam","Dokuma", {"dış":10,"sağ":20,"iç":10,"sol":20}),
+    },
+    "olcupantolon": {
+        "M01": ("Ön pantolon","çift","Pantolonluk dokuma", {"waist":10,"side":10,"hem":30,"inseam":10,"rise":10}),
+        "M02": ("Arka pantolon","çift","Pantolonluk dokuma", {"waist":10,"side":10,"hem":30,"inseam":10,"rise":10}),
+        "M03": ("Pantolon kemeri","tam","ana kumaş", {"attachOuter":10,"frontEnd":10,"attachInner":10,"backEnd":10}),
+    },
+}
+
+
+def _recipe(pattern):
+    model = pattern["kind"]
+    _need(model in _FLAT, "Bu konstrüksiyon için parça eşleştirmesi yok.")
+    recipe = _FLAT[model]
+    _check(Counter(p["id"] for p in pattern["pieces"]) == Counter(recipe.keys()),
+           "Bu modeldeki ön, arka ve kemer kimlikleri uyumsuz.")
+    return recipe
+
+
+def _bind_edges(piece):
+    """No detached edge list can act as a seam, dart or allowance reference."""
+    net = piece["net"]
+    _check(len(net) >= 4 and math.dist(net[0],net[-1]) <= 1e-6,
+           "Kaynak NET çevresi açık.")
+    start = 0
+    for edge in piece["edges"]:
+        path = edge["points"]
+        _check(len(path) >= 2 and _same(path, net[start:start+len(path)]),
+               f"{piece['id']} / {edge['id']} yönlü NET sınırı çizimden kopuk.")
+        start += len(path)-1
+    _check(start == len(net)-1, "NET sınırında ölçülmeyen veya yinelenen bölüm var.")
+
+
+def _check_construction(pattern, e):
+    recipe = _recipe(pattern)
+    pieces = {p["id"]:p for p in pattern["pieces"]}
+    for code,(name,method,_,edges) in recipe.items():
+        p = pieces[code]
+        _bind_edges(p)
+        _check(p["name"] == name and p["method"] == method and
+               p["quantity"] == (2 if method=="çift" else 1) and p["mirror"] is (method=="çift"),
+               f"{code} parça rolü veya kesim yöntemi değişmiş.")
+        _check([x["id"] for x in p["edges"]] == list(edges), f"{code} dikiş hattı eşleşmiyor.")
+        _check(all((x.get("fold") is True) == (code=="D01" and x["id"]=="orta") for x in p["edges"]),
+               f"{code} kat kenarı hatalı.")
+    e.update(pieceMethods={k:p["method"] for k,p in pieces.items()},
+             facing="Bu modelde ayrı pervaz yok. Tam kemer var.")
+    if pattern["kind"] == "duzetek":
+        back = pieces["D02"]
+        centre = back["edges"][-1]
+        _check(centre["sa"] == recipe["D02"][3]["orta"], "Arka orta fermuar payı uyumsuz.")
+        total = _path_length(centre["points"])
+        f = pattern["finished"]
+        targets = {"FERMUAR":total - (f["zipMm"]-f["bandMm"]), "YIRTMAC":f["slitMm"]}
+        marks = [n for n in back["notches"] if n["edge"]=="orta"]
+        _check(Counter(n["id"] for n in marks) == Counter(targets.keys()), "Arka orta işaretleri eksik.")
+        for n in marks:
+            pos = _station(centre["points"], n["netXY"])
+            _check(abs(pos - targets[n["id"]]) <= 1e-5 and abs(pos-n["netStationMm"])<=1e-5,
+                   "Arka orta fermuar veya yırtmaç konumu farklı.")
+        e.update(backCentreFromHemMm=targets)
+    else:
+        back = pieces["M02"]
+        _check(back["edges"][-1]["sa"] == recipe["M02"][3]["rise"],
+               "Arka orta ağ dikişi payı uyuşmuyor.")
+        band = pieces["M03"]
+        centres = [n for n in band["notches"] if n["id"]=="ARKA-ORTA"]
+        _check(sorted(x["edge"] for x in centres) == ["attachInner","attachOuter"],
+               "Kemerin arka orta çıtları eksik.")
+        seam = next(x for x in back["edges"] if x["id"]=="waist")
+        width = _path_length(seam["points"])
+        for dart in back["darts"]:
+            a,_,b = dart["points"]
+            width -= abs(_station(seam["points"],a) - _station(seam["points"],b))
+        for n in centres:
+            path = next(x["points"] for x in band["edges"] if x["id"] == n["edge"])
+            actual = _station(path, n["netXY"])
+            _check(abs(actual - n["netStationMm"]) <= 1e-5 and
+                   abs(n["netXY"][0]-width) <= _tolerance(pattern,"Kapalı bel"),
+                   "Kemer arka orta konumu kapalı arka bele uymuyor.")
+        e.update(backCentreFromBandOriginMm=width)
+
+
+def _hip_sections(pattern, e):
+    y = pattern["params"]["hipDepthMm"]
+    _check(y == pattern["finished"]["hipDepthMm"] and y>0, "Basen derinliği farklı.")
+    measured = {}
+    for p in pattern["pieces"]:
+        _bind_edges(p)
+        if not any(x["id"] in ("yan","side") for x in p["edges"]):
+            continue
+        vertices = p["net"]
+        # Half-open intervals count a vertex on the line exactly once.
+        xs = [x0+(y-y0)*(x1-x0)/(y1-y0) for (x0,y0),(x1,y1) in zip(vertices,vertices[1:])
+              if min(y0,y1)<=y<max(y0,y1)]
+        _need(len(xs)==2 and all(max(b for a,b in dart["points"]) < y for dart in p["darts"]),
+              "Basen kesiti tek aralık değil veya pensle kesişiyor.")
+        measured[p["id"]] = (max(xs)-min(xs))*p["quantity"]*(2 if p["method"]=="kat" else 1)
+    _check(len(measured)==2, "Ön ve arka basen kesiti gerekli.")
+    tol = _tolerance(pattern,"Basen" if pattern["kind"]=="olcupantolon" else "Tam basen")
+    for code,arc in measured.items():
+        half = "front" if code in ("M01","D01") else "back"
+        _check(abs(arc-pattern["finished"][half+"HipArcMm"])<=tol,
+               f"{code} NET basen yayı ile kayıt farklı.")
+    e.update(hipSectionMm=y,hipArcsMm=measured,netHipMm=sum(measured.values()),hipToleranceMm=tol)
+    return sum(measured.values()), tol
+
+
 def _closure(pattern, evidence):
     model = pattern["kind"]
     _need(model in ("olcupantolon", "duzetek"), "Bu model için pens kapanış kanıtı yok.")
@@ -148,6 +264,7 @@ def _closure(pattern, evidence):
     darts = 0
     leg_error = 0.
     for p in pattern["pieces"]:
+        _bind_edges(p)
         waist = next((e for e in p["edges"] if e["id"] in ("waist","bel")), None)
         if not waist:
             continue
@@ -182,6 +299,8 @@ def _seams(pattern, evidence):
     _need(trousers or pattern["kind"] == "duzetek", "Bu modelin yönlü dikiş planı eksik.")
     pieces = {p["id"]:p for p in pattern["pieces"]}
     front, back = (("M01","M02") if trousers else ("D01","D02"))
+    for piece in pattern["pieces"]:
+        _bind_edges(piece)
     rows = pattern["sewnSegments"]["trouser"] if trousers else []
     count = paired = 0
     worst = 0.
@@ -461,22 +580,34 @@ def build_report(job, folder):
         return "pass", f"EUR {size} göğüs, bel ve basen çevreleri tabloyla aynı."
 
     def fabric(pattern, items, e):
+        recipe = _recipe(pattern)
         materials = set()
         for p,src,page in items:
             _need(src.get("material") and src["material"].strip(), "Kumaş bilgisi eksik.")
             _check(src["material"] == p["material"] == page["material"], "Kopya farklı kumaş sayfasında.")
+            _check(recipe[src["id"]][2] == src["material"], "Kumaş türü ile kaynak yöntem uyuşmuyor.")
             materials.add(p["material"])
         e.update(materials=sorted(materials), decision=source("fotograf.json")["decision"]["material"])
         _need(e["decision"] and pattern.get("finished"), "Kumaş kararı veya bitmiş ölçü kaydı eksik.")
+        _check(e["decision"] == "Esnemeyen dokuma denemesi. Kumaş testi yok.",
+               "Fotoğrafın kumaş kararı ile dokuma yöntemi uyuşmuyor.")
+        waist = {}
+        _closure(pattern, waist)
+        hip, hip_tol = _hip_sections(pattern, e)
+        e.update(netClosedWaistMm=waist["closedWaistMm"],waistToleranceMm=waist["toleranceMm"],
+                 physicalFabricTest=False)
         for part,names in (("waist",("waistMm","closedWaistMm")),("hip",("hipMm","hipLevelMm"))):
             ease = pattern["params"][part+"EaseMm"]
             actual = next(pattern["finished"][n] for n in names if n in pattern["finished"])
             e[part+"EaseMm"] = ease
+            measured, tol = (waist["closedWaistMm"],waist["toleranceMm"]) if part == "waist" else (hip,hip_tol)
+            _check(abs(measured-actual) <= tol, "Ölçülen NET çevresi bitmiş hedeften farklı.")
             _check(abs(pattern["body"][part+"Cm"]*10 + ease - actual) <= 1e-5,
                    "Bitmiş çevre ile vücut ve bolluk toplamı farklı.")
         return "pass", "Kumaş kaydı ayrı. Bel ve basen bollukları çevrelerle tutarlı. Kumaş deneyi açık."
 
     def folds(pattern, items, e):
+        _check_construction(pattern, e)
         expected = set(pattern["totals"]["foldPieces"])
         count = 0
         for p,src,page in items:
@@ -496,6 +627,11 @@ def build_report(job, folder):
         return "pass", f"{count} kumaş katı kopyası. Katlı ve açık kenarlar kaynakla aynı."
 
     def allowance(pattern, items, e):
+        recipe = _recipe(pattern)
+        for piece in pattern["pieces"]:
+            _bind_edges(piece)
+            _check(all(a["sa"]==recipe[piece["id"]][3][a["id"]] for a in piece["edges"]),
+                   "Kenar payı bu modelin kaynak kararı ile uyuşmuyor.")
         edges = [edge for p in pattern["pieces"] for edge in p["edges"]]
         _need(edges, "Kenar payları yok.")
         _check(all(math.isfinite(edge["sa"]) and edge["sa"] >= 0 for edge in edges), "Negatif veya geçersiz kenar payı.")
