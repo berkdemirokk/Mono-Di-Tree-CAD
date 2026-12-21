@@ -198,7 +198,7 @@ def _bind_edges(piece):
     _check(start == len(net)-1, "NET sınırında ölçülmeyen veya yinelenen bölüm var.")
 
 
-def _check_construction(pattern, e):
+def _check_construction(pattern, e, *, sector_rows=None):
     recipe = _recipe(pattern)
     pieces = {p["id"]:p for p in pattern["pieces"]}
     for code,(name,method,material,edges) in recipe.items():
@@ -220,7 +220,7 @@ def _check_construction(pattern, e):
              facing="Bu modelde ayrı pervaz yok. Tam kemer var.")
     if pattern["kind"] == "etek":
         from .circle_skirt import measure
-        e.update(sector=measure(pattern, pieces))
+        e.update(sector=measure(pattern, pieces, cut_rows=sector_rows))
     elif pattern["kind"] == "duzetek":
         back = pieces["D02"]
         centre = back["edges"][-1]
@@ -438,10 +438,13 @@ def _skirt_assembly(pattern, pieces):
                 physicalFitVerified=False)
 
 
-def _seams(pattern, evidence):
+def _seams(pattern, evidence, *, sector=None):
     """Walk each side/inseam interval independently. Inseams start at the crotch."""
     if pattern["kind"] == "etek":
-        _check_construction(pattern, evidence)
+        if sector is None:
+            _check_construction(pattern, evidence)
+        else:
+            sector(pattern, evidence)
         return "blocked", "Yanlar, bel yayları, kemer ve 12 şablon çıtı ölçüldü. Dikili eşleşme provada kontrol edilmeli."
     trousers = pattern["kind"] == "olcupantolon"
     _need(trousers or pattern["kind"] == "duzetek", "Bu modelin yönlü dikiş planı eksik.")
@@ -955,14 +958,17 @@ def build_report(job, folder):
     registered = {"bluz":blouse,"elbise":dress,"ceket":suit,"pantolon":suit}.get(job.get("model"))
     circle = job.get("model") == "etek"
     circle_data = {}
+    sector_rows = []
 
-    def sector(pattern):
+    def sector(pattern, output=None):
         if not circle_data:
             from .circle_skirt import check_photo
             evidence = {}
-            _check_construction(pattern, evidence)
+            _check_construction(pattern, evidence, sector_rows=sector_rows)
             check_photo(pattern, source("fotograf.json"), source("kayit.json"), job, evidence["sector"])
             circle_data.update(evidence)
+        if output is not None:
+            output.update(circle_data)
         return circle_data["sector"]
 
     def source(name):
@@ -1093,8 +1099,7 @@ def build_report(job, folder):
         if registered:
             registered.construction(pattern,e)
         elif circle:
-            sector(pattern)
-            e.update(circle_data)
+            sector(pattern, e)
         else:
             _check_construction(pattern,e)
         expected = set(pattern["totals"]["foldPieces"])
@@ -1117,6 +1122,16 @@ def build_report(job, folder):
             dress.faces(items,e)
             return "blocked", "Kalıbın yazılı yüzü yukarıdır. Ana kumaşın düz yüzü yukarı, astarın düz yüzü aşağı yerleştirilir. Gerçek kumaş serimi bekliyor."
         return "pass", f"{count} kumaş katı kopyası. Katlı ve açık kenarlar kaynakla aynı."
+
+    def check_copy_identity(pattern, items):
+        indices = {s["id"]: i for i,s in enumerate(pattern["pieces"])}
+        for p,src,page in items:
+            origin = uuid.uuid5(uuid.NAMESPACE_URL, f"sheet:{job['sources']['kalip.json']}/{indices[p['code']]}")
+            copy = uuid.uuid5(origin, f"copy/{p['copy']-1}")
+            _check(str(origin)==p["sourceId"] and str(uuid.uuid5(copy,str(p["set"])))==p["copyId"] and
+                   p["name"]==src["name"] and p["method"]==src["method"] and
+                   p["notches"]==len(src["notches"]) and p["material"]==src["material"]==page["material"],
+                   "Beden, şablon, set ya da kopya kimliği değiştirilmiş.")
 
     def allowance(pattern, items, e):
         for piece in pattern["pieces"]:
@@ -1143,9 +1158,13 @@ def build_report(job, folder):
             _check(name == piece["name"] and {a["id"]:a["sa"] for a in piece["edges"]} == expected,
                    "Kenar payı bu modelin kaynak kararı ile uyuşmuyor.")
         if circle:
+            from .final_cut import measure
             sector(pattern)
+            check_copy_identity(pattern, items)
             e.update(hemAllowanceMm=0, frontFoldMm=0, backCenterMm=15)
-            return "blocked", "Etek ucu ve ön kat paysız. Arka orta 15 mm. Biye ve kat dönüşünü numunede kontrol edin."
+            measure(job, pattern, items, e, sector_rows=sector_rows)
+            return "pass", (f"{proved}/{total} NET doğrultusunda pay ölçüldü. Üç şablonun çıtlı CUT çevresi eşleşti. "
+                            "Etek ucu ve ön kat paysız. Arka orta 15 mm. Biye ve kat dönüşünü numunede kontrol edin.")
         if "waistbandFold" in e:
             from .final_cut import measure
             measure(job, pattern, items, e)
@@ -1160,20 +1179,12 @@ def build_report(job, folder):
             if registered is dress:
                 dress.faces(items,e)
         elif circle:
-            sector(pattern)
-            e.update(circle_data)
+            sector(pattern, e)
         else:
             _check_construction(pattern,e)
         # These paper jobs all come from marker._place, with the same margins and gap.
         blouse.layout_bounds(job,e)
-        indices = {s["id"]: i for i,s in enumerate(pattern["pieces"])}
-        for p,src,page in items:
-            origin = uuid.uuid5(uuid.NAMESPACE_URL, f"sheet:{job['sources']['kalip.json']}/{indices[p['code']]}")
-            copy = uuid.uuid5(origin, f"copy/{p['copy']-1}")
-            _check(str(origin)==p["sourceId"] and str(uuid.uuid5(copy,str(p["set"])))==p["copyId"] and
-                   p["name"]==src["name"] and p["method"]==src["method"] and
-                   p["notches"]==len(src["notches"]) and p["material"]==src["material"]==page["material"],
-                   "Beden, şablon, set ya da kopya kimliği değiştirilmiş.")
+        check_copy_identity(pattern, items)
         counts = Counter((p["code"],p["set"],p["copy"]) for p,src,page in items)
         wanted = Counter((s["id"],n,c) for s in pattern["pieces"] for n in range(1,job["sets"]+1)
                          for c in range(1,s["quantity"]+1))
@@ -1254,7 +1265,8 @@ def build_report(job, folder):
     inspect("body","Onaylı vücut ölçüleri",body)
     inspect("fabric-ease","Kumaş ve bolluk",fabric)
     inspect("closure","Kapalı pens ve drape ölçüleri",closure)
-    inspect("seams-notches","Karşılıklı dikiş ve çıtlar",registered.seams if registered else lambda p,i,e: _seams(p,e))
+    inspect("seams-notches","Karşılıklı dikiş ve çıtlar",
+            registered.seams if registered else lambda p,i,e: _seams(p,e,sector=sector if circle else None))
     inspect("fold","Arka orta, pervaz ve kumaş katı",folds)
     inspect("allowance","Kenar payı tekrarı",allowance)
     inspect("all-sizes","Beden serisi",lambda p,i,e: ("not_run","Bu iş tek bedene ait. Seri sınanmadı."))

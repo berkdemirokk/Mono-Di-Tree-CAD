@@ -7,6 +7,10 @@ from .marker_quality import _check, _path_length, _same
 from .photo_source import _verify_decision
 
 
+CUT_EVIDENCE_VERSION = 1
+CUT_EPS = 1e-6  # Arithmetic precision of this sector construction in mm.
+
+
 def check_photo(pattern, photo, record, job, measured):
     """Reconcile the selected angle with the photo and the measured NET."""
     trace, decision = photo["trace"], photo["decision"]
@@ -63,12 +67,16 @@ def _cut(piece, stations):
     cutStationMm is measured *before* cutting V notches. A V straddling two
     chords of a waist arc need not have its midpoint exactly on the arc.
     """
+    from .final_cut import _compare_cut, _notched, _simple_ring
+    from .waistband_fold import _point
     code = piece["id"]
+    _simple_ring([_point(p) for p in piece["net"]], code+" NET")
     lines = []
     paths = {}
     for edge in piece["edges"]:
-        pts = [complex(*p) for p in edge["points"]]
-        paths[edge["id"]] = _walk(pts)
+        _check(edge.get("turnback",False) is False, f"{code} kloş kenarına kıvırma eklenmiş.")
+        pts = [_point(p) for p in edge["points"]]
+        paths[edge["id"]] = edge["sa"], pts
         for a,b in zip(pts, pts[1:]):
             axis = (b-a)/abs(b-a)
             lines.append((a - 1j * axis * edge["sa"], axis))
@@ -76,36 +84,21 @@ def _cut(piece, stations):
     for i, (q,v) in enumerate(lines):
         p,u = lines[i-1]
         vertices.append(p + u * ((q-p)/v).imag / (u/v).imag)
-    stops, at = _walk(vertices + vertices[:1])
-    located = []
-    mouths = []
     _check(len(piece["notches"]) == len(stations), f"{code} çıt sayısı uyuşmuyor.")
     for i, (n, (edge, role, fraction)) in enumerate(zip(piece["notches"], stations), 1):
-        lengths, net = paths[edge]
-        pos = lengths[-1] * fraction
-        center_at = n["cutStationMm"]
-        center = at(center_at)
-        tangent = net(pos+.10) - net(pos-.10)
-        normal = -1j*tangent/abs(tangent)
-        distance = (center-net(pos))/normal
-        tip = center - 3.2*normal
         _check(n["edge"] == edge and n["role"] == role and n["id"] == f"{code}-N{i}"
-               and abs(n["s"]-fraction) <= 1e-9 and abs(pos-n["netStationMm"]) <= 1e-6
-               and abs(complex(*n["netXY"])-net(pos)) <= 1e-6
-               and distance.real > 3.2 and abs(distance.imag) <= 1e-6
-               and abs(complex(*n["center"])-center) <= 1e-6 and abs(complex(*n["tip"])-tip) <= 1e-6,
+               and type(n["s"]) in (int,float) and abs(n["s"]-fraction) <= 1e-9,
                f"{code} {role} çıtının NET istasyonu veya kesim yönü yanlış.")
-        mouths.append(center_at)
-        located.extend([(center_at-1.25, at(center_at-1.25)), (center_at, tip),
-                        (center_at+1.25, at(center_at+1.25))])
-    located.extend((s,v) for s,v in zip(stops, vertices) if min(abs(s-m) for m in mouths) > 1.25+1e-7)
-    ring = [pt for _,pt in sorted(located, key=lambda item:item[0])]
-    _check(len(piece["cut"]) == len(ring)+1 and
-           all(abs(complex(*q)-p) <= 1e-6 for q,p in zip(piece["cut"], ring+ring[:1])),
-           f"{code} kesim yolu, yönlü pay veya çıt ağzı NET ile eşleşmiyor.")
+    # Actual first ray hits determine each pre-notch station. The supplied
+    # cutStationMm is only compared with the result and never places a V.
+    ring, forced = _notched(piece, paths, vertices, sign=1, folded=False,
+                            fractions=[s[2] for s in stations], eps=CUT_EPS)
+    row = dict(piece=code)
+    _compare_cut(piece, row, ring, forced, eps=CUT_EPS, fixed_origin=True)
+    return row
 
 
-def measure(pattern, pieces):
+def measure(pattern, pieces, *, cut_rows=None):
     """Read real edge lengths after binding each edge to its own NET in marker_quality."""
     options = pattern["params"]
     angle, length = options["arcDeg"], options["lengthMm"]
@@ -129,7 +122,7 @@ def measure(pattern, pieces):
 
     inner, outer = arc(radius, 0), arc(radius+height, 2)
     panel = [inner, [inner[-1],outer[-1]], outer[::-1], [outer[0],inner[0]]]
-    waists, hems, sides = [], [], []
+    waists, hems, sides, rows = [], [], [], []
     for code in ("E01","E02"):
         piece = pieces[code]
         paths = [edge["points"] for edge in piece["edges"]]
@@ -140,7 +133,7 @@ def measure(pattern, pieces):
         stations = [("side","Basen",200/height), ("waist","Kemer eşleme",.5)]
         if code == "E02":
             stations.append(("centre","Fermuar bitişi",1-200/height))
-        _cut(piece, stations)
+        rows.append(_cut(piece, stations))
         waists.append(_path_length(paths[0]))
         sides.append(_path_length(paths[1]))
         hems.append(_path_length(paths[2]))
@@ -151,7 +144,7 @@ def measure(pattern, pieces):
            and band["marks"][0].get("plot", True) is True and band["marks"][0].get("copyScope") is None
            and _same(band["marks"][0]["points"], [(0,35),(waist,35)]),
            "E03 kemer yönü, uçları veya iç kat izi farklı.")
-    _cut(band, [("attach","Etek eşleme",i/8) for i in range(1,8)])
+    rows.append(_cut(band, [("attach","Etek eşleme",i/8) for i in range(1,8)]))
     attach, end, inside, _ = [_path_length(e["points"]) for e in band["edges"]]
     side = pieces["E01"]["edges"][1]["points"]
     arc_deg = 4*math.degrees(math.atan2(side[1][0]-side[0][0], side[1][1]-side[0][1]))
@@ -159,6 +152,8 @@ def measure(pattern, pieces):
            and abs(2*sum(waists)-attach) <= .01 and abs(sides[0]+end/2-length) <= .01
            and abs(2*sum(hems)-4*theta*(radius+height)) <= .01,
            "Kloş etek bel, kemer, yan veya etek ucu boyu uyuşmuyor.")
+    if cut_rows is not None:
+        cut_rows[:] = rows
     return dict(arcDeg=arc_deg, waistFlatMm=sum(waists), hemArcFlatMm=sum(hems),
                 bandMm=end/2, bandClosedFlatMm=attach/2, sideSeamWithBandMm=sides[0]+end/2,
                 sideLengthsMm=sides, bandStationsMm=[m["netStationMm"] for m in band["notches"]],
