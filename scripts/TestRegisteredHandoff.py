@@ -125,7 +125,18 @@ def verify_copies(job, pattern, review, cad_ids):
     verify_quality(job, counts, len(cad_ids))
 
 
-def verify_model(prefix, journey, report, links, archive):
+def verify_phone_catalog(job, study):
+    require(study["photoSha256"] == job["photoSha256"], "iPhone kataloğunda kaynak fotoğraf farklı")
+    codes = set()
+    for sheet in job["layouts"]:
+        for part in sheet["pieces"]:
+            codes.add(part["code"])
+            require(study["pieces"].get(part["code"]) == {"material": sheet["material"], "method": part["method"]}
+                    and part["material"] == sheet["material"], "iPhone kataloğu ile kesim veya malzeme farklı")
+    require(codes == set(study["pieces"]), "iPhone kataloğunda eksik veya fazla şablon")
+
+
+def verify_model(prefix, journey, report, links, archive, catalog):
     key, model, photo, length, templates, quantity, notches, cut_notches, cad_count = MODELS[prefix]
     folder = local(Path(report[key + "Folder"]), journey)
     require(folder.is_dir() and links[folder / "telefon.pdf"] >= 1, "telefon PDF bağlantısı eksik")
@@ -136,6 +147,7 @@ def verify_model(prefix, journey, report, links, archive):
 
     raw = read(folder / "marker.json")
     job = checks.parse_record(raw)
+    verify_phone_catalog(job, catalog[model])
     require(job["schema"] == 1 and job["status"] == "paper_review" and job["inputMode"] == "saved"
             and job["referenceMatch"] == "exact_sha256" and job["photoSha256"] == photo
             and (job["model"], job["lengthMm"], job["templates"], job["quantity"]) ==
@@ -207,6 +219,9 @@ def verify(output, journey):
     links.close()
     path = local(output / ARCHIVE, output)
     require(links.paths[path] >= 1, "kayıtlı modeller arşiv bağlantısı eksik")
+    catalog_file = Path(__file__).resolve().parents[1] / "Apple/TekstilCADViewer/RegisteredMarkers.json"
+    catalog = json.loads(read(catalog_file))
+    require(set(catalog) == {row[1] for row in MODELS.values()}, "iPhone kataloğu modelleri farklı")
     with ZipFile(path) as archive:
         infos = archive.infolist()
         require(not archive.comment and len(infos) == len(set(archive.namelist())) <= 76, "yinelenen ZIP kaydı")
@@ -217,7 +232,7 @@ def verify(output, journey):
         expected = set()
         for prefix in MODELS:
             try:
-                expected.update(verify_model(prefix, journey, report, links.paths, archive))
+                expected.update(verify_model(prefix, journey, report, links.paths, archive, catalog))
             except ValueError as exc:
                 raise ValueError(f"{prefix} — {exc}") from None
         require(set(archive.namelist()) == expected, "arşivde eksik veya fazladan dosya")

@@ -6,30 +6,6 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum RegisteredGarment: String, CaseIterable, Sendable {
-    case blouse = "Dantel detaylı bluz"
-    case dress = "Tek omuz drapeli elbise"
-    case jacket = "Dantel kollu ceket"
-    case trousers = "Kloş pantolon"
-
-    var length: Int {
-        switch self {
-        case .blouse: return 700
-        case .dress: return 1100
-        case .jacket: return 620
-        case .trousers: return 1120
-        }
-    }
-
-    var component: String? {
-        switch self {
-        case .blouse, .dress: return nil
-        case .jacket: return "ceket"
-        case .trousers: return "pantolon"
-        }
-    }
-}
-
 /// The ordinary request shares a sanitized JPEG. A registered request carries
 /// only the original file's digest and the selections for the Windows catalogue.
 struct PhotoRequest: Sendable, Transferable {

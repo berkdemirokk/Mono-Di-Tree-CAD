@@ -7,7 +7,11 @@ targets:
   TekstilCADViewer:
     type: application
     platform: [iOS, macOS]
-    sources: [TekstilCADViewer]
+    sources:
+      - path: TekstilCADViewer
+        excludes: [RegisteredMarkers.json]
+      - path: TekstilCADViewer/RegisteredMarkers.json
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.berkdemirokk.monoditreecad

@@ -98,6 +98,7 @@ struct PaperMarker: Decodable, Sendable {
 
     let schema, size, lengthMm, widthMm, sets, templates, quantity: Int
     let model, status, inputMode: String
+    let sourceLength, referenceMatch, photoSha256, component: String?
     let productionApproved, physicalFit, deviceSent: Bool
     let physicalFaceVerified: Bool?
     let layouts: [Sheet]
@@ -108,11 +109,7 @@ struct PaperMarker: Decodable, Sendable {
         case "duzetek": return "Düz etek"
         case "olcupantolon": return "Ölçülü pantolon"
         case "etek": return "Kloş etek"
-        case "bluz": return RegisteredGarment.blouse.rawValue
-        case "elbise": return RegisteredGarment.dress.rawValue
-        case "ceket": return RegisteredGarment.jacket.rawValue
-        case "pantolon": return RegisteredGarment.trousers.rawValue
-        default: return model
+        default: return RegisteredGarment(markerCode: model)?.rawValue ?? model
         }
     }
 
@@ -218,6 +215,7 @@ struct PaperMarker: Decodable, Sendable {
               templatesByID.values.allSatisfy({ slots[$0.sourceId]?.count == sets * $0.copiesPerSet }) else {
             throw Problem.inventory
         }
+        try RegisteredMarkerCatalog.validate(self)
     }
 
     private func validateDressPiece(_ piece: Piece, on sheet: Sheet) throws {

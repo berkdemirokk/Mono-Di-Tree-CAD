@@ -1,0 +1,166 @@
+{
+  "bluz": {
+    "photoSha256": "c630c1f0ab699eea714ba52fd9f61be4b22865e6f3c4800a960d63042e45877a",
+    "pieces": {
+      "B01": {
+        "material": "Dokuma",
+        "method": "çift"
+      },
+      "B02": {
+        "material": "Dokuma",
+        "method": "tam"
+      },
+      "C01": {
+        "material": "Dokuma",
+        "method": "2"
+      },
+      "L01": {
+        "material": "Dantel",
+        "method": "çift"
+      },
+      "L02": {
+        "material": "Dantel",
+        "method": "tam"
+      },
+      "S01": {
+        "material": "Dokuma",
+        "method": "çift"
+      },
+      "T01": {
+        "material": "Dokuma",
+        "method": "4"
+      }
+    }
+  },
+  "elbise": {
+    "photoSha256": "08b9af54d835f332fbafd1232eb1edb8d2f5259bb901b67b1519f3869ba6b1a5",
+    "pieces": {
+      "L01": {
+        "material": "Astar",
+        "method": "tam"
+      },
+      "L02": {
+        "material": "Astar",
+        "method": "tam"
+      },
+      "L03": {
+        "material": "Astar",
+        "method": "tam"
+      },
+      "L04": {
+        "material": "Astar",
+        "method": "tam"
+      },
+      "L05": {
+        "material": "Astar",
+        "method": "tam"
+      },
+      "L06": {
+        "material": "Astar",
+        "method": "çift"
+      },
+      "L07": {
+        "material": "Astar",
+        "method": "tam"
+      },
+      "P01": {
+        "material": "Ana kumaş",
+        "method": "tam"
+      },
+      "P02": {
+        "material": "Ana kumaş",
+        "method": "tam"
+      },
+      "P03": {
+        "material": "Ana kumaş",
+        "method": "tam"
+      },
+      "P04": {
+        "material": "Ana kumaş",
+        "method": "tam"
+      },
+      "P05": {
+        "material": "Ana kumaş",
+        "method": "tam"
+      },
+      "P06": {
+        "material": "Ana kumaş",
+        "method": "çift"
+      },
+      "P07": {
+        "material": "Ana kumaş",
+        "method": "tam"
+      }
+    }
+  },
+  "ceket": {
+    "photoSha256": "fc6104ebd27192993804a580e9b1fd1fb5b988bcbfa49d00fb169d4eb381880a",
+    "pieces": {
+      "J01": {
+        "material": "Ana dokuma",
+        "method": "çift"
+      },
+      "J02": {
+        "material": "Ana dokuma",
+        "method": "çift"
+      },
+      "J03": {
+        "material": "Ana dokuma",
+        "method": "kat"
+      },
+      "J04": {
+        "material": "Ana dokuma",
+        "method": "çift"
+      },
+      "J05": {
+        "material": "Ana dokuma",
+        "method": "çift"
+      },
+      "J06": {
+        "material": "Desenli dantel",
+        "method": "çift"
+      },
+      "J07": {
+        "material": "Ana dokuma",
+        "method": "çift"
+      },
+      "J08": {
+        "material": "Ana dokuma",
+        "method": "çift"
+      },
+      "J09": {
+        "material": "Ana dokuma",
+        "method": "kat"
+      },
+      "J10": {
+        "material": "İnce dokuma tela",
+        "method": "çift"
+      },
+      "J11": {
+        "material": "İnce dokuma tela",
+        "method": "kat"
+      },
+      "J12": {
+        "material": "İnce dokuma tela",
+        "method": "çift"
+      }
+    }
+  },
+  "pantolon": {
+    "photoSha256": "fc6104ebd27192993804a580e9b1fd1fb5b988bcbfa49d00fb169d4eb381880a",
+    "pieces": {
+      "T01": {
+        "material": "ana kumaş",
+        "method": "çift"
+      },
+      "T02": {
+        "material": "ana kumaş",
+        "method": "çift"
+      },
+      "T03": {
+        "material": "ana kumaş",
+        "method": "tam"
+      }
+    }
+  }
+}
