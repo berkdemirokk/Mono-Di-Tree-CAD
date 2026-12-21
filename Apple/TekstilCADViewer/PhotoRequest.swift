@@ -6,7 +6,7 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
-fileprivate enum RegisteredGarment: String, CaseIterable, Sendable {
+enum RegisteredGarment: String, CaseIterable, Sendable {
     case blouse = "Dantel detaylı bluz"
     case dress = "Tek omuz drapeli elbise"
     case jacket = "Dantel kollu ceket"

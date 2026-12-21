@@ -183,8 +183,7 @@ private struct MarkerPages: View {
     private var document: PaperMarker { snapshot.document }
 
     private var summary: Text {
-        let model = ["olcupantolon": "Ölçülü pantolon", "duzetek": "Düz etek"][document.model] ?? document.model
-        let title = "\(model) · EUR \(document.size)"
+        let title = "\(document.displayName) · EUR \(document.size)"
         let dimensions = "Ürün boyu \(document.lengthMm) mm · Kumaş eni \(document.widthMm) mm"
         let inventory = "\(document.templates) şablon · \(document.quantity) parça · \(document.sets) takım"
         return Text(verbatim: title).font(.title2.bold()) +

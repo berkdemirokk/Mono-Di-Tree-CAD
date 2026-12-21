@@ -3,6 +3,7 @@ import SwiftUI
 struct MarkerPaperPreview: View {
     let sheet: PaperMarker.Sheet
     @State private var enlarged = false
+    private let scaleNotice = "Ekrandaki çizim 1:1 değildir."
 
     var body: some View {
         let dimensions = "\(sheet.widthMm) × \(sheet.lengthMm) mm"
@@ -46,7 +47,7 @@ struct MarkerPaperPreview: View {
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .accessibilityElement(children: .ignore)
             .accessibilityAddTraits(.isImage)
-            .accessibilityLabel(Text(verbatim: "\(sheet.material), \(count), \(dimensions)"))
+            .accessibilityLabel(Text(verbatim: "\(sheet.material), \(count), \(dimensions). \(scaleNotice)"))
             .accessibilityIdentifier("marker-preview")
 
             Text(legend)
@@ -58,7 +59,7 @@ struct MarkerPaperPreview: View {
     }
 
     private var legend: String {
-        var items = ["Dış çizgi kesim sınırını, ok iplik yönünü gösterir."]
+        var items = [scaleNotice, "Dış çizgi kesim sınırını, ok iplik yönünü gösterir."]
         if sheet.pieces.contains(where: { $0.marks.contains(where: \.appearsOnPaper) }) {
             items.append("Kesikli çizgiler iç işaretlerdir.")
         }

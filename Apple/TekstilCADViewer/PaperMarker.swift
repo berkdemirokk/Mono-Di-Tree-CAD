@@ -103,6 +103,19 @@ struct PaperMarker: Decodable, Sendable {
     let layouts: [Sheet]
     let quality: Quality?
 
+    var displayName: String {
+        switch model {
+        case "duzetek": return "Düz etek"
+        case "olcupantolon": return "Ölçülü pantolon"
+        case "etek": return "Kloş etek"
+        case "bluz": return RegisteredGarment.blouse.rawValue
+        case "elbise": return RegisteredGarment.dress.rawValue
+        case "ceket": return RegisteredGarment.jacket.rawValue
+        case "pantolon": return RegisteredGarment.trousers.rawValue
+        default: return model
+        }
+    }
+
     enum Problem: String, Error {
         case file = "Dosya okunamadı. Dosyalar’dan erişebildiğiniz bir marker.json dosyası seçin."
         case large = "Pastal bu cihazda görüntülenemeyecek kadar büyük. Daha az takımla yeniden oluşturun."
