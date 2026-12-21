@@ -63,10 +63,26 @@ internal static partial class SimpleViewVerification
         try
         {
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(tools.Dispatcher));
-            File.WriteAllText(path, AuditSample(path, digest));
             tools.PatternAuditReportPickerForVerification = () => path;
-            Click(entry);
-            PumpUntil(() => entry.IsEnabled);
+            void OpenReport(string json)
+            {
+                File.WriteAllText(path, json);
+                Click(entry);
+                PumpUntil(() => entry.IsEnabled);
+            }
+
+            OpenReport(AuditSample(path, digest, "2.3.1-csharp"));
+            Check(AutomationProperties.GetName(scope).Contains("2.3.1-csharp", StringComparison.Ordinal) &&
+                Equals(sizes.SelectedItem, "36") && rows.Items.Count == 2 &&
+                detail.Text.Contains("36 referans ölçümü", StringComparison.Ordinal) &&
+                detail.Text.Contains("bir DXF girdisiyle eşleşti", StringComparison.Ordinal),
+                "Opening a 2.3.1 audit report preserves its engine version, measurement and DXF match", checks);
+            OpenReport(AuditSample(path, digest, "2.3.2-csharp"));
+            Check(sizes.Items.Count == 0 && rows.Items.Count == 0 && detail.Text.Length == 0 &&
+                scope.Text.Contains("2.3.1", StringComparison.Ordinal) && !scope.Text.Contains("deneme", StringComparison.Ordinal),
+                "An unsupported audit version clears the previous findings and identifies 2.3.1 as supported", checks);
+
+            OpenReport(AuditSample(path, digest, "2.3.0-csharp"));
             Check(sizes.Items.Cast<string>().SequenceEqual(new[] { "36", "38" }) && Equals(sizes.SelectedItem, "36") &&
                 scope.Text.Contains("deneme", StringComparison.Ordinal) && scope.Text.Contains("r01", StringComparison.Ordinal) &&
                 rows.Items.Count == 2 && detail.Text.Contains("36 referans ölçümü", StringComparison.Ordinal) &&
@@ -90,9 +106,7 @@ internal static partial class SimpleViewVerification
                 detail.Text.Contains("eşleşme gösterilemedi", StringComparison.Ordinal) && !detail.Text.Contains("Dikiş çizgisi açık", StringComparison.Ordinal),
                 "The physical row shows pending fit and does not inherit the digital row's evidence", checks);
 
-            File.WriteAllText(path, "{}");
-            Click(entry);
-            PumpUntil(() => entry.IsEnabled);
+            OpenReport("{}");
             Check(sizes.Items.Count == 0 && rows.Items.Count == 0 && detail.Text.Length == 0 &&
                 scope.Text.Contains("okunamadı", StringComparison.Ordinal) && !scope.Text.Contains("deneme", StringComparison.Ordinal),
                 "Opening an invalid second report clears prior audit scope, sizes, rows and details", checks);
@@ -104,7 +118,7 @@ internal static partial class SimpleViewVerification
         }
     }
 
-    private static string AuditSample(string reportPath, string digest)
+    private static string AuditSample(string reportPath, string digest, string version)
     {
         var dxf = Path.ChangeExtension(reportPath, ".dxf");
         var contract = Path.ChangeExtension(reportPath, ".contract.json");
@@ -120,7 +134,7 @@ internal static partial class SimpleViewVerification
             };
         }
         return JsonSerializer.Serialize(new {
-            schema = 1, version = "2.3.0-csharp", language = "C#", productionApproved = false,
+            schema = 1, version, language = "C#", productionApproved = false,
             model = "deneme", revision = "r01", sizes = new[] { "36", "38" }, createdAtUtc = "2026-12-01T12:00:00Z",
             sourceRefreshError = (string?)null, changedDuringRun = Array.Empty<string>(),
             counts = new { pass = 1, fail = 1, blocked = 2 }, digitalCounts = new { pass = 1, fail = 1 }, physicalChecks = 2, digitalReady = false,

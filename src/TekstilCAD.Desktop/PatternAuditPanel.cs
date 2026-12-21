@@ -94,7 +94,7 @@ internal sealed class PatternAuditPanel : DockPanel
         Grid.SetColumn(reading, 1);
         results.Children.Add(reading);
         Children.Add(results);
-        Clear("Kalıp denetimi", "KalipDenetim C# 2.2.1 veya 2.3.0 ile oluşturulan report.json dosyasını seçin.");
+        Clear("Kalıp denetimi", "KalipDenetim C# 2.2.1, 2.3.0 veya 2.3.1 ile oluşturulan report.json dosyasını seçin.");
         sizes.SelectionChanged += (_, _) => ShowSize();
         rows.SelectionChanged += (_, _) => ShowDetail();
         open.Click += async (_, _) =>

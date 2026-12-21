@@ -19,9 +19,9 @@ public sealed class PatternAuditReportTests
         ["metrics"] = new JsonObject { ["P01"] = new JsonObject { ["closureGapMm"] = 0.15 } }
     };
 
-    private static JsonObject Fixture() => new()
+    private static JsonObject Fixture(string version = "2.3.0-csharp") => new()
     {
-        ["schema"] = 1, ["version"] = "2.3.0-csharp", ["language"] = "C#", ["productionApproved"] = false,
+        ["schema"] = 1, ["version"] = version, ["language"] = "C#", ["productionApproved"] = false,
         ["model"] = "Ornek", ["revision"] = "r01", ["sizes"] = new JsonArray("36", "38"),
         ["createdAtUtc"] = "2026-12-01T10:45:25.0000000Z", ["sourceRefreshError"] = null,
         ["changedDuringRun"] = new JsonArray(),
@@ -44,34 +44,53 @@ public sealed class PatternAuditReportTests
         finally { File.Delete(path); }
     }
 
-    [Fact]
-    public void MatchesOnlyRecordedDxfInputsForEachCheckAndRequiresLengthAndDigest()
+    [Theory]
+    [InlineData("2.2.1-csharp")]
+    [InlineData("2.3.0-csharp")]
+    [InlineData("2.3.1-csharp")]
+    public void MatchesOnlyRecordedDxfInputsForEachCheckAndRequiresLengthAndDigest(string version)
     {
-        var json = Fixture();
+        var json = Fixture(version);
         var report = Load(json, Hash.ToUpperInvariant(), 42);
+        Assert.Equal(version, report.EngineVersion);
         Assert.Equal("Ornek", report.Model);
         Assert.Equal("r01", report.Revision);
         Assert.Equal(new[] { "36", "38" }, report.Sizes);
         Assert.Equal(Signature, report.Checks[0].InputSignature);
         Assert.Equal("P01 / Kapanış aralığı (mm) = 0.15", Assert.Single(report.Checks[0].NumericMetrics));
         Assert.True(report.Checks[0].MatchesHistoricalDxf);
+        Assert.Equal("pass", report.Checks[0].Status);
         Assert.True(report.Checks[1].IsPhysical);
+        Assert.Equal("blocked", report.Checks[1].Status);
         Assert.False(report.Checks[1].MatchesHistoricalDxf);
         Assert.False(report.Checks[2].MatchesHistoricalDxf);
         Assert.False(Load(json, Hash, 41).Checks[0].MatchesHistoricalDxf);
         Assert.False(Load(json, Signature, 42).Checks[0].MatchesHistoricalDxf);
     }
 
-    [Fact]
-    public void ChangesInvalidateAffectedRowsAndRefreshFailureInvalidatesEveryRow()
+    [Theory]
+    [InlineData("2.3.2-csharp")]
+    [InlineData("2.3.1")]
+    [InlineData("2.3.1-csharp-preview")]
+    public void RejectsUnsupportedEngineVersionsEvenWhenAllRowsAreValid(string version)
     {
-        var json = Fixture();
-        json["version"] = "2.2.1-csharp";
+        Assert.Throws<InvalidDataException>(() => Load(Fixture(version)));
+    }
+
+    [Theory]
+    [InlineData("2.2.1-csharp")]
+    [InlineData("2.3.1-csharp")]
+    public void ChangesInvalidateAffectedRowsAndRefreshFailureInvalidatesEveryRow(string version)
+    {
+        var json = Fixture(version);
         json["changedDuringRun"] = new JsonArray(Dxf);
         var report = Load(json);
         Assert.True(report.ChangedDuringRun);
         Assert.True(report.Checks[0].IsStale);
+        Assert.Equal("blocked", report.Checks[0].Status);
+        Assert.Equal("pass", report.Checks[0].RecordedStatus);
         Assert.False(report.Checks[2].IsStale);
+        Assert.Equal("pass", report.Checks[2].Status);
         json["sourceRefreshError"] = "Kaynak yenilenemedi.";
         Assert.All(Load(json).Checks, check => Assert.True(check.IsStale));
     }
@@ -91,19 +110,21 @@ public sealed class PatternAuditReportTests
         Assert.Throws<InvalidDataException>(() => Load(json));
     }
 
-    [Fact]
-    public void RejectsUnanchoredDependenciesDuplicateChecksAndPhysicalApproval()
+    [Theory]
+    [InlineData("2.3.0-csharp")]
+    [InlineData("2.3.1-csharp")]
+    public void RejectsUnanchoredDependenciesDuplicateChecksAndPhysicalApproval(string version)
     {
-        var json = Fixture();
+        var json = Fixture(version);
         json["checks"]![0]!["dependencies"] = new JsonArray("missing.dxf");
         Assert.Throws<InvalidDataException>(() => Load(json));
-        json = Fixture();
+        json = Fixture(version);
         json["checks"]!.AsArray().Add(json["checks"]![0]!.DeepClone());
         Assert.Throws<InvalidDataException>(() => Load(json));
-        json = Fixture();
+        json = Fixture(version);
         json["checks"]![1]!["status"] = "pass";
         Assert.Throws<InvalidDataException>(() => Load(json));
-        json = Fixture();
+        json = Fixture(version);
         json["productionApproved"] = true;
         Assert.Throws<InvalidDataException>(() => Load(json));
     }

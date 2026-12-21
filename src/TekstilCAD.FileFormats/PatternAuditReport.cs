@@ -25,8 +25,8 @@ public sealed record PatternAuditReport(string Model, string Revision, string En
             var root = json.RootElement;
             string version = Text(root, "version");
             if (root.GetProperty("schema").GetInt32() != 1 || Text(root, "language") != "C#" ||
-                version is not ("2.2.1-csharp" or "2.3.0-csharp") || root.GetProperty("productionApproved").GetBoolean())
-                throw new InvalidDataException("KalipDenetim C# 2.2.1 veya 2.3.0 referans raporu seçin.");
+                version is not ("2.2.1-csharp" or "2.3.0-csharp" or "2.3.1-csharp") || root.GetProperty("productionApproved").GetBoolean())
+                throw new InvalidDataException("KalipDenetim C# 2.2.1, 2.3.0 veya 2.3.1 referans raporu seçin.");
             string model = Text(root, "model", 100), revision = Text(root, "revision", 100);
             var createdAt = root.GetProperty("createdAtUtc").GetDateTimeOffset();
             var sizes = Strings(root, "sizes", 1000, 3);
