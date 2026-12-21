@@ -316,8 +316,15 @@ def main():
             subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("VerifyPhoneArchive.py")),
                             *map(str, archives)], stdout=report, check=True)
         if args.include_registered:
-            subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("TestPhoneCatalog.py")),
-                            str(stage)], check=True)
+            with (stage / "telefon-katalog-kontrol.json").open("xb") as report:
+                subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("TestPhoneCatalog.py")),
+                                str(stage)], stdout=report, check=True)
+            receipt_args = ["--folder", str(stage), "--kit", str(child(args.kit)),
+                            "--acceptance", str(child("photo-journey/" + args.acceptance)),
+                            "--geometry", str(child(args.geometry))]
+            for script in ("WorkshopReceipt.py", "TestHandoffReceipt.py"):
+                subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name(script)),
+                                *receipt_args], check=True)
         stage.rename(out)
     print(out/"BASLA.html")
 
