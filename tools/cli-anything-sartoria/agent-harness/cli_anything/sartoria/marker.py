@@ -127,7 +127,7 @@ def _new_output(out):
     return out
 
 
-def run_marker(photo, size, length_mm, width_mm, sets, sheet, out):
+def run_marker(photo, size, length_mm, width_mm, sets, sheet, out, *, _in_series=False):
     from .paper_output import render
     require(type(size) is int and size in range(32,63,2) and type(sets) is int and 1<=sets<=10 and
             type(width_mm) is int and 300<=width_mm<=3200, "Beden, adet veya en geçersiz.")
@@ -161,8 +161,9 @@ def run_marker(photo, size, length_mm, width_mm, sets, sheet, out):
         job["quality"] = build_report(job, folder)
         defects = [row["name"] for row in job["quality"]["checks"] if row["status"] == "failed"]
         require(not defects, "Pastal denetiminde uyuşmazlık bulundu. " + ", ".join(defects))
-        from .mobile_paper import make_mobile_pdf
-        job["mobileSha256"] = core.digest(make_mobile_pdf(job, folder))
+        if not _in_series:
+            from .mobile_paper import make_mobile_pdf
+            job["mobileSha256"] = core.digest(make_mobile_pdf(job, folder))
         job["previewSha256"] = core.digest(folder/"pastal.png")
         job["reviewMetadataSha256"] = core.digest(folder/"review.json")
         _write(folder/"marker.json",job)
@@ -189,16 +190,34 @@ def run_series(photo, sizes, length_mm, width_mm, sets, out):
         jobs = []
         for size in sizes:
             name = f"EUR-{size}"
-            row = run_marker(photo, size, length_mm, width_mm, sets, None, stage / name)
+            row = run_marker(photo, size, length_mm, width_mm, sets, None, stage / name, _in_series=True)
             if jobs:
                 require(row["photoSha256"] == jobs[0]["photoSha256"] and row["model"] == jobs[0]["model"],
                         "Seri sırasında fotoğraf veya model değişti.")
-            target = out / name
+            jobs.append(row)
+        from .marker_quality import series_evidence
+        from .mobile_paper import make_mobile_pdf
+        evidence = series_evidence(jobs)
+        for row in jobs:
+            directory = Path(row["folder"])
+            marker = directory / "marker.json"
+            job = json.loads(marker.read_bytes())
+            quality = job["quality"]
+            check = next(c for c in quality["checks"] if c["id"] == "all-sizes")
+            quality["counts"][check["status"]] -= 1
+            check.update(status="blocked", evidence=dict(seriesSizes=sizes, independentRows=len(sizes),
+                         uniqueGeometry=len(sizes), tableSha256=evidence["tableSha256"]),
+                         message=f"{len(sizes)} ayrı beden satırı ve CAD üzerinde NET / CUT doğrulandı. "
+                                 "Seri noktalarının tüm geçişleri kontrol edilmedi.")
+            quality["counts"][check["status"]] += 1
+            job["mobileSha256"] = core.digest(make_mobile_pdf(job, directory))
+            _write(marker,job)
+            target = out / directory.name
             row["folder"] = str(target)
             row["files"] = {key: str(target / Path(path).name) for key, path in row["files"].items()}
             row["plotFiles"] = [str(target / Path(path).name) for path in row["plotFiles"]]
-            jobs.append(row)
-        series = dict(schema=1, folder=str(out), sizes=sizes, jobs=jobs, productionApproved=False, deviceSent=False)
+        series = dict(schema=1, folder=str(out), sizes=sizes, jobs=jobs, sizeEvidence=evidence,
+                      productionApproved=False, deviceSent=False)
         _write(stage / "series.json", series)
         require(not os.path.lexists(out), "Seri klasörü kullanımda.")
         stage.rename(out)

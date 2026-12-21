@@ -287,6 +287,93 @@ def _allowance_support(pieces, evidence):
     return proved, total
 
 
+def _series_geometry(pattern, review, document, size):
+    """Compare each CAD template and its actual NET helper in the source frame."""
+    cad = document[1]["Pieces"]
+    by_id = {p["Id"]:p for p in cad}
+    pieces = pattern["pieces"]
+    rows = review["pieces"]
+    _check(len(cad) == len(by_id) and len(rows) == len(pieces) > 0 and
+           sorted(r["sourceIndex"] for r in rows) == list(range(len(pieces))) and
+           len({p["id"] for p in pieces}) == len(pieces), "Seride parça kimliği yineleniyor veya eksik.")
+    geometry = {"net":{}, "cut":{}}
+    for row in rows:
+        piece = pieces[row["sourceIndex"]]
+        _check(row["id"] == piece["id"], "Seride şablon kimliği farklı.")
+        lines = [by_id[key] for key in row["helperIds"] if by_id[key]["Name"] == piece["id"]+" · NET"]
+        _check(len(lines) == 1, "Her şablonda bir NET hattı gerekli.")
+        dx,dy = row["translationMm"]
+        for key,path in (("net",lines[0]),("cut",by_id[row["tcadId"]])):
+            _check(path["Metadata"]["Size"] == str(size) and path["Closed"] is (key == "cut"),
+                   f"EUR {size} CAD beden veya hat türü farklı.")
+            pts = [(p["X"]-dx,p["Y"]-dy) for p in path["Points"]]
+            if path["Closed"]:
+                pts.append(pts[0])
+            _check(len(pts) >= 4 and len(pts) == len(piece[key]) and
+                   all(math.dist(a,b) <= 1e-6 for a,b in zip(pts,piece[key])),
+                   f"EUR {size} / {piece['id']} {key.upper()} CAD çizgisi kaynakla farklı.")
+            x,y = pts[0]
+            geometry[key][row["id"]] = [(round((u-x)*1e6),round((v-y)*1e6)) for u,v in pts]
+    return {k: hashlib.sha256(json.dumps(v, sort_keys=True, separators=(",",":")).encode()).hexdigest()
+            for k,v in geometry.items()}
+
+
+def series_evidence(jobs):
+    """Read back each independent body row and both geometries, not grade increments."""
+    try:
+        sizes = [j["size"] for j in jobs]
+        _check(2 <= len(sizes) <= 16 and len(set(sizes)) == len(sizes)
+               and all(type(s) is int and s in range(32,63,2) for s in sizes), "Seri bedenleri geçersiz.")
+        _need(settings.CONFIGURED, "Seri için onaylı beden tablosu gerekli.")
+        table_name = "NEW_MODEL_BODY_STANDARD.json"
+        raw = (settings.WORKSPACE / table_name).read_bytes()
+        standard = json.loads(raw)
+        table_digest = hashlib.sha256(raw).hexdigest()
+        _check(standard["id"] == "user-eur-body-20261112" and standard["unit"] == "cm" and
+               standard["measurementKind"] == "full-body-circumferences", "EUR tablosu tanınmadı.")
+        rows = []
+        for item in jobs:
+            folder = Path(item["folder"]).resolve(strict=True)
+            size = item["size"]
+            job = json.loads((folder/"marker.json").read_bytes())
+            keys = ("model","photoSha256","lengthMm","sets","widthMm")
+            _check(all(job[k] == item[k] == jobs[0][k] for k in keys), "Seri girdileri uyuşmuyor.")
+            sources = job["sources"]
+            def load(name):
+                return json.loads(_read(folder,name,sources[name]))
+            record = load("kayit.json")
+            pattern = load("kalip.json")
+            study = load("fotograf.json")
+            _read(folder,"kalip.dxf",sources["kalip.dxf"])
+            for name in ("kalip.json","kalip.dxf","fotograf.json"):
+                _check(record["files"][name] == sources[name], f"Seride {name} değişti.")
+            refs = [v for k,v in record["dependencies"].items() if k.replace(chr(92),"/").split("/")[-1] == table_name]
+            _check(refs == [table_digest] and job["size"] == pattern["size"] == record["size"] == size and
+                   study["decision"]["size"] == size and study["decision"]["bodyFromImage"] is False and
+                   [r for r in standard["sizes"] if r["eur"] == size] == [pattern["body"]] == [study["decision"]["row"]],
+                   f"EUR {size} için kullanılan ölçü satırı değişti.")
+            _check(pattern["studyId"] == study["drawingId"] == record["drawingId"] and
+                   pattern["kind"] == job["model"] and study["trace"]["inputSha256"] == job["photoSha256"],
+                   "Seride fotoğraf veya çizim kimliği farklı.")
+            review = json.loads((folder/"review.json").read_bytes())
+            _check(review["size"] == size and review["manifestSha256"] == sources["kayit.json"] and
+                   review["sha256"]["json"] == sources["kalip.json"] and review["sha256"]["dxf"] == sources["kalip.dxf"],
+                   "Seride CAD kaynağı değişti.")
+            cad = json.loads(_read(folder,"review.tcad",review["reviewSha256"]))
+            geometry = _series_geometry(pattern,review,cad,size)
+            rows.append(dict(size=size, body=pattern["body"], templates=len(pattern["pieces"]),
+                             tcadSha256=review["reviewSha256"], geometry=geometry))
+        for key in ("net","cut"):
+            _check(len({r["geometry"][key] for r in rows}) == len(sizes),
+                   f"Seride farklı bedenlere aynı {key.upper()} geometrisi verilmiş.")
+        return dict(schema=1,sizes=sizes,independentRows=len(rows),uniqueGeometry=len(rows),rows=rows,
+                    tableSha256=table_digest,productionApproved=False)
+    except _Issue as exc:
+        raise ValueError(str(exc)) from exc
+    except (IndexError,KeyError,OSError,TypeError,OverflowError) as exc:
+        raise ValueError("Beden serisi kanıtı okunamadı.") from exc
+
+
 def build_report(job, folder):
     """Build checked evidence without writing files or trusting earlier status flags."""
     folder = Path(folder).resolve()
