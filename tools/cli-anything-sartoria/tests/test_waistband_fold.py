@@ -213,8 +213,14 @@ class WaistbandFoldTests(unittest.TestCase):
                     report = marker_quality.build_report(job, tmp)
                     self.assertIs(report["productionApproved"], False)
                     check, = (r for r in report["checks"] if r["id"] == "allowance")
-                    self.assertEqual(check["status"], "failed" if broken else "blocked", check["message"])
+                    self.assertEqual(check["status"], "failed" if broken else "pass", check["message"])
                     if not broken:
+                        final = check["evidence"]["finalCut"]
+                        self.assertEqual(final["sourceSha256"], job["sources"]["kalip.json"])
+                        self.assertIs(final["productionApproved"], False)
+                        self.assertIs(final["physicalFitVerified"], False)
+                        self.assertCountEqual([r["piece"] for r in final["pieces"]],
+                                              [p["id"] for p in pattern["pieces"]])
                         actual = check["evidence"]["waistbandFold"]
                         self.assertEqual(actual["piece"], code)
                         self.measured(band, actual)
