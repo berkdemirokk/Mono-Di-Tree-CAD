@@ -1,6 +1,7 @@
 """Resolve an exact local photo study, or run the installed flat-lay engine."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import json
@@ -50,11 +51,22 @@ def _read(path, expected=None):
     return data
 
 
-def _photo_identity(path):
-    # Match gorsel.photo/pixels, including EXIF rotation and alpha on white.
-    # A rewritten file stamp alone must not bind a different image to a study.
-    from PIL import Image, ImageOps
-    raw = path.read_bytes()
+def _photo_path(path):
+    photo = _local(path, limit=36)
+    require(photo.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp", ".bmp"},
+            "JPEG, PNG, WebP veya BMP fotoğrafı seçin.")
+    return photo
+
+
+def _photo_pixels(path):
+    """Return the digest and detached RGB pixels of the same input snapshot."""
+    try:
+        from PIL import Image, ImageOps
+    except ImportError as error:
+        raise ValueError("Atölyenin kayıtlı Python kurulumunda Pillow fotoğraf bileşeni eksik.") from error
+    with path.open("rb") as stream:
+        raw = stream.read(36 * 1024**2 + 1)
+    require(0 < len(raw) <= 36 * 1024**2, "Fotoğraf boş veya 36 MB sınırını aşıyor.")
     try:
         with Image.open(io.BytesIO(raw), formats=("JPEG", "PNG", "WEBP", "BMP")) as source:
             require(source.width * source.height <= 32_000_000 and min(source.size) >= 64
@@ -62,11 +74,30 @@ def _photo_identity(path):
             image = ImageOps.exif_transpose(source)
             if "A" in image.getbands() or "transparency" in image.info:
                 image = Image.alpha_composite(Image.new("RGBA", image.size, "white"), image.convert("RGBA"))
-            stamp = hashlib.sha256(str(image.size).encode("ascii"))
-            stamp.update(image.convert("RGB").tobytes())
-            return hashlib.sha256(raw).hexdigest(), stamp.hexdigest(), list(image.size)
+            rgb = image if image.mode == "RGB" else image.convert("RGB")
+            rgb.info.clear()
+            return hashlib.sha256(raw).hexdigest(), rgb
     except (Image.DecompressionBombError, SyntaxError, OSError) as error:
         raise ValueError("Fotoğraf okunamadı veya boyut sınırını aşıyor.") from error
+
+
+def _photo_identity(path):
+    # Match gorsel.photo/pixels, including EXIF rotation and alpha on white.
+    source_hash, image = _photo_pixels(path)
+    with image:
+        stamp = hashlib.sha256(str(image.size).encode("ascii"))
+        stamp.update(image.tobytes())
+        return source_hash, stamp.hexdigest(), list(image.size)
+
+
+def photo_preview(path):
+    source_hash, image = _photo_pixels(_photo_path(path))
+    with image, io.BytesIO() as png:
+        width, height = image.size
+        image.thumbnail((850, 850))
+        image.save(png, format="PNG")
+        return dict(sourceSha256=source_hash, widthPx=width, heightPx=height,
+                    previewPngBase64=base64.b64encode(png.getvalue()).decode("ascii"))
 
 
 def _dependency(record, name):
@@ -299,9 +330,7 @@ def resolve_photo(photo: Path, size: int, length_mm: int, sheet: Path | None, wo
     try:
         require(settings.CONFIGURED, "EUR doğrulaması için kayıtlı SARTORIA_WORKSPACE gerekli.")
         _local(settings.WORKSPACE, folder=True)
-        photo = _local(photo, limit=36)
-        require(photo.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp", ".bmp"},
-                "JPEG, PNG, WebP veya BMP fotoğrafı seçin.")
+        photo = _photo_path(photo)
         require(type(size) is int and size in range(32, 63, 2), "32–62 arası çift EUR bedeni seçin.")
         require(type(length_mm) is int and (560 <= length_mm <= 850 or 980 <= length_mm <= 1190),
                 "Kemer dahil yan boy etekte 560–850 mm, pantolonda 980–1190 mm olmalı.")
