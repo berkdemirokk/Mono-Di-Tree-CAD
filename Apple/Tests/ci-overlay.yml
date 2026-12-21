@@ -3,6 +3,12 @@
     platform: iOS
     sources:
       - path: UnitTests
+      - path: Tests/Fixtures/apron-A.tcad
+        buildPhase: resources
+      - path: Tests/Fixtures/apron-B.tcad
+        buildPhase: resources
+      - path: Tests/Fixtures/apron-C.tcad
+        buildPhase: resources
       - path: Tests/Fixtures/mobile-simple.tcad
         buildPhase: resources
       - path: Tests/Fixtures/mobile-asymmetric.tcad
