@@ -1,0 +1,309 @@
+using System.IO;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using TekstilCAD.FileFormats;
+
+namespace TekstilCAD.Desktop;
+
+// Exercise the actual studio entry, its window and the packaged CLI on the startup STA.
+// Only Show is suppressed. The TCAD action stays inside the studio.
+internal static class PhotoMarkerAcceptance
+{
+    public static int Run(string reportPath)
+    {
+        string destination = Path.GetFullPath(reportPath);
+        ProjectStorage.EnsureWritableDestination(destination);
+        string directory = Path.GetDirectoryName(destination)!;
+        Directory.CreateDirectory(directory);
+        var checks = new List<string>();
+        var report = new Dictionary<string, object>
+        {
+            ["ok"] = false, ["productionApproved"] = false, ["checks"] = checks
+        };
+        MainWindow? studio = null;
+        PhotoMarkerWindow? window = null;
+        TextBlock? status = null;
+        try
+        {
+            string? photo = Environment.GetEnvironmentVariable("SARTORIA_TEST_PHOTO");
+            string? output = Environment.GetEnvironmentVariable("SARTORIA_TEST_OUTPUT");
+            Require(File.Exists(photo), "SARTORIA_TEST_PHOTO geçerli bir fotoğraf olmalı.");
+            Require(!string.IsNullOrWhiteSpace(output), "SARTORIA_TEST_OUTPUT eksik.");
+            output = Path.GetFullPath(output!);
+            ProjectStorage.EnsureWritableDestination(output);
+            Directory.CreateDirectory(output);
+            var oldJobs = Directory.GetDirectories(output).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            studio = new MainWindow { PhotoMarkerVerification = true };
+            DesktopVerification.StopTimer(studio);
+            _ = new WindowInteropHelper(studio).EnsureHandle();
+            studio.LoadDocument(new TekstilCAD.Core.ProjectDocument());
+            Layout(studio, 1440, 900);
+            Require(studio.CurrentPhotoMarker == null, "Girişten önce pastal penceresi oluşturuldu.");
+            Click(Find<Button>(studio, "PhotoMarkerEntry"));
+            window = studio.CurrentPhotoMarker ?? throw new InvalidOperationException("Ana pencere fotoğraf aracını açmadı.");
+            _ = new WindowInteropHelper(window).EnsureHandle();
+            Layout(window, 1200, 800);
+            checks.Add("studio-photo-marker-entry");
+
+            var input = Find<TextBox>(window, "PhotoPath");
+            var sizes = Find<ComboBox>(window, "EurSize");
+            var extra = Find<TextBox>(window, "ExtraSizes");
+            var resultSize = Find<ComboBox>(window, "ResultSize");
+            var length = Find<TextBox>(window, "LengthMm");
+            var width = Find<TextBox>(window, "WidthMm");
+            var sets = Find<TextBox>(window, "Sets");
+            var generate = Find<Button>(window, "Generate");
+            status = Find<TextBlock>(window, "Status");
+            var summary = Find<TextBlock>(window, "Summary");
+            var preview = Find<Image>(window, "Preview");
+            var actions = new[] { "OpenPdf", "OpenPlt", "OpenDxf", "OpenTcad", "OpenFolder" }
+                .Select(name => Find<Button>(window, name)).ToArray();
+            void CheckActions(bool enabled)
+            {
+                foreach (var button in actions)
+                    Require(button.IsEnabled == enabled, $"Dosya eyleminin durumu yanlış {button.Name}");
+                if (!enabled) Require(preview.Source == null, "Eski pastal önizlemesi kaldı.");
+            }
+            object Fields() => new { photo = input.Text, size = sizes.SelectedItem?.ToString(),
+                lengthMm = length.Text, widthMm = width.Text, sets = sets.Text, generate = generate.IsEnabled };
+            void Generate()
+            {
+                string previous = status.Text;
+                Click(generate);
+                WaitFor(() => generate.IsEnabled && status.Text != previous);
+                Require(!string.IsNullOrWhiteSpace(status.Text), "Sonuç iletisi eksik.");
+            }
+
+            CheckActions(false);
+            Require(string.IsNullOrWhiteSpace(extra.Text), "Başlangıçta ek beden seçili.");
+            Require(input.Text.Length == 0, "Başlangıçta eski fotoğraf var.");
+            report["emptyFields"] = Fields();
+            report["emptyScreenshot"] = Snapshot(window, directory, "empty.png");
+            input.Text = Path.GetFullPath(photo!);
+            sizes.SelectedItem = "36";
+            Require(sizes.SelectedItem as string == "36", "EUR 36 listede yok.");
+            length.Text = "1080";
+            width.Text = "1500";
+            sets.Text = "1";
+            checks.Add("photo-size-length-width-sets");
+            Generate();
+            report["status"] = status.Text;
+            report["summary"] = summary.Text;
+            report["resultFields"] = Fields();
+            foreach (string expected in new[] { "EUR 36", "3 şablon", "5 parça", "1 takım" })
+                Require(Regex.IsMatch(summary.Text, @"\b" + Regex.Escape(expected) + @"\b"),
+                    $"Sonuç özetinde eksik bilgi {expected}");
+            CheckActions(true);
+            Require(preview.Source is { Width: > 1, Height: > 1 }, "Pastal önizlemesi eksik.");
+            var jobs = Directory.GetDirectories(output).Where(path => !oldJobs.Contains(path)).ToArray();
+            Require(jobs.Length == 1, $"Bir yeni iş klasörü bekleniyordu, bulunan {jobs.Length}.");
+            report["folder"] = jobs[0];
+            foreach (string extension in new[] { "pdf", "plt", "tcad", "dxf" })
+                Require(Directory.EnumerateFiles(jobs[0], "*." + extension, SearchOption.AllDirectories)
+                    .Any(path => new FileInfo(path).Length > 0), $"Dosya eksik veya boş {extension}");
+            report["screenshot"] = Snapshot(window, directory, "accept.png");
+            report["compactScreenshot"] = Snapshot(window, directory, "compact.png", 960, 650);
+            checks.Add("new-job-preview-export-actions");
+
+            Require(studio.Document.Pieces.Count == 0, "Açma öncesinde CAD projesi boş değildi.");
+            Guid[] OpenReview(string folder, int size)
+            {
+                int reads = 0;
+                Exception? openError = null;
+                var previous = studio.Document;
+                studio.BeforeProjectReadForVerification = () => Interlocked.Increment(ref reads);
+                studio.ProjectOpenErrorForVerification = error => openError = error;
+                Click(actions.Single(action => action.Name == "OpenTcad"));
+                WaitFor(() => openError != null || !ReferenceEquals(studio.Document, previous), "TCAD projesi açılmadı.");
+                if (openError != null) throw new InvalidOperationException("TCAD dosyası okunamadı.", openError);
+                Require(reads == 1, "CAD içinde tek dosya açılışı bekleniyordu.");
+                using var review = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "review.json")));
+                Require(review.RootElement.GetProperty("size").GetInt32() == size, "İnceleme bedenle uyuşmuyor.");
+                var rows = review.RootElement.GetProperty("pieces").EnumerateArray().ToArray();
+                var cut = rows.Select(row => row.GetProperty("tcadId").GetGuid()).ToArray();
+                var helpers = rows.SelectMany(row => row.GetProperty("helperIds").EnumerateArray())
+                    .Select(id => id.GetGuid()).ToArray();
+                var pieces = studio.Document.Pieces;
+                Require(cut.Length == 3 && helpers.Length == 14 && cut.Concat(helpers).Distinct().Count() == 17,
+                    "İnceleme kaydında üç kesim ve 14 yardımcı çizgi bekleniyordu.");
+                Require(pieces.Where(p => p.Closed).Select(p => p.Id).Order().SequenceEqual(cut.Order()),
+                    "Kapalı CAD parçaları kesim kimlikleriyle eşleşmiyor.");
+                Require(pieces.Where(p => !p.Closed).Select(p => p.Id).Order().SequenceEqual(helpers.Order()),
+                    "Açık CAD çizgileri yardımcı kimliklerle eşleşmiyor.");
+                var saved = ProjectStorage.Load(Path.Combine(folder, "review.tcad"));
+                Require(TekstilCAD.Core.DocumentSession.ContentEquals(studio.Document, saved) &&
+                        saved.Pieces.Select(p => p.Id).SequenceEqual(pieces.Select(p => p.Id)),
+                    "CAD içeriği yeni işin TCAD dosyasıyla eşleşmiyor.");
+                Require(studio.CurrentPhotoMarker == window && !studio.IsVisible && !window.IsVisible,
+                    "Doğrulamada CAD ve fotoğraf pencereleri gizli kalmalı.");
+                return pieces.Select(p => p.Id).ToArray();
+            }
+            report["loadedPieceIds"] = OpenReview(jobs[0], 36);
+            checks.Add("open-generated-tcad-in-studio");
+
+            sets.Text = "2";
+            CheckActions(false);
+            Require(summary.Text != (string)report["summary"], "Eski adetler ekranda kaldı.");
+            checks.Add("changed-input-clears-result");
+            length.Clear();
+            if (generate.IsEnabled)
+            {
+                string before = status.Text;
+                Click(generate);
+                Require(generate.IsEnabled && status.Text != before && !string.IsNullOrWhiteSpace(status.Text),
+                    "Boş boyla üretim başlatıldı veya eksik ölçü bildirilmedi.");
+            }
+            CheckActions(false);
+            report["missingLengthStatus"] = status.Text;
+            checks.Add("empty-length-not-reused");
+            length.Text = "1080";
+            sets.Text = "1";
+            var beforeSeries = Directory.GetDirectories(output).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            extra.Text = "38";
+            Generate();
+            var series = Directory.GetDirectories(output).Where(path => !beforeSeries.Contains(path)).ToArray();
+            Require(series.Length == 1, "Yeni seri tek klasörde olmalı.");
+            report["seriesFolder"] = series[0];
+            using var manifest = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(series[0], "series.json")));
+            Require(manifest.RootElement.GetProperty("sizes").EnumerateArray().Select(n => n.GetInt32())
+                    .SequenceEqual(new[] { 36, 38 }) &&
+                    manifest.RootElement.GetProperty("productionApproved").ValueKind == JsonValueKind.False,
+                "Seri dosyasında beklenen bedenler veya numune durumu eksik.");
+            Require(resultSize.IsEnabled && resultSize.Visibility == Visibility.Visible &&
+                    resultSize.Items.Cast<object>().SequenceEqual(new object[] { "36", "38" }) &&
+                    resultSize.SelectedItem as string == "36", "Seri sonuçlarında 36 ve 38 seçilebilir olmalı.");
+            string CheckSize(int size)
+            {
+                CheckActions(true);
+                Require(resultSize.SelectedItem as string == size.ToString() &&
+                        Regex.IsMatch(summary.Text, $@"\bEUR {size}\b"), "Özet seçilen bedene geçmedi.");
+                var folder = Path.Combine(series[0], $"EUR-{size}");
+                using var pattern = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "kalip.json")));
+                var body = pattern.RootElement.GetProperty("body");
+                var target = size == 36 ? (84, 68, 92) : (88, 72, 96);
+                Require(pattern.RootElement.GetProperty("size").GetInt32() == size &&
+                        body.GetProperty("eur").GetInt32() == size &&
+                        (body.GetProperty("bustCm").GetDouble(), body.GetProperty("waistCm").GetDouble(),
+                         body.GetProperty("hipCm").GetDouble()) == target,
+                    $"EUR {size} vücut satırı uyuşmuyor.");
+                var image = preview.Source as BitmapSource ?? throw new InvalidOperationException("Seri önizlemesi eksik.");
+                int stride = (image.PixelWidth * image.Format.BitsPerPixel + 7) / 8;
+                var pixels = new byte[checked(stride * image.PixelHeight)];
+                image.CopyPixels(pixels, stride, 0);
+                return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pixels));
+            }
+            string first = CheckSize(36);
+            resultSize.SelectedItem = "38";
+            Require(CheckSize(38) != first, "38 seçildiğinde 36 pastalı ekranda kaldı.");
+            report["seriesScreenshot"] = Snapshot(window, directory, "series-38.png");
+            report["series38PieceIds"] = OpenReview(Path.Combine(series[0], "EUR-38"), 38);
+            resultSize.SelectedItem = "36";
+            Require(CheckSize(36) == first, "36 seçildiğinde ilk pastala dönülmedi.");
+            report["series36PieceIds"] = OpenReview(Path.Combine(series[0], "EUR-36"), 36);
+            checks.Add("series-select-preview-and-open-each-size");
+            extra.Text = "37";
+            CheckActions(false);
+            Require(resultSize.Items.Count == 0 && !summary.Text.Contains("EUR 36"),
+                "Ek beden değiştiğinde eski seri kaldı.");
+            var beforeBadSize = Directory.GetFileSystemEntries(output).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (generate.IsEnabled) Generate();
+            CheckActions(false);
+            Require(beforeBadSize.SetEquals(Directory.GetFileSystemEntries(output)) && resultSize.Items.Count == 0,
+                "Geçersiz ek beden için çıktı oluşturuldu.");
+            report["invalidSizeStatus"] = status.Text;
+            checks.Add("series-invalid-extra-no-output");
+            extra.Clear();
+            input.Clear();
+            CheckActions(false);
+            checks.Add("missing-photo-no-stale-actions");
+
+            string brokenPhoto = Path.Combine(output, Guid.NewGuid().ToString("N") + ".png");
+            File.WriteAllText(brokenPhoto, "invalid image");
+            try
+            {
+                input.Text = brokenPhoto;
+                Generate();
+                CheckActions(false);
+                Require(status.Text != (string)report["status"] && summary.Text != (string)report["summary"],
+                    "Geçersiz fotoğraf için başarılı sonuç gösterildi.");
+                report["invalidInputStatus"] = status.Text;
+                report["errorFields"] = Fields();
+                report["errorScreenshot"] = Snapshot(window, directory, "error.png");
+                checks.Add("failed-job-no-stale-actions");
+            }
+            finally { File.Delete(brokenPhoto); }
+            report["ok"] = true;
+        }
+        catch (Exception error)
+        {
+            report["error"] = error.ToString();
+            if (status != null) report["lastStatus"] = status.Text;
+            try
+            {
+                if (window != null) report["failureScreenshot"] = Snapshot(window, directory, "failure.png");
+            }
+            catch (Exception capture) { report["captureError"] = capture.Message; }
+        }
+        finally
+        {
+            File.WriteAllText(destination, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+            window?.Close();
+            studio?.Close();
+        }
+        return (bool)report["ok"] ? 0 : 1;
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private static T Find<T>(Window window, string name) where T : FrameworkElement
+    {
+        return DesktopVerification.Descendants<T>((FrameworkElement)window.Content).SingleOrDefault(item => item.Name == name)
+            ?? throw new InvalidOperationException($"Denetim bulunamadı {name}");
+    }
+
+    private static void Click(Button button)
+    {
+        Require(button.IsEnabled && button.Visibility == Visibility.Visible && button.ActualWidth > 0 && button.ActualHeight > 0,
+            $"Düğme kullanılamıyor {button.Name}");
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
+    }
+
+    private static void WaitFor(Func<bool> ready, string timeout = "Fotoğraftan pastal işlemi zamanında sonuçlanmadı.")
+    {
+        if (ready()) return;
+        var frame = new DispatcherFrame();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(20) };
+        timer.Tick += (_, _) => { if (ready() || clock.Elapsed >= TimeSpan.FromSeconds(120)) frame.Continue = false; };
+        timer.Start();
+        try { Dispatcher.PushFrame(frame); }
+        finally { timer.Stop(); }
+        if (!ready()) throw new TimeoutException(timeout);
+    }
+
+    private static void Layout(Window window, int width, int height)
+    {
+        Require(!Application.Current.Windows.Cast<Window>().Any(item => item.IsVisible), "Kabul penceresi görünür oldu.");
+        var content = (FrameworkElement)window.Content;
+        content.Measure(new Size(width, height));
+        content.Arrange(new Rect(0, 0, width, height));
+        content.UpdateLayout();
+    }
+
+    private static string Snapshot(Window window, string directory, string file, int width = 1200, int height = 800)
+    {
+        Require(!Application.Current.Windows.Cast<Window>().Any(item => item.IsVisible), "Kabul penceresi görünür oldu.");
+        string path = Path.Combine(directory, file);
+        DesktopVerification.Render(window, path, width, height);
+        return path;
+    }
+}

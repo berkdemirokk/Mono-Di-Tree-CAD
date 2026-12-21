@@ -1,0 +1,415 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Microsoft.Win32;
+using TekstilCAD.Core.Theme;
+
+namespace TekstilCAD.Desktop;
+
+public partial class PhotoMarkerWindow : Window
+{
+    private readonly MainWindow studio;
+    private CancellationTokenSource? pending;
+    private PhotoMarkerJob? job;
+    private PhotoMarkerJob[] series = [];
+    private int revision;
+    private bool dark;
+    private bool closed;
+
+    internal PhotoMarkerWindow(MainWindow owner)
+    {
+        studio = owner;
+        InitializeComponent();
+        SetPalette(false);
+        Width = Math.Min(Width, SystemParameters.WorkArea.Width - 14);
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height - 12);
+        EurSize.ItemsSource = Enumerable.Range(16, 16).Select(i => (i * 2).ToString(CultureInfo.InvariantCulture)).ToArray();
+        EurSize.SelectedItem = "36";
+        ResultSize.SelectionChanged += (_, _) => DisplayCurrent();
+        ExtraSizes.TextChanged += (_, _) =>
+        {
+            SeriesTip.Visibility = ExtraSizes.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            InvalidateResult();
+        };
+        EurSize.SelectionChanged += (_, _) => InvalidateResult();
+        foreach (var field in new[] { LengthMm, WidthMm, Sets }) field.TextChanged += (_, _) => InvalidateResult();
+        PhotoPath.TextChanged += (_, _) => UpdatePhoto();
+        Closed += (_, _) => { closed = true; pending?.Cancel(); };
+        InvalidateResult();
+    }
+
+    private void SetPalette(bool night)
+    {
+        dark = night;
+        foreach (var (key, hex) in (night ? ThemePalette.Dark : ThemePalette.Light).Hex)
+            Resources["Studio." + key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        Resources["Studio.Accent"] = new SolidColorBrush(night ? Color.FromRgb(154,192,255) : Color.FromRgb(29,76,181));
+        Resources["Studio.AccentSoft"] = new SolidColorBrush(night ? Color.FromRgb(33,54,86) : Color.FromRgb(234,241,255));
+        Resources["Studio.BorderStrong"] = new SolidColorBrush(night ? Color.FromRgb(83,102,129) : Color.FromRgb(168,183,202));
+        ThemeIcon.Text = night ? "\uE706" : "\uE708";
+        Theme.ToolTip = night ? "Açık tema" : "Koyu tema";
+    }
+
+    private void ChangeTheme(object sender, RoutedEventArgs e) => SetPalette(!dark);
+
+    private void Report(string message, bool error = false)
+    {
+        Status.Text = message;
+        Status.ToolTip = message;
+        Status.SetResourceReference(TextBlock.ForegroundProperty, error ? "Studio.Danger" : "Studio.Text");
+        StatusIcon.SetResourceReference(TextBlock.ForegroundProperty, error ? "Studio.Danger" : "Studio.Accent");
+        StatusIcon.Text = error ? "\uE7BA" : job is null ? "\uE946" : "\uE73E";
+    }
+
+    private void SetActions(bool enabled)
+    {
+        foreach (var b in new[] { OpenPdf, OpenPlt, OpenDxf, OpenTcad, OpenFolder, Zoom }) b.IsEnabled = enabled;
+        Preview.Cursor = enabled ? Cursors.Hand : Cursors.Arrow;
+        Frame.Visibility = Blank.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void InvalidateResult()
+    {
+        revision++;
+        job = null;
+        series = [];
+        ResultSize.ItemsSource = null;
+        ResultSize.Visibility = Quality.Visibility = Visibility.Collapsed;
+        Preview.Source = null;
+        SetActions(false);
+        Summary.Text = "Her malzeme ayrı paftada gösterilir.";
+        SheetInfo.Text = "PDF ve PLT  ·  1:1";
+        bool empty = string.IsNullOrWhiteSpace(PhotoPath.Text);
+        BlankHeading.Text = empty ? "İlk pastalınızı hazırlayın" : "Ölçüleri kontrol edin";
+        BlankHint.Text = empty ? "Bir etek veya pantolon fotoğrafı seçin.\nÖlçüleri kontrol edip Pastal hazırla’ya basın."
+            : "Bitmiş boy ve kullanılabilir en doğruysa\nPastal hazırla’ya basın.";
+        Report(empty ? "Önce ürünün önden çekilmiş bir fotoğrafını seçin." :
+            "Seçilen bedenin vücut ölçüleri kullanılır. Bitmiş boyu ayrıca girin.");
+    }
+
+    private void SetBusy(bool running)
+    {
+        Settings.IsEnabled = Browse.IsEnabled = DropArea.IsEnabled = !running;
+        Progress.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
+        Progress.IsIndeterminate = running;
+        Generate.IsEnabled = !running;
+        Generate.Visibility = running ? Visibility.Collapsed : Visibility.Visible;
+        CancelJob.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
+        if (running)
+        {
+            BlankHeading.Text = "Kalıp hazırlanıyor";
+            BlankHint.Text = "Parçalar ölçülüyor ve kumaş enine yerleştiriliyor.";
+            Report("Fotoğraf ve kalıp eşleşmesi denetleniyor…");
+        }
+    }
+
+    private void CancelWork(object sender, RoutedEventArgs e) => pending?.Cancel();
+
+    private static BitmapImage ReadImage(string file, int longest)
+    {
+        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (stream.Length > 48 * 1024 * 1024) throw new InvalidDataException("Fotoğraf çok büyük.");
+        var source = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
+        if ((long)source.PixelWidth * source.PixelHeight > 60000000) throw new InvalidDataException("Çözünürlük çok yüksek.");
+        stream.Position = 0;
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.StreamSource = stream;
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        if (source.PixelWidth >= source.PixelHeight) image.DecodePixelWidth = Math.Min(longest, source.PixelWidth);
+        else image.DecodePixelHeight = Math.Min(longest, source.PixelHeight);
+        image.EndInit();
+        image.Freeze();
+        return image;
+    }
+
+    private static bool Local(string file) => Path.IsPathFullyQualified(file) &&
+        !file.StartsWith(@"\\", StringComparison.Ordinal) && !file.StartsWith("//", StringComparison.Ordinal);
+
+    private void UpdatePhoto()
+    {
+        InvalidateResult();
+        string file = PhotoPath.Text;
+        Photo.Source = null;
+        DropPrompt.Visibility = Visibility.Visible;
+        FileCaption.Text = "Düz zeminde tek ürün, önden çekim";
+        FileCaption.ToolTip = null;
+        if (file.Length == 0) return;
+        if (!Local(file) || !File.Exists(file)) { Report("Bilgisayarda kayıtlı bir fotoğraf seçin.", true); return; }
+        FileCaption.Text = Path.GetFileName(file);
+        FileCaption.ToolTip = file;
+        try
+        {
+            Photo.Source = ReadImage(file, 850);
+            DropPrompt.Visibility = Visibility.Collapsed;
+        }
+        catch (Exception ex) when (ex is IOException or NotSupportedException or FormatException or
+            ArgumentException or InvalidOperationException or UnauthorizedAccessException or InvalidDataException or System.Runtime.InteropServices.COMException)
+        {
+            Report("Önizleme okunamadı. Dosyayı pastal motorunda denetleyebilirsiniz.", true);
+        }
+    }
+
+    private void SetPhoto(string value)
+    {
+        if (pending != null) return;
+        if (PhotoPath.Text == value) UpdatePhoto();
+        else PhotoPath.Text = value;
+    }
+
+    private void ChoosePhoto(object sender, RoutedEventArgs e)
+    {
+        if (pending != null) return;
+        var picker = new OpenFileDialog { Filter = "Ürün fotoğrafları|*.jpg;*.jpeg;*.png;*.bmp;*.webp", Title = "Ürün fotoğrafı seçin" };
+        if (picker.ShowDialog(this) == true) SetPhoto(picker.FileName);
+    }
+
+    private void OnDragOverPhoto(object sender, DragEventArgs e)
+    {
+        e.Effects = pending == null && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void OnDropPhoto(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        if (pending != null) return;
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: 1 } paths) SetPhoto(paths[0]);
+        else { InvalidateResult(); Report("Tek bir fotoğraf bırakın.", true); }
+    }
+
+    private void Shortcuts(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && pending != null) { pending.Cancel(); e.Handled = true; }
+        if (Keyboard.Modifiers != ModifierKeys.Control) return;
+        if (e.Key == Key.O) { ChoosePhoto(this, e); e.Handled = true; }
+        if (e.Key == Key.Enter && job != null) { Expand(this, e); e.Handled = true; }
+    }
+
+    private static int Number(TextBox box) =>
+        int.TryParse(box.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : -1;
+
+    private async void GenerateNow(object sender, RoutedEventArgs e)
+    {
+        if (pending != null) return;
+        InvalidateResult();
+        string input = PhotoPath.Text;
+        int length = Number(LengthMm), width = Number(WidthMm), sets = Number(Sets);
+        if (!Local(input) || !File.Exists(input)) { Report("Bir etek veya pantolon fotoğrafı seçin.", true); return; }
+        if (length is not (>= 560 and <= 850 or >= 980 and <= 1190))
+        {
+            Report("Kemer dahil yan boy etekte 560–850 mm, pantolonda 980–1190 mm olmalı.", true);
+            LengthMm.Focus();
+            return;
+        }
+        if (width is < 300 or > 3200) { Report("Kullanılabilir en 300–3200 mm olmalı.", true); WidthMm.Focus(); return; }
+        if (sets is < 1 or > 10) { Report("Takım sayısı 1 ile 10 arasında olmalı.", true); Sets.Focus(); return; }
+        if (!int.TryParse(EurSize.SelectedItem as string, out int size)) { Report("EUR bedeni seçin.", true); return; }
+        List<int> sizes = [size];
+        if (!string.IsNullOrWhiteSpace(ExtraSizes.Text))
+        {
+            foreach (var value in ExtraSizes.Text.Split(',', StringSplitOptions.TrimEntries))
+            {
+                if (value.Length != 2 || !int.TryParse(value, out int n) || n is < 32 or > 62 || n % 2 != 0 || sizes.Contains(n))
+                {
+                    Report("Ek bedenler farklı ve çift olmalı. 32–62 arası bedenleri virgülle ayırın.", true);
+                    ExtraSizes.Focus();
+                    return;
+                }
+                sizes.Add(n);
+            }
+        }
+        int request = revision;
+        using var cancellation = pending = new CancellationTokenSource();
+        SetBusy(true);
+        try
+        {
+            var results = await PhotoMarkerJob.RunSeriesAsync(input, sizes.ToArray(), length, width, sets, cancellation.Token);
+            if (closed || request != revision) return;
+            series = results;
+            ResultSize.ItemsSource = series.Select(item => item.Size.ToString(CultureInfo.InvariantCulture)).ToArray();
+            ResultSize.Visibility = series.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
+            ResultSize.SelectedIndex = 0;
+        }
+        catch (Exception ex)
+        {
+            if (closed || request != revision) return;
+            InvalidateResult();
+            if (ex is OperationCanceledException) { Report("İşlem iptal edildi."); return; }
+            BlankHeading.Text = "Pastal oluşturulamadı";
+            BlankHint.Text = "Fotoğrafı ve ölçüleri kontrol edip yeniden deneyin.";
+            Report(ex is IOException or TimeoutException or InvalidDataException ? ex.Message :
+                "Çıktı doğrulanamadı. Fotoğrafı ve kurulumu kontrol edin.", true);
+        }
+        finally
+        {
+            pending = null;
+            if (!closed) SetBusy(false);
+        }
+    }
+
+    private void DisplayCurrent()
+    {
+        if (ResultSize.SelectedIndex < 0 || ResultSize.SelectedIndex >= series.Length) return;
+        var result = series[ResultSize.SelectedIndex];
+        try
+        {
+            Preview.Source = ReadImage(result.Files["preview"], 2200);
+            job = result;
+            SetActions(true);
+            Quality.Visibility = Visibility.Visible;
+            Summary.Text = $"EUR {result.Size}   ·   {result.Templates} şablon   ·   {result.Quantity} parça   ·   {Number(Sets)} takım";
+            SheetInfo.Text = $"{result.LengthsMm.Length} pafta   ·   {Number(WidthMm)} mm en   ·   PDF ve PLT 1:1";
+            string prefix = series.Length > 1 ? $"{series.Length} beden hazır." : "Pastal hazır.";
+            Report(prefix + (result.Model == "olcupantolon" ?
+                " Fermuar için giyenin solunu kumaş yüzünde kontrol edin. Yazıcıya gönderilmedi." :
+                " Kumaş katını ve iplik yönünü numunede kontrol edin. Yazıcıya gönderilmedi."));
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or FormatException or
+            UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
+        {
+            InvalidateResult();
+            Report("Pafta önizlemesi okunamadı. Dosyaları kontrol edip yeniden deneyin.", true);
+        }
+    }
+
+    private void EnlargeImage(object sender, MouseButtonEventArgs e) => Expand(sender, e);
+
+    private void Expand(object sender, RoutedEventArgs e)
+    {
+        if (Preview.Source is not BitmapSource source) return;
+        var image = new Image { Source = source, Width = source.PixelWidth, Height = source.PixelHeight };
+        var canvas = new ScrollViewer { Content = image, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var popup = new Window { Owner = this, Title = $"{Summary.Text}    ·    Ctrl + fare tekerleği ile büyüt    ·    Esc ile kapat",
+            Background = Background, Content = canvas, WindowState = WindowState.Maximized };
+        popup.PreviewMouseWheel += (_, args) =>
+        {
+            if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) return;
+            double w = Math.Clamp(image.Width * (args.Delta > 0 ? 1.20 : 1 / 1.20), 450, source.PixelWidth * 4);
+            image.Height *= w / image.Width;
+            image.Width = w;
+            args.Handled = true;
+        };
+        popup.PreviewKeyDown += (_, args) => { if (args.Key == Key.Escape) popup.Close(); };
+        popup.ShowDialog();
+    }
+
+    private async void OpenOutput(object sender, RoutedEventArgs e)
+    {
+        if (job == null || sender is not Button { Tag: string key }) return;
+        string file = key == "folder" ? job.Folder : job.Files[key];
+        try
+        {
+            if (!(key == "folder" ? Directory.Exists(file) : File.Exists(file)))
+                throw new FileNotFoundException();
+            switch (key)
+            {
+                case "tcad":
+                    // The editor owns all unsaved-work and project-conflict decisions.
+                    if (!studio.PhotoMarkerVerification) Hide();
+                    try { await studio.OpenProjectFileAsync(file); }
+                    finally { if (!studio.PhotoMarkerVerification && !closed) Close(); }
+                    break;
+                case "plt":
+                    ShowPlotPages(job);
+                    break;
+                case "dxf":
+                    // Do not trigger a CAD or print association when browsing plot data.
+                    using (Process.Start(new ProcessStartInfo("explorer.exe") { Arguments = "/select,\"" + file + "\"" })) { }
+                    break;
+                case "pdf":
+                case "folder":
+                    using (Process.Start(new ProcessStartInfo(file) { UseShellExecute = true, Verb = "open" })) { }
+                    break;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            if (!closed) Report("Sonuç açılamadı. İş klasörünü ve dosyaları kontrol edin.", true);
+        }
+    }
+
+    private void OpenQuality(object sender, RoutedEventArgs e)
+    {
+        if (job == null) return;
+        try
+        {
+            using var report = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(job.Folder, "marker.json")));
+            var root = report.RootElement;
+            if (root.GetProperty("size").GetInt32() != job.Size || root.GetProperty("productionApproved").GetBoolean())
+                throw new InvalidDataException();
+            var items = root.GetProperty("quality").GetProperty("checks");
+            var stack = new StackPanel { Margin = new Thickness(22) };
+            stack.Children.Add(new TextBlock { Text = $"Numune kontrolleri   ·   EUR {job.Size}", FontSize = 22, FontWeight = FontWeights.SemiBold });
+            stack.Children.Add(new TextBlock { Text = "Sonuçlar bu paftaya aittir. Kumaş provası ve cihaz kabulü ayrıca yapılır.",
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 7, 0, 14) });
+            foreach (var item in items.EnumerateArray())
+            {
+                var (text, token) = item.GetProperty("status").GetString() switch
+                {
+                    "pass" => ("Geçti", "Success"),
+                    "blocked" => ("Kanıt eksik", "Warning"),
+                    "failed" => ("Hata", "Danger"),
+                    _ => ("Yapılmadı", "Muted")
+                };
+                var row = new DockPanel { Margin = new Thickness(0, 11, 0, 4) };
+                var label = new TextBlock { Text = text, FontWeight = FontWeights.SemiBold, Foreground = (Brush)Resources["Studio." + token] };
+                DockPanel.SetDock(label, Dock.Right);
+                row.Children.Add(label);
+                row.Children.Add(new TextBlock { Text = item.GetProperty("name").GetString(), FontWeight = FontWeights.SemiBold });
+                stack.Children.Add(row);
+                stack.Children.Add(new TextBlock { Text = item.GetProperty("message").GetString(), TextWrapping = TextWrapping.Wrap,
+                    Foreground = (Brush)Resources["Studio.Muted"], Margin = new Thickness(0, 0, 0, 6) });
+                stack.Children.Add(new Border { Height = 1, Background = (Brush)Resources["Studio.Border"] });
+            }
+            var popup = new Window { Owner = this, Title = "Kalıp Atölyesi   ·   Denetim", Background = Background, Foreground = Foreground,
+                FontSize = 14, Content = new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
+                Width = 630, Height = Math.Min(730, Height), WindowStartupLocation = WindowStartupLocation.CenterOwner };
+            popup.PreviewKeyDown += (_, args) => { if (args.Key == Key.Escape) popup.Close(); };
+            popup.ShowDialog();
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or
+            System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            Report("Bu işin denetim raporu okunamadı.", true);
+        }
+    }
+
+    private void ShowPlotPages(PhotoMarkerJob result)
+    {
+        var panel = new DockPanel { Margin = new Thickness(18) };
+        var select = new ComboBox { Margin = new Thickness(0, 0, 0, 12) };
+        var contents = new TextBox { IsReadOnly = true, FontFamily = new FontFamily("Consolas"), FontSize = 14,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
+        DockPanel.SetDock(select, Dock.Top);
+        panel.Children.Add(select);
+        panel.Children.Add(contents);
+        var popup = new Window { Owner = this, Title = "PLT incele   ·   Salt okunur   ·   Plottera gönderilmez",
+            Background = Background, Content = panel, Width = 790, Height = 530, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        select.ItemsSource = result.PlotFiles.Select((path, i) => $"{Path.GetFileName(path)}     ·     Rulo boyu {result.LengthsMm[i]} mm").ToArray();
+        select.SelectionChanged += (_, _) =>
+        {
+            if (select.SelectedIndex < 0) return;
+            try
+            {
+                using var reader = File.OpenText(result.PlotFiles[select.SelectedIndex]);
+                char[] buffer = new char[64000];
+                int count = reader.ReadBlock(buffer, 0, buffer.Length);
+                contents.Text = new string(buffer, 0, count).Replace(";", ";\r\n") +
+                    (reader.EndOfStream ? "" : "\r\n… Önizleme ilk 64.000 karakteri gösteriyor.");
+                contents.ScrollToHome();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                contents.Text = "Bu paftanın PLT dosyası açılamadı.";
+            }
+        };
+        select.SelectedIndex = 0;
+        popup.ShowDialog();
+    }
+}

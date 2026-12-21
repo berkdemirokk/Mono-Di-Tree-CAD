@@ -16,6 +16,12 @@ public partial class App : Application
             else Shutdown(RecoveryCrashProbe.Inspect(e.Args[1]));
             return;
         }
+        if (e.Args.Length == 2 && e.Args[0] == "--verify-photo-marker")
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Shutdown(PhotoMarkerAcceptance.Run(e.Args[1]));
+            return;
+        }
         if (e.Args.Length > 0 && e.Args[0] == "--verify")
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -41,5 +47,6 @@ public partial class App : Application
         window.LoadDocument(new TekstilCAD.Core.ProjectDocument());
         if (preferences.View == TekstilCAD.Core.Theme.UiPreferences.SimpleView) window.TrySetSimpleView(true, out _);
         window.Show();
+        if (e.Args is ["--atolye"]) window.OpenPhotoMarker();
     }
 }

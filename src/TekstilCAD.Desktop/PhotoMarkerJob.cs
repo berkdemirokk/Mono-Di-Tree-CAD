@@ -1,0 +1,289 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace TekstilCAD.Desktop;
+
+internal sealed class PhotoMarkerJob
+{
+    public required int Size { get; init; }
+    public required int Templates { get; init; }
+    public required int Quantity { get; init; }
+    public required string Model { get; init; }
+    public required string InputMode { get; init; }
+    public required string Folder { get; init; }
+    public required Dictionary<string, string> Files { get; init; }
+    public required string[] PlotFiles { get; init; }
+    public required int[] LengthsMm { get; init; }
+
+    private sealed record Response(bool Ok, string? Command = null, bool? ProductionApproved = null,
+        JsonElement Error = default, JsonElement Data = default);
+    private sealed record Series(int Schema, string Folder, int[] Sizes, Result[] Jobs, bool ProductionApproved, bool DeviceSent);
+    private sealed record Result(string Folder, int Size, int LengthMm, int WidthMm, int Sets, string Model,
+        string Mode, int Templates, int Quantity, string PhotoSha256, bool? ProductionApproved, bool? DeviceSent,
+        Dictionary<string, string> Files, string[] PlotFiles, int[] LengthsMm);
+    private sealed record Report(int Schema, string Status, int Size, int LengthMm, int WidthMm, int Sets,
+        string Model, string InputMode, int Templates, int Quantity, bool? ProductionApproved, bool? DeviceSent,
+        bool? PhysicalFit, string PhotoSha256, string PdfSha256, Dictionary<string, string> Sources, Layout[] Layouts);
+    private sealed record Review(string Status, bool ProductionApproved, string Model, int Size, int Templates,
+        int Quantity, string ReviewSha256);
+    private sealed record Layout(string Plt, string PltSha256, int WidthMm, int LengthMm, JsonElement Pieces);
+
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase, AllowDuplicateProperties = false,
+        RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true
+    };
+    private const StringComparison PathComparison = StringComparison.OrdinalIgnoreCase;
+    private const string InvalidResult = "Kalıp motorunun iş kaydı eksik veya bu çalışmayla uyuşmuyor.";
+
+    public static async Task<PhotoMarkerJob> RunAsync(string input, int size, int length, int width, int sets,
+        CancellationToken cancellationToken) =>
+        (await RunSeriesAsync(input, [size], length, width, sets, cancellationToken).ConfigureAwait(false))[0];
+
+    public static async Task<PhotoMarkerJob[]> RunSeriesAsync(string input, int[] sizes, int length, int width, int sets,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(input) || !File.Exists(input))
+            throw new InvalidDataException("Geçerli bir ürün fotoğrafı seçin.");
+        if (sizes is not { Length: >= 1 and <= 16 })
+            throw new InvalidDataException("EUR 32–62 aralığında en az bir beden seçin.");
+        sizes = (int[])sizes.Clone();
+        if (sizes.Distinct().Count() != sizes.Length)
+            throw new InvalidDataException("Aynı bedeni seriye yalnızca bir kez ekleyin.");
+        if (sizes.Any(size => size is < 32 or > 62 || size % 2 != 0) || length is < 200 or > 2000 ||
+            width is < 300 or > 3200 || sets is < 1 or > 10)
+            throw new InvalidDataException("Beden, boy, kullanılabilir en ve takım sayısını kontrol edin.");
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(300));
+        try
+        {
+            input = Path.GetFullPath(input);
+            string folder = NewFolder(sizes[0]);
+            var payload = await InvokeAsync(input, folder, sizes, length, width, sets, timeout.Token).ConfigureAwait(false);
+            Result[] results = sizes.Length == 1
+                ? [payload.Deserialize<Result>(Json) ?? throw new InvalidDataException(InvalidResult)]
+                : await ReadSeriesAsync(payload, folder, sizes, timeout.Token).ConfigureAwait(false);
+            var jobs = new PhotoMarkerJob[sizes.Length];
+            for (int i = 0; i < sizes.Length; i++)
+            {
+                int size = sizes[i];
+                string expected = sizes.Length == 1 ? folder : Path.Combine(folder, FormattableString.Invariant($"EUR-{size}"));
+                Result data = results[i];
+                if (data == null || !string.Equals(data.Folder, expected, PathComparison) || data.Size != size ||
+                    data.LengthMm != length || data.WidthMm != width || data.Sets != sets ||
+                    data.Mode is not ("saved" or "generated") || data.ProductionApproved != false || data.DeviceSent != false ||
+                    string.IsNullOrWhiteSpace(data.Model) || data.Model != results[0].Model || data.PhotoSha256 != results[0].PhotoSha256 ||
+                    data.Templates < 1 || data.Quantity / sets < data.Templates || data.Quantity % sets != 0 ||
+                    data.PlotFiles.Length == 0 || data.PlotFiles.Length != data.LengthsMm.Length)
+                    throw new InvalidDataException(InvalidResult);
+                jobs[i] = await VerifyAsync(input, expected, data, timeout.Token).ConfigureAwait(false);
+            }
+            return jobs;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException("Yerel kalıp motoru 300 saniyelik süre sınırını aştı.");
+        }
+        catch (JsonException ex) { throw new InvalidDataException(InvalidResult, ex); }
+        catch (Win32Exception ex) { throw new IOException("Yerel kalıp motoru başlatılamadı. Kurulumu kontrol edin.", ex); }
+        catch (UnauthorizedAccessException ex) { throw new IOException("Fotoğraf veya pastal klasörü için erişim izni yok.", ex); }
+    }
+
+    private static DirectoryInfo OutputDirectory()
+    {
+        string? home = Environment.GetEnvironmentVariable("SARTORIA_TEST_OUTPUT");
+        if (!string.IsNullOrWhiteSpace(home)) return PrepareDirectory(home);
+
+        string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        if (Path.IsPathFullyQualified(documents) && !documents.Split(Path.DirectorySeparatorChar)
+                .Any(part => part.StartsWith("OneDrive", PathComparison)))
+        {
+            try { return PrepareDirectory(Path.Combine(documents, "Kalıp Atölyesi", "Pastallar")); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (!Path.IsPathFullyQualified(local)) throw new IOException("Yerel pastal klasörü bulunamadı.");
+        return PrepareDirectory(Path.Combine(local, "MonoDiTreeCAD", "Pastallar"));
+    }
+
+    private static DirectoryInfo PrepareDirectory(string home)
+    {
+        var directory = new DirectoryInfo(home);
+        if (directory.FullName.StartsWith(@"\\") || new DriveInfo(directory.Root.FullName).DriveType == DriveType.Network)
+            throw new IOException("Pastallar için yerel bir klasör seçin.");
+        // Check before creating even the parent. The CLI itself publishes the new job directory atomically.
+        string[] protectedRoots = [@"C:\WearCadfe", @"C:\HPGL", @"C:\Nester", @"C:\Nester1", @"C:\NST"];
+        for (DirectoryInfo? p = directory; p != null; p = p.Parent)
+            if (protectedRoots.Contains(Path.TrimEndingDirectorySeparator(p.FullName), StringComparer.OrdinalIgnoreCase) ||
+                (p.Exists && p.Attributes.HasFlag(FileAttributes.ReparsePoint)))
+                throw new IOException("Makine klasörleri ve yönlendirilmiş klasörler pastal için kullanılamaz.");
+        directory.Create();
+        return directory;
+    }
+
+    private static string NewFolder(int size)
+    {
+        var directory = OutputDirectory();
+        string name = FormattableString.Invariant($"{DateTime.Now:yyyyMMdd-HHmmss}-EUR{size}-{Guid.NewGuid():N}");
+        string folder = Path.Combine(directory.FullName, name);
+        if (Path.Exists(folder)) throw new IOException("Pastal klasörü kullanımda. Yeniden deneyin.");
+        return folder;
+    }
+
+    private static async Task<JsonElement> InvokeAsync(string input, string folder, int[] sizes, int length, int width, int sets,
+        CancellationToken token)
+    {
+        string? root = Environment.GetEnvironmentVariable("SARTORIA_TOOL_ROOT");
+        if (string.IsNullOrWhiteSpace(root)) root = Path.Combine(AppContext.BaseDirectory, "Sartoria");
+        root = Path.GetFullPath(root);
+        string pythonFile = Path.Combine(root, "runtime", "python.txt");
+        string harness = Path.Combine(root, "agent-harness");
+        string python = File.Exists(pythonFile) ? (await File.ReadAllTextAsync(pythonFile, token).ConfigureAwait(false)).Trim() : "";
+        if (!Path.IsPathFullyQualified(python) || !File.Exists(python) || !Directory.Exists(harness))
+            throw new IOException("Yerel fotoğraf motoru bulunamadı. Kalıp Atölyesi kurulumunu kontrol edin.");
+
+        var start = new ProcessStartInfo(python)
+        {
+            WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
+        };
+        start.Environment["PYTHONPATH"] = harness;
+        start.Environment["PYTHONNOUSERSITE"] = "1";
+        start.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
+        static string Number(int n) => n.ToString(CultureInfo.InvariantCulture);
+        string command = sizes.Length == 1 ? "photo-marker" : "photo-series";
+        foreach (string arg in new[] { "-P", "-B", "-X", "utf8", "-m", "cli_anything.sartoria", "--json", command,
+            input, sizes.Length == 1 ? "--size" : "--sizes", string.Join(",", sizes.Select(Number)),
+            "--length-mm", Number(length), "--width-mm", Number(width),
+            "--sets", Number(sets), "--out", folder })
+            start.ArgumentList.Add(arg);
+
+        token.ThrowIfCancellationRequested();
+        using var process = Process.Start(start) ?? throw new IOException("Yerel kalıp motoru başlatılamadı.");
+        var output = process.StandardOutput.ReadToEndAsync(token);
+        var error = process.StandardError.ReadToEndAsync(token);
+        try
+        {
+            await Task.WhenAll(output, error, process.WaitForExitAsync(token)).WaitAsync(token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            try { process.Kill(entireProcessTree: true); }
+            catch (InvalidOperationException) { } // Already exited.
+            throw;
+        }
+        string text = await output.ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(text))
+            throw new IOException("Yerel kalıp motoru yanıt vermedi. Uygulama kurulumunu kontrol edin.");
+        var response = JsonSerializer.Deserialize<Response>(text, Json) ?? throw new InvalidDataException(InvalidResult);
+        if (process.ExitCode != 0 || !response.Ok)
+        {
+            var reason = response.Error;
+            if (reason.ValueKind == JsonValueKind.Object) reason.TryGetProperty("message", out reason);
+            throw new InvalidDataException(reason.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(reason.GetString())
+                ? reason.GetString() : "Fotoğrafı ve ölçüleri kontrol edin.");
+        }
+        if (response.Command != command || response.ProductionApproved != false || response.Data.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException(InvalidResult);
+        return response.Data;
+    }
+
+    private static async Task<Result[]> ReadSeriesAsync(JsonElement payload, string folder, int[] sizes, CancellationToken token)
+    {
+        var series = payload.Deserialize<Series>(Json);
+        if (series is not { Schema: 1 } || !string.Equals(series.Folder, folder, PathComparison) || series.ProductionApproved ||
+            series.DeviceSent || !series.Sizes.SequenceEqual(sizes) || series.Jobs.Length != sizes.Length)
+            throw new InvalidDataException(InvalidResult);
+        CheckFolder(folder);
+        await using var stream = File.OpenRead(CheckFile(folder, "series.json"));
+        var manifest = await JsonSerializer.DeserializeAsync<JsonElement>(stream, Json, token).ConfigureAwait(false);
+        if (!JsonElement.DeepEquals(payload, manifest))
+            throw new InvalidDataException("Kaydedilen seri, kalıp motorunun döndürdüğü bedenlerle uyuşmuyor.");
+        return series.Jobs;
+    }
+
+    private static void CheckFolder(string folder)
+    {
+        if (!Directory.Exists(folder) || File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))
+            throw new InvalidDataException("Yeni pastal klasörü bulunamadı.");
+    }
+
+    private static string CheckFile(string folder, string name)
+    {
+        string path = Path.Combine(folder, name);
+        var file = new FileInfo(path);
+        if (!file.Exists || file.Length == 0 || file.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            throw new InvalidDataException($"Bu çalışmaya ait geçerli bir {name} dosyası bulunamadı.");
+        return path;
+    }
+
+    private static async Task<PhotoMarkerJob> VerifyAsync(string input, string folder, Result data, CancellationToken token)
+    {
+        CheckFolder(folder);
+        string Artifact(string key, string name) =>
+            string.Equals(Path.Combine(folder, name), data.Files.GetValueOrDefault(key), PathComparison)
+                ? CheckFile(folder, name) : throw new InvalidDataException(InvalidResult);
+        var files = new Dictionary<string, string>
+        {
+            ["pdf"] = Artifact("pdf", "pastal.pdf"), ["dxf"] = Artifact("dxf", "kalip.dxf"),
+            ["tcad"] = Artifact("tcad", "review.tcad"), ["preview"] = Artifact("preview", "pastal.png"),
+            ["plt"] = Artifact("plt", "pastal-01.plt")
+        };
+        await using var stream = File.OpenRead(Artifact("report", "marker.json"));
+        var report = await JsonSerializer.DeserializeAsync<Report>(stream, Json, token).ConfigureAwait(false);
+        if (report is not { Schema: 1, Status: "paper_review", ProductionApproved: false, DeviceSent: false, PhysicalFit: false }
+            || report.Model != data.Model || report.PhotoSha256 != data.PhotoSha256 || report.InputMode != data.Mode || report.Size != data.Size ||
+            report.LengthMm != data.LengthMm || report.WidthMm != data.WidthMm || report.Sets != data.Sets ||
+            report.Quantity != data.Quantity || report.Templates != data.Templates || report.Layouts.Length != data.PlotFiles.Length)
+            throw new InvalidDataException(InvalidResult);
+        await using var reviewStream = File.OpenRead(CheckFile(folder, "review.json"));
+        var review = await JsonSerializer.DeserializeAsync<Review>(reviewStream, Json, token).ConfigureAwait(false);
+        if (review is not { Status: "review_only", ProductionApproved: false } || review.Model != data.Model ||
+            review.Size != data.Size || review.Templates != data.Templates || review.Quantity != data.Quantity / data.Sets)
+            throw new InvalidDataException(InvalidResult);
+        await VerifyHashAsync(input, report.PhotoSha256, token).ConfigureAwait(false);
+        await VerifyHashAsync(files["pdf"], report.PdfSha256, token).ConfigureAwait(false);
+        await VerifyHashAsync(files["tcad"], review.ReviewSha256, token).ConfigureAwait(false);
+        foreach (string source in new[] { "kalip.json", "kalip.dxf", "kayit.json", "fotograf.json" })
+        {
+            if (!report.Sources.TryGetValue(source, out string? hash)) throw new InvalidDataException(InvalidResult);
+            await VerifyHashAsync(CheckFile(folder, source), hash, token).ConfigureAwait(false);
+        }
+        var plots = new string[report.Layouts.Length];
+        long quantity = 0;
+        for (int i = 0; i < plots.Length; i++)
+        {
+            var page = report.Layouts[i];
+            string name = FormattableString.Invariant($"pastal-{i + 1:00}.plt");
+            if (page == null || page.Plt != name || page.WidthMm != data.WidthMm || page.LengthMm is < 1 or > 4990 ||
+                page.LengthMm != data.LengthsMm[i] || page.Pieces.ValueKind != JsonValueKind.Array || page.Pieces.GetArrayLength() == 0)
+                throw new InvalidDataException(InvalidResult);
+            quantity += page.Pieces.GetArrayLength();
+            plots[i] = CheckFile(folder, name);
+            if (!string.Equals(plots[i], data.PlotFiles[i], PathComparison)) throw new InvalidDataException(InvalidResult);
+            await VerifyHashAsync(plots[i], page.PltSha256, token).ConfigureAwait(false);
+        }
+        if (quantity != data.Quantity) throw new InvalidDataException("Pastaldaki toplam kesim adedi iş kaydıyla uyuşmuyor.");
+        return new PhotoMarkerJob
+        {
+            Size = data.Size, Templates = data.Templates, Quantity = data.Quantity, Model = data.Model, InputMode = data.Mode,
+            Folder = folder, Files = files, PlotFiles = plots, LengthsMm = data.LengthsMm
+        };
+    }
+
+    private static async Task VerifyHashAsync(string path, string expected, CancellationToken token)
+    {
+        await using var file = File.OpenRead(path);
+        byte[] hash = await SHA256.HashDataAsync(file, token).ConfigureAwait(false);
+        if (!string.Equals(Convert.ToHexString(hash), expected, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"İşlem sırasında dosya değişti. {Path.GetFileName(path)}");
+    }
+}

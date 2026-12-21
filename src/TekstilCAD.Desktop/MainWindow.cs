@@ -279,7 +279,10 @@ public partial class MainWindow : Window
         recoveryOpen.Click += (_, _) => OfferRecovery();
         Grid.SetColumn(project, 1); header.Children.Add(project);
         var mode = new Border { Background = StudioTheme.Surface, BorderBrush = StudioTheme.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5), Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top, Child = new TextBlock { Text = "YEREL ÇALIŞMA  ·  mm", Foreground = Muted, FontSize = 10 } };
-        Grid.SetColumn(mode, 2); header.Children.Add(mode);
+        var studioActions = new StackPanel { Margin = new Thickness(10, 0, 0, 0) };
+        studioActions.Children.Add(BuildPhotoMarkerEntry());
+        studioActions.Children.Add(mode);
+        Grid.SetColumn(studioActions, 2); header.Children.Add(studioActions);
         DockPanel.SetDock(header, Dock.Top); root.Children.Add(header);
 
         var commandArea = new WrapPanel { Margin = new Thickness(12, 0, 12, 6) };
