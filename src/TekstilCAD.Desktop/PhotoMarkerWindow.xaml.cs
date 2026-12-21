@@ -331,7 +331,7 @@ public partial class PhotoMarkerWindow : Window
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             InvalidateResult();
-            if (!IsVisible && !closed && !studio.WindowIsClosingForMarker) Show();
+            if (!studio.PhotoMarkerVerification && !IsVisible && !closed && !studio.WindowIsClosingForMarker) Show();
             Report(ex.Message, true);
         }
         finally { ReferenceActions.IsEnabled = true; }
