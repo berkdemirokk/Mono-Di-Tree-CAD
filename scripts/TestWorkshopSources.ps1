@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$KitDirectory,
-    [Parameter(Mandatory)][string]$ReportDirectory
+    [Parameter(Mandatory)][string]$ReportDirectory,
+    [switch]$CircleOnly
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -118,17 +119,35 @@ $tests = [ordered]@{
     'absent-skirt'='tools/kalip_atolye/duzetek.py'
     'changed-labels'='work/kalip-ustalik/foto/vision/labels.json'
 }
+$circle = [ordered]@{
+    'absent-circle-engine'='tools/kalip_atolye/etek.py'
+    'changed-circle-page'='tools/kalip_atolye/duzfoto/klospafta.py'
+}
+if ($CircleOnly) { $tests = $circle } else { $tests += $circle }
+$failures = [Collections.Generic.List[string]]::new()
 foreach ($case in $tests.Keys) {
     $path = Join-Path $ws $tests[$case]
     $saved = [IO.File]::ReadAllBytes($path)
     try {
         if ($case.StartsWith('absent-')) { [IO.File]::Delete($path) }
+        elseif ($case -eq 'changed-circle-page') {
+            # Keep length and valid Python. Change just one space in the module docstring.
+            $index = [Array]::IndexOf($saved, [byte]0x20)
+            Assert-SourceTest ($index -ge 0 -and $index -lt [Array]::IndexOf($saved,[byte]0x0A)) 'Expected source docstring.'
+            $changed = [byte[]]$saved.Clone()
+            $changed[$index] = [byte]0x09
+            [IO.File]::WriteAllBytes($path, $changed)
+        }
         else { [IO.File]::AppendAllText($path, ' ') } # Preserves JSON meaning, changes hash.
         Invoke-SourceInstall $case ([IO.Path]::GetFileName($path))
+    } catch {
+        $failures.Add($_.Exception.Message)
+        Write-Warning "$case - $($_.Exception.Message)"
     } finally { [IO.File]::WriteAllBytes($path,$saved) }
 }
 Invoke-SourceInstall 'restored' ''
 Assert-SourceTest ((Get-FileHash -LiteralPath $inputArchive -Algorithm SHA256).Hash -eq $original) 'Archive changed.'
+if ($failures.Count) { throw "Restored fixture installed. $($failures -join ' | ')" }
 $report = [ordered]@{
     status='PASS'; commit=$record.commit; sourceArchiveSha256=$original; privateArchiveSha256=$record.sha256
     cases=$cases; scope='local-only'; appLaunched=$false; productionApproved=$false
