@@ -1,9 +1,11 @@
 """Read-only desktop acceptance of Telefon-katalog.pdf against both delivered phone ZIPs.
 
 Run: python -I -B scripts/TestPhoneCatalog.py DELIVERY_FOLDER (or --self-test)
+R26: python -I -B scripts/TestPhoneCatalog.py DELIVERY_FOLDER --circle-series SERIES_FOLDER
 """
 import argparse
 from collections import Counter
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -11,6 +13,7 @@ import sys
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/cli-anything-sartoria/runtime/pdf-site"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/cli-anything-sartoria/tests"))
 import pymupdf as pdf
 
 
@@ -32,6 +35,48 @@ def records():
         yield model, 36, "Kayitli-modeller.zip", f"{folder}/telefon.pdf"
 
 
+def verify_circle_source(series, size, archive, member, data):
+    """Independently bind the Windows job, its delivered bytes, vectors and 13 printed decisions."""
+    from test_mobile_sheet_frame import check_mobile_pdf
+
+    folder = series / f"EUR-{size}"
+    raw = (folder / "marker.json").read_bytes()
+    marker_name = member.removesuffix("telefon.pdf") + "marker.json"
+    require(archive.namelist().count(marker_name) == 1 and archive.read(marker_name) == raw and
+            (folder / "telefon.pdf").read_bytes() == data, f"EUR {size}: özgün Windows işiyle ZIP farklı")
+    marker = json.loads(raw)
+    require((marker["model"], marker["size"], marker["lengthMm"], marker["status"]) ==
+            ("etek", size, 680, "paper_review") and
+            marker["photoSha256"] == "31cbc7bac108ade9c4d9c7bbb2823db93bdda4afba50c2d32bf592daaeafe1d2" and
+            all(marker[k] is False for k in ("productionApproved", "deviceSent", "physicalFit")) and
+            sha256(data).hexdigest() == marker["mobileSha256"], f"EUR {size}: kloş etek iş kimliği yanlış")
+    source = (folder / "kalip.json").read_bytes()
+    pattern = json.loads(source)
+    require(sha256(source).hexdigest() == marker["sources"]["kalip.json"] and
+            (pattern["kind"], pattern["size"], pattern["body"]["eur"]) == ("etek", size, size),
+            f"EUR {size}: özgün kalıp kaynağı farklı")
+    sheets = check_mobile_pdf(data, marker)
+    quality = marker["quality"]["checks"]
+    states = {"pass": "Geçti", "blocked": "Kanıt eksik", "not_run": "Yapılmadı", "failed": "Uyuşmazlık"}
+    require(len(quality) == len({q["id"] for q in quality}) == 13, "13 benzersiz denetim bekleniyordu")
+    with pdf.open(stream=data, filetype="pdf") as original:
+        for i, page in enumerate(original):
+            text = normalized(page.get_text())
+            if i < len(sheets):
+                require(identifies(text, "Kloş etek", size) and f"pastal {i+1:02}" in text,
+                        "Kloş etek pafta kimliği yanlış")
+            else:
+                require("13 denetim" in text and f"eur {size}" in text, "Kloş etek denetim başlığı yanlış")
+        reviews = normalized(" ".join(original[i].get_text() for i in range(len(sheets), len(original))))
+        end = 0
+        for number, row in enumerate(quality, 1):
+            expected = normalized(f"{number:02} / {states[row['status']]} {row['name']} {row['message']}")
+            start = reviews.find(expected, end)
+            require(start >= end, f"EUR {size}: özgün denetim adı, durumu veya açıklaması eksik: {row['id']}")
+            end = start + len(expected)
+        return len(sheets), len(original) - len(sheets)
+
+
 def page_matches(original, published):
     require(original.mediabox == published.mediabox and original.cropbox == published.cropbox and
             original.rotation == published.rotation, "PDF sayfa boyutu, kırpma alanı veya dönüşü değişti")
@@ -50,7 +95,7 @@ def identifies(text, model, size):
     text = normalized(text)
     return (re.search(rf"\b{re.escape(normalized(model))}\b", text) and
             re.search(rf"\beur\s*[-·:]?\s*{size}\b", text) and
-            (model != "Pantolon" or "kloş" not in text))
+            (model not in ("Pantolon", "Etek") or "kloş" not in text))
 
 
 def navigation(doc, index_pages, targets):
@@ -100,20 +145,45 @@ def public_document(doc, index_pages):
             "numune" in intro, "Dizinde ölçek, numune veya üretim sınırı belirtilmemiş")
 
 
-def audit(folder):
+def audit(folder, circle_series=None):
     catalog = folder / "Telefon-katalog.pdf"
     require(catalog.is_file(), f"{catalog.name} eksik")
     jobs = list(records())
+    old_order = [(model, size) for model, size, _, _ in jobs]
+    extra_keys = [("Kloş etek", n) for n in (36, 38)]
+    if circle_series is not None:
+        jobs.extend((model, size, "Telefon.zip", f"Klosetek/EUR-{size}/telefon.pdf") for model, size in extra_keys)
     with pdf.open(catalog) as doc, ZipFile(folder / "Telefon.zip") as flat, ZipFile(folder / "Kayitli-modeller.zip") as saved:
         archives = {"Telefon.zip": flat, "Kayitli-modeller.zip": saved}
         for name, archive in archives.items():
             expected = Counter(member for _, _, src, member in jobs if src == name)
             require(Counter(p for p in archive.namelist() if p.endswith("/telefon.pdf")) == expected,
                     f"{name}: kaynak telefon PDF listesi farklı")
+        if circle_series is not None:
+            series = json.loads((circle_series / "series.json").read_bytes())
+            require(sorted(series["sizes"]) == [36, 38] and
+                    sorted((j["model"], j["size"]) for j in series["jobs"]) == [("etek", 36), ("etek", 38)],
+                    "Kloş etek kaynağında EUR 36/38 serisi bekleniyordu")
+            # Keep the original public order and require both new models in size order.
+            # Their section may be between existing sections or at the end.
+            observed = []
+            available = old_order + extra_keys
+            for _, label, _ in sorted(doc.get_toc(), key=lambda row: row[2]):
+                matches = [key for key in available if identifies(label, *key)]
+                require(len(matches) == 1, "Katalogda belirsiz model/beden yer imi")
+                observed.append(matches[0])
+            require([k for k in observed if k in old_order] == old_order and
+                    [k for k in observed if k in extra_keys] == extra_keys, "Katalog modelleri eksik veya sırası farklı")
+            jobs.sort(key=lambda job: observed.index(job[:2]))
         sources = []
         content_pages = 0
+        extra_sheets = extra_checks = 0
         for model, size, src, member in jobs:
             data = archives[src].read(member)
+            if (model, size) in extra_keys:
+                sheets, checks = verify_circle_source(circle_series, size, archives[src], member, data)
+                extra_sheets += sheets
+                extra_checks += checks
             with pdf.open(stream=data, filetype="pdf") as original:
                 content_pages += len(original)
             sources.append((model, size, data))
@@ -137,7 +207,8 @@ def audit(folder):
                     except ValueError as error:
                         raise ValueError(f"{model} EUR {size}, kaynak sayfa {page.number + 1}: {error}") from error
                     current += 1
-        require((len(targets), sheets, checks, current) == (36, 75, 108, len(doc)), "Kaynak kapsamı farklı")
+        require((len(targets), sheets, checks, current) ==
+                (len(jobs), 75 + extra_sheets, 108 + extra_checks, len(doc)), "Kaynak kapsamı farklı")
         navigation(doc, index_pages, targets)
         public_document(doc, index_pages)
         return dict(models=len(targets), sheetPages=sheets, qualityPages=checks, indexPages=index_pages,
@@ -153,6 +224,8 @@ def self_test():
         else:
             raise AssertionError("Bozuk örnek kabul edildi")
 
+    require(identifies("Kloş etek / EUR 36", "Kloş etek", 36) and
+            not identifies("Kloş etek / EUR 36", "Etek", 36), "İki etek türünün dizin kartı aynı sayıldı")
     # A drawing translated by one point retains identical text and page dimensions.
     with pdf.open() as a, pdf.open() as b:
         for doc, x in [(a, 30), (b, 31)]:
@@ -184,11 +257,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path, nargs="?")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--circle-series", type=Path, help="R26 kloş etek 36/38 gerçek Windows seri dizini")
     args = parser.parse_args()
     if args.self_test:
         self_test()
         print("PASS: geçerli örnekler, kaydırılmış vektör ve çapraz bağlanmış dizin kartları")
     elif args.folder:
-        print(json.dumps(audit(args.folder), ensure_ascii=False))
+        print(json.dumps(audit(args.folder, args.circle_series), ensure_ascii=False))
     else:
         parser.error("Teslim klasörü veya --self-test gerekli")
