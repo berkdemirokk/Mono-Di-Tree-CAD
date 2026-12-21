@@ -200,6 +200,10 @@ def verify_pdf(raw, job):
     fitz = pdf_runtime()
     errors = []
     with fitz.open(stream=raw, filetype="pdf") as doc:
+        if "pdfPrintScaling" in job:
+            scaling = doc.xref_get_key(doc.pdf_catalog(), "ViewerPreferences/PrintScaling")
+            require(job["pdfPrintScaling"] == "None" and scaling == ("name", "/None"),
+                    "Kesim PDF'sindeki gerçek boyut yazdırma tercihi iş kaydıyla uyuşmuyor.")
         require(len(doc)==len(job["layouts"]), "PDF sayfa adedi uyuşmuyor.")
         for i,(page,layout) in enumerate(zip(doc,job["layouts"]),1):
             delta=max(abs(page.rect.width/MM-layout["widthMm"]),abs(page.rect.height/MM-layout["lengthMm"]))
@@ -243,7 +247,10 @@ def render(folder,job):
             page.insert_text((135*MM,(height-45)*MM),"Etiket düzeni    /    Parça kodu - Set - Kopya",fontsize=11)
             if _left_zip(layout):
                 page.insert_text((135*MM,(height-35)*MM),"Sol fermuar için iki kopyada da konum çizilmedi.",fontsize=11)
+        # ISO 32000-1 Table 150. Readers can still let the operator select a different scale.
+        doc.xref_set_key(doc.pdf_catalog(), "ViewerPreferences", "<< /PrintScaling /None >>")
         doc.save(pdf,deflate=True,garbage=3)
+    job["pdfPrintScaling"] = "None"
     for layout, delta in zip(job["layouts"], verify_pdf(pdf.read_bytes(),job), strict=True):
         layout["maxPdfMm"]=delta
     _preview(fitz,folder,job)
