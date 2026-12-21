@@ -29,9 +29,10 @@ STATES = {"pass", "blocked", "failed", "not_run"}
 MIB = 1024 * 1024
 PRIVATE = re.compile(
     r"(?i)(?:\b[a-z]:[\\/]|\\\\[^\\\s]+\\|/(?:users|home|mnt|private|volumes)/|file://"
-    r"|[\w.+-]{1,64}@[\w.-]{1,255}\.[a-z]{2,}\b|\+90[ (.-]*\d{3}[ ).-]*\d{3}[ .-]*\d{2}[ .-]*\d{2}"
+    r"|\+90[ (.-]*\d{3}[ ).-]*\d{3}[ .-]*\d{2}[ .-]*\d{2}"
     r"|data:image/|/9j/|iVBORw0KGgo|UklGR[A-Za-z0-9+/]{5,}V0VCUA)"
 )
+EMAIL = re.compile(r"(?i)[\w.+-]{1,64}@[\w.-]{1,255}\.[a-z]{2,}\b")
 
 
 def require(ok, message):
@@ -40,7 +41,8 @@ def require(ok, message):
 
 
 def public(text):
-    require(not PRIVATE.search(text), "özel yol, iletişim bilgisi veya gömülü görsel belirtisi")
+    require(not PRIVATE.search(text) and not ("@" in text and EMAIL.search(text)),
+            "özel yol, iletişim bilgisi veya gömülü görsel belirtisi")
 
 
 def digest(data):
@@ -143,26 +145,62 @@ def quality(job):
             "16 bedenin ortak seri kaydı eksik")
 
 
+# The handoff writer emits single-revision, vector PDFs. Its streams have
+# direct lengths and Flate compression. /Length1 belongs to embedded fonts.
+STREAM = re.compile(rb"(?m)^[ \t]*stream[ \t]*\r?\n")
+STREAM_DICT = re.compile(
+    rb"<<\s*(?:/Length1\s+([0-9]{1,9})\s*)?/Length\s+([0-9]{1,9})\s*"
+    rb"/Filter\s*/FlateDecode\s*>>\s*\Z")
+END_STREAM = re.compile(rb"\r?\nendstream[ \t]*\r?\nendobj\b")
+BLOCKED_NAME = re.compile(
+    rb"/(?:Image|EmbeddedFiles?|Filespec|OpenAction|JavaScript|JS|Launch|URI|Author|Encrypt|ObjStm)\b")
+
+
+def check_pdf_text(data):
+    # PDF names can be spelled with hex escapes, for example /J#53.
+    names = re.sub(rb"#([0-9a-fA-F]{2})", lambda m: bytes([int(m[1], 16)]), data)
+    require(not BLOCKED_NAME.search(names), "PDF içinde ek dosya, görsel veya özel alan")
+    public(data.decode("latin-1"))
+
+
 def check_pdf(raw):
-    # The exporter creates vector pages and plain Flate streams, without attachments.
-    require(raw.startswith(b"%PDF-") and raw.rstrip().endswith(b"%%EOF")
-            and re.search(rb"/Type\s*/Page\b", raw), "PDF yapısı geçersiz")
-    blocked = rb"/(?:Image|EmbeddedFiles?|Filespec|OpenAction|JavaScript|JS|Launch|URI|Author|Encrypt)\b"
-    require(not re.search(blocked, raw), "PDF içinde ek dosya, görsel veya özel alan")
-    cursor, remaining = 0, 64 * MIB
-    for start in re.finditer(rb"(?m)^stream\r?\n", raw):
-        public(raw[cursor:start.start()].decode("latin-1"))
-        end = raw.find(b"endstream", start.end())
-        require(end > start.end(), "PDF akışı eksik")
+    tail = re.search(rb"(?m)^startxref\s+([0-9]{1,9})\s+%%EOF\s*\Z", raw)
+    require(len(raw) <= 16 * MIB and raw.startswith(b"%PDF-") and tail
+            and raw.startswith(b"xref", int(tail[1])), "PDF yapısı geçersiz")
+    cursor, remaining, has_page = 0, 64 * MIB, False
+    while True:
+        # Never search compressed bytes for operators or 'endstream'. Advance by
+        # the exact, direct /Length before looking for any more PDF syntax.
+        start = STREAM.search(raw, cursor)
+        syntax = raw[cursor:start.start() if start else len(raw)]
+        check_pdf_text(syntax)
+        require(not re.search(rb"\b(?:endstream|stream)\b", syntax), "PDF akış sınırı geçersiz")
+        body = syntax if start else raw[cursor:tail.start()]
+        require(b"%%EOF" not in body and b"startxref" not in body, "yinelenen PDF sonu")
+        has_page |= bool(re.search(rb"/Type\s*/Page\b", syntax))
+        if not start:
+            require(has_page and cursor <= int(tail[1]), "PDF sayfası veya dizini eksik")
+            return
+        descriptor = STREAM_DICT.search(syntax)
+        require(descriptor, "PDF akış uzunluğu veya sıkıştırması geçersiz")
+        end = start.end() + int(descriptor[2])
+        boundary = END_STREAM.match(raw, end)
+        require(boundary, "PDF akış uzunluğu sonuyla uyuşmuyor")
         reader = zlib.decompressobj()
-        content = reader.decompress(raw[start.end():end], remaining + 1)
+        try:
+            content = reader.decompress(raw[start.end():end], remaining + 1)
+        except zlib.error:
+            raise ValueError("PDF sıkıştırılmış veri hatası") from None
         remaining -= len(content)
-        require(remaining >= 0 and reader.eof and not reader.unused_data.strip(b"\r\n")
+        require(remaining >= 0 and reader.eof and not reader.unused_data and not reader.unconsumed_tail
                 and not content.startswith((b"\xff\xd8\xff", b"\x89PNG")), "beklenmeyen PDF akışı")
-        if b"\0" not in content:
-            public(content.decode("latin-1"))
-        cursor = end + len(b"endstream")
-    public(raw[cursor:].decode("latin-1"))
+        if descriptor[1]:
+            require(len(content) == int(descriptor[1]) and content.startswith((b"\0\1\0\0", b"OTTO")),
+                    "PDF yazı tipi akışı geçersiz")
+        else:
+            require(b"\0" not in content, "PDF metin akışında ikili veri")
+            check_pdf_text(content)
+        cursor = boundary.end()
 
 
 def check_cad(raw, job):
