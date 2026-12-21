@@ -449,6 +449,8 @@ def _seams(pattern, evidence):
     front, back = (("M01","M02") if trousers else ("D01","D02"))
     for piece in pattern["pieces"]:
         _bind_edges(piece)
+    from .seam_v_notches import measure as measure_v_notches
+    measure_v_notches(pattern, pieces, front, back, evidence)
     rows = pattern["sewnSegments"]["trouser"] if trousers else []
     count = paired = 0
     worst = 0.
