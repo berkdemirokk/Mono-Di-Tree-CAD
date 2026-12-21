@@ -2942,6 +2942,24 @@ public partial class MainWindow : Window
                 historyWarnings.Add("DXF çizgileri kullanıcı seçimiyle iplik yönüne eşlendi. Kimlikler içe aktarma anına aittir. Tüm iplik yönleri kontrol bekliyor; kaynakla karşılaştırın.");
                 AddMappingHistory(historyWarnings,grainSelections.Select(g =>
                     $"DXF iplik eşleme · çizgi {g.MarkerId:D} · parça {g.ContourId:D}"));
+                // A marker's GUID is per import. Bind it to the source snapshot's
+                // record ordinals before removing the standalone marker line.
+                var sources=imported.PieceSources?.ToDictionary(s=>s.PieceId);
+                static string Placement(DxfPieceSource source) => source.InsertPath.IsDefaultOrEmpty
+                    ? "-" : string.Join("/", source.InsertPath.Select(i => i.SourceOrdinal));
+                var records = new List<string>();
+                var placements = new List<string>();
+                foreach (var g in grainSelections)
+                {
+                    if (sources is null || !sources.TryGetValue(g.MarkerId, out var marker) || marker.SourceOrdinals.IsDefaultOrEmpty ||
+                        !sources.TryGetValue(g.ContourId, out var contour))
+                        throw new InvalidOperationException("İplik çizgisinin kaynak sırası doğrulanamadı.");
+                    records.Add($"DXF iplik kaynak · çizgi {g.MarkerId:D} · kayıt {string.Join(",",marker.SourceOrdinals)} · parça {g.ContourId:D}");
+                    if (!marker.InsertPath.IsDefaultOrEmpty || !contour.InsertPath.IsDefaultOrEmpty)
+                        placements.Add($"DXF iplik yerleşim · çizgi {g.MarkerId:D} · INSERT {Placement(marker)} · kontur INSERT {Placement(contour)}");
+                }
+                AddMappingHistory(historyWarnings, records);
+                AddMappingHistory(historyWarnings, placements);
             }
             if(roleSelections.Count>0 && marked is null)
                 historyWarnings.Add("AAMA/ASTM numaralı katman adlarına göre önerilen parça rolleri kullanıcı onayıyla atandı; katman adı standart uyumunu kanıtlamaz. Rolleri kaynakla karşılaştırın.");

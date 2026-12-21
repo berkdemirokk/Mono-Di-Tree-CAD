@@ -3652,8 +3652,15 @@ internal static class DesktopVerification
                 "Cancelling grain review preserves workspace and source and offers retry",checks);
             studio.ConfirmDxfGrainlineReviewForVerification=i=>[Selection(i)];Run();
             var contour=studio.Document.Pieces.Single();
-            bool GrainRecorded(ProjectDocument project,DxfGrainlineSelection choice) =>
-                DxfMappingHistory(project,"DXF iplik eşleme").SequenceEqual([$"DXF iplik eşleme · çizgi {choice.MarkerId:D} · parça {choice.ContourId:D}"]);
+            bool GrainRecorded(ProjectDocument project,DxfGrainlineSelection choice)
+            {
+                if(imported.PieceSources is not { } sources)return false;
+                var ordinals=sources.Single(s=>s.PieceId==choice.MarkerId).SourceOrdinals;
+                return !ordinals.IsDefaultOrEmpty &&
+                    !DxfMappingHistory(project,"DXF iplik yerleşim").Any() &&
+                    DxfMappingHistory(project,"DXF iplik eşleme").SequenceEqual([$"DXF iplik eşleme · çizgi {choice.MarkerId:D} · parça {choice.ContourId:D}"]) &&
+                    DxfMappingHistory(project,"DXF iplik kaynak").SequenceEqual([$"DXF iplik kaynak · çizgi {choice.MarkerId:D} · kayıt {string.Join(",",ordinals)} · parça {choice.ContourId:D}"]);
+            }
             Check(GrainRecorded(studio.Document,Selection(imported)),
                 "Grain history identifies the exact source line and target contour",checks);
             Check(contour.Grainline is { NeedsReview:true } && contour.Grainline.Start==new Point2(2,2) && contour.Grainline.End==new Point2(2,8) &&
@@ -3701,6 +3708,7 @@ internal static class DesktopVerification
             Check(DocumentSession.ContentEquals(reopened,studio.Document) && GrainRecorded(reopened,Selection(imported)),
                 "Reflected DXF geometry and grain mapping identities survive save and reopen",checks);
 
+            VerifyPlacedGrainlineHistory(studio,work,checks);
             imported=Prepare();studio.ConfirmDxfGrainlineReviewForVerification=_=>Array.Empty<DxfGrainlineSelection>();Run();
             Check(studio.Document.Pieces.Count==2 && studio.Document.Pieces.All(p=>p.Grainline is null) && !DxfMappingHistory(studio.Document,"DXF iplik eşleme").Any(),
                 "Continuing without grain mapping preserves imported contours and marker",checks);
@@ -3780,6 +3788,53 @@ internal static class DesktopVerification
             studio.DxfDiscardDecisionForVerification=null;SynchronizationContext.SetSynchronizationContext(previous);
         }
     }
+    private static void VerifyPlacedGrainlineHistory(MainWindow studio,string work,List<string> checks)
+    {
+        // A is a grain marker, B a contour. C inserts both. Two C instances share
+        // the same underlying LINE but must retain different outer INSERT records.
+        static string Marker(int x)=>$"0\nLINE\n8\n0\n10\n{x+2}\n20\n2\n11\n{x+2}\n21\n7\n";
+        static string Contour(int x)=>$"0\nLWPOLYLINE\n8\n0\n90\n3\n70\n1\n10\n{x}\n20\n0\n10\n{x+10}\n20\n0\n10\n{x}\n20\n10\n";
+        static string Insert(string name,int x)=>$"0\nINSERT\n2\n{name}\n10\n{x}\n20\n0\n";
+        static string Block(string name,string body)=>$"0\nBLOCK\n2\n{name}\n10\n0\n20\n0\n{body}0\nENDBLK\n";
+        var drawing="0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n"+
+            "0\nLAYER\n2\n0\n70\n0\n62\n7\n290\n1\n6\nCONTINUOUS\n0\nENDTAB\n0\nENDSEC\n"+
+            "0\nSECTION\n2\nBLOCKS\n"+Block("A",Marker(0))+Block("B",Contour(0))+
+            Block("C",Insert("A",0)+Insert("B",0))+"0\nENDSEC\n0\nSECTION\n2\nENTITIES\n"+
+            Insert("C",0)+Insert("C",30)+Insert("B",60)+Marker(60)+Insert("A",90)+Contour(90)+"0\nENDSEC\n0\nEOF\n";
+        var path=Path.Combine(work,"placed-grain.dxf");
+        var bytes=Encoding.ASCII.GetBytes(drawing);
+        File.WriteAllBytes(path,bytes);
+        var previousLayers=studio.ConfirmDxfLayersForVerification;
+        var previousGrains=studio.ConfirmDxfGrainlineReviewForVerification;
+        try
+        {
+            studio.ConfirmDxfLayersForVerification=(_,s)=> { s.SelectedLayers=["0"];s.ComponentToleranceMm=0;return true; };
+            var pending=studio.StartInspectedDxfPreparationAsync(path,1,DxfTextEncoding.Utf8);
+            PumpUntil(()=>pending.IsCompleted);
+            var placed=pending.GetAwaiter().GetResult() ?? throw new InvalidOperationException("Controlled grain import cancelled.");
+            // Expected paths come from the zero-based code-0 records above, not the mapper.
+            (int X,int Line,string MarkerPath,string ContourPath)[] expected=
+                [(0,7,"18/13","18/14"),(30,7,"19/13","19/14"),(60,21,"-","20"),(90,7,"22","-")];
+            var choices=expected.Select(e=>new DxfGrainlineSelection(
+                placed.Project.Pieces.Single(p=>p.Closed && p.Points.Min(q=>q.X)==e.X).Id,
+                placed.Project.Pieces.Single(p=>!p.Closed && p.Points[0].X==e.X+2).Id)).ToArray();
+            studio.ConfirmDxfGrainlineReviewForVerification=_=>choices;
+            var apply=studio.ReviewPreparedDxfAsync();
+            PumpUntil(()=>apply.IsCompleted);apply.GetAwaiter().GetResult();
+            var tcad=Path.Combine(work,"placed-grain.tcad");
+            Invoke(studio,"SaveTo",tcad);
+            var saved=ProjectStorage.Load(tcad);
+            Check(saved.Pieces.Count==4 && saved.Pieces.All(p=>p.Closed && p.Grainline is { NeedsReview:true }) &&
+                DocumentSession.ContentEquals(saved,studio.Document) && File.ReadAllBytes(path).SequenceEqual(bytes) &&
+                DxfMappingHistory(saved,"DXF iplik kaynak").SequenceEqual(choices.Select((c,i)=>
+                    $"DXF iplik kaynak · çizgi {c.MarkerId:D} · kayıt {expected[i].Line} · parça {c.ContourId:D}")) &&
+                DxfMappingHistory(saved,"DXF iplik yerleşim").SequenceEqual(choices.Select((c,i)=>
+                    $"DXF iplik yerleşim · çizgi {c.MarkerId:D} · INSERT {expected[i].MarkerPath} · kontur INSERT {expected[i].ContourPath}")),
+                "Repeated nested DXF grain instances and direct counterparts retain distinct placement paths after save and reopen",checks);
+        }
+        finally { studio.ConfirmDxfLayersForVerification=previousLayers;studio.ConfirmDxfGrainlineReviewForVerification=previousGrains; }
+    }
+
     private static void VerifyAsyncDxfBulgeImport(MainWindow studio,string work,string reportPath,List<string> checks)
     {
         var previous=SynchronizationContext.Current;
