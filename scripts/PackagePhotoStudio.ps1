@@ -14,7 +14,6 @@ try {
         }
     }
     Assert-PhotoBuildSource
-    $sdk = (Get-Command dotnet -CommandType Application | Select-Object -First 1).Source
     $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
     $configuration = @{}
     foreach ($key in 'workspace','python','dotnet') {
@@ -25,6 +24,7 @@ try {
         }
         $configuration[$key] = $value
     }
+    $sdk = $configuration.dotnet
     if (!(Test-Path -LiteralPath (Join-Path $configuration.workspace 'tools/kalip_atolye/duzfoto/fotokalip.py'))) {
         throw 'Local pattern engine missing.'
     }
