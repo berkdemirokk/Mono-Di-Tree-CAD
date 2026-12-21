@@ -62,7 +62,20 @@ internal static partial class PhotoMarkerAcceptance
                 resultSize.SelectedItem as string == "38", "Seçili EUR 38 için profil seçimi kullanılamıyor.");
         string ReadResult(string profile, string word)
         {
-            Finish(Start(window, profile));
+            var running = Start(window, profile);
+            bool writeBlocked = false;
+            try
+            {
+                using var writer = File.Open(profile, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+            }
+            catch (IOException ex) when (ex.HResult == unchecked((int)0x80070020)) // ERROR_SHARING_VIOLATION
+            {
+                writeBlocked = true;
+            }
+            Finish(running);
+            Require(writeBlocked, "Karşılaştırma sürerken seçili profil yazma için açılabildi.");
+            // Opening without truncation or writing confirms the profile is editable again.
+            using (File.Open(profile, FileMode.Open, FileAccess.Write, FileShare.ReadWrite)) { }
             Layout(window, 1200, 800);
             Require(status.Visibility == Visibility.Visible && status.ActualHeight > 0 &&
                     status.Text.Contains("EUR 38", StringComparison.Ordinal) &&
