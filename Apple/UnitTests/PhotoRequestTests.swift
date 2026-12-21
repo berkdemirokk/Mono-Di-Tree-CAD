@@ -83,6 +83,72 @@ final class PhotoRequestTests: XCTestCase {
         XCTAssertNil(jpeg.range(of: Data("PrivateTestArtist".utf8)))
     }
 
+    func testRegisteredRequestSharesOnlyOriginalDigestAndSelectedMeasurements() throws {
+        // This is a valid but uncatalogued photo. The Windows catalogue decides
+        // which original files match and which garment a selection belongs to.
+        let original = try photograph()
+        let digest = SHA256.hash(data: original).map { String(format: "%02x", $0) }.joined()
+        let cases: [(String?, Int, Int, Int)] = [
+            (nil, 700, 1500, 1), (nil, 1100, 1500, 2),
+            ("ceket", 620, 300, 1), ("pantolon", 1120, 3200, 10)
+        ]
+        for (component, length, width, sets) in cases {
+            let bytes = try PhotoRequest.makeRegistered(imageData: original, sizes: [36], lengthMm: length,
+                                                        widthMm: width, sets: sets, component: component)
+            let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: bytes) as? JSON)
+            var keys: Set<String> = ["schema", "kind", "sizes", "lengthMm", "widthMm", "sets", "sourceSha256"]
+            if component != nil { keys.insert("component") }
+            XCTAssertEqual(Set(object.keys), keys)
+            XCTAssertEqual(object["schema"] as? Int, 1)
+            XCTAssertEqual(object["kind"] as? String, "registered_photo_request")
+            XCTAssertEqual(object["sizes"] as? [Int], [36])
+            XCTAssertEqual(object["lengthMm"] as? Int, length)
+            XCTAssertEqual(object["widthMm"] as? Int, width)
+            XCTAssertEqual(object["sets"] as? Int, sets)
+            XCTAssertEqual(object["component"] as? String, component)
+            XCTAssertEqual(object["sourceSha256"] as? String, digest)
+            XCTAssertNil(bytes.range(of: Data("PrivateTestArtist".utf8)))
+            XCTAssertNil(bytes.range(of: Data("2000:01:02 03:04:05".utf8)))
+            XCTAssertNil(bytes.range(of: original.base64EncodedData()))
+        }
+    }
+
+    func testRegisteredDigestChangesWhenOnlyOriginalMetadataChanges() throws {
+        let original = try photograph()
+        var edited = original
+        let artist = try XCTUnwrap(edited.range(of: Data("PrivateTestArtist".utf8)))
+        edited.replaceSubrange(artist, with: Data("ChangedTestArtist".utf8))
+        _ = try imageProperties(edited)
+        let bytes = try PhotoRequest.makeRegistered(imageData: edited, sizes: [36], lengthMm: 700,
+                                                    widthMm: 1500, sets: 1)
+        let request = try XCTUnwrap(try JSONSerialization.jsonObject(with: bytes) as? JSON)
+        let digest = try XCTUnwrap(request["sourceSha256"] as? String)
+        XCTAssertEqual(digest, SHA256.hash(data: edited).map { String(format: "%02x", $0) }.joined())
+        XCTAssertNotEqual(digest, SHA256.hash(data: original).map { String(format: "%02x", $0) }.joined())
+        XCTAssertNil(bytes.range(of: Data("ChangedTestArtist".utf8)))
+    }
+
+    func testRegisteredRequestsRejectInvalidImageSizeMeasurementsAndComponent() throws {
+        let image = try photograph()
+        for badImage in [Data(), Data("invalid".utf8), Data(image.prefix(24))] {
+            XCTAssertThrowsError(try PhotoRequest.makeRegistered(imageData: badImage, sizes: [36], lengthMm: 700,
+                                                                 widthMm: 1500, sets: 1))
+        }
+        for sizes in [[], [34], [38], [36, 36], [36, 38], [38, 36]] {
+            XCTAssertThrowsError(try PhotoRequest.makeRegistered(imageData: image, sizes: sizes, lengthMm: 700,
+                                                                 widthMm: 1500, sets: 1), "Invalid sizes \(sizes)")
+        }
+        for (length, width, sets) in [(559, 1500, 1), (910, 1500, 1), (1191, 1500, 1),
+                                      (700, 299, 1), (700, 3201, 1), (700, 1500, 0), (700, 1500, 11)] {
+            XCTAssertThrowsError(try PhotoRequest.makeRegistered(imageData: image, sizes: [36], lengthMm: length,
+                                                                 widthMm: width, sets: sets))
+        }
+        for component in ["", "takim", "bluz", "elbise", "ceket ", "CEKET", "../ceket"] {
+            XCTAssertThrowsError(try PhotoRequest.makeRegistered(imageData: image, sizes: [36], lengthMm: 620,
+                                                                 widthMm: 1500, sets: 1, component: component))
+        }
+    }
+
     func testSingleSkirtSizeAndMeasurementLimits() throws {
         let image = try photograph()
         let bytes = try PhotoRequest.make(imageData: image, sizes: [36], lengthMm: 650,
