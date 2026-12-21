@@ -116,6 +116,18 @@ function Confirm-WorkshopPhotoSources([string]$Workspace) {
         'work\kalip-ustalik\alt-yay-denetim\altoku.py'='f7c24a9c0acaa1300b613c66655858affb551e0d608ce530346161ad8673b2d6'
         'work\kalip-ustalik\birlesik-denetim\birlesikoku.py'='3e5de32b2b953358c437bcc624238185ebb55d1be9891fd7a98759e36d3b7e50'
         'tools\kalip_atolye\altyay\pantolon_yay.py'='ac16221cf958d522962bd0631f94f76b2693c32c2f59ba10e5c7f98b74bfa7d1'
+        # For 'etek', altgirdi.emit delegates to ciz.emit and atolye.draw.
+        # The EUR 36 and 38 study receipts bind these drawing and A4 sources.
+        'tools\kalip_atolye\etek.py'='33e0b73bbaaebb9eff9c73e0bf3e91a75dd995ebf77a2da4575ff696f9111c94'
+        'tools\kalip_atolye\pay.py'='0d7d46455b9a04d5b3720876bb1806d3e151419358322097006625b322c755a7'
+        'tools\kalip_atolye\atolye.py'='98b27753441bf0d9995a313b098fabce208fc88334d3fcf57dd03a999114d93a'
+        'tools\kalip_atolye\cizim.py'='10fc54c3a3ded70f0a3f7214ef8e4ee992f7c32a71c9d0e164df8ddcbb583bc3'
+        'tools\kalip_atolye\pafta.py'='2d4e7f1c50ae42dc8dbb8fa99cb1c7c58dccc73fa4788dcc1496c50bc7a793b7'
+        'tools\kalip_atolye\duzfoto\klospafta.py'='866a1ad4b397ba97e98afbd49446735b57df51ffc2967d44fbd820f563b7fd22'
+        'tools\kalip_atolye\kollua4.py'='3cd54a37aca5e9340e00fe041355d1d1acf0fa741ae2da0565255b95ef146249'
+        'tools\kalip_atolye\mansetpafta.py'='b1009fea8bea5c6289177ea2e8907ac9cbf9f246c8ae127597b52213e16ae5d7'
+        'tools\kalip_atolye\dengekart.py'='7656dc0e6da8e3cf6eedbb549f2a5a443778dbc27fd42bbd498435bfcab063d5'
+        'tools\kalip_atolye\dengeprova.py'='b95c4b361f49ed7b7e7604c922f048a20b14a726af618e514e2a67d8bbb6d586'
         'work\kalip-ustalik\foto\vision\labels.json'='d661f0ddf759709aa2cfd601d31b74223528678de027abc6c58cba70c721feda'
         'work\kalip-ustalik\foto\vision\vision_model_quantized.onnx'='f1009cfce0eedd409f601e8351eedab72e8529641105eee6517821a9a634a2f4'
     }
