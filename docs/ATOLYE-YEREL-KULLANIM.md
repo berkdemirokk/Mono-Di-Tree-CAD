@@ -57,10 +57,10 @@ Tek omuz drapeli elbise ve dantelli bluz tek çalışma olarak açılır. Takım
 
 Bu özellik iOS uygulamasının yeni derlemesini gerektirir. Telefon PDF dosyası için uygulamayı kurmanız gerekmez.
 
-1. Telefonda **Fotoğraf isteği** ekranını açıp tek bir etek veya pantolon fotoğrafı seçin. Bedenleri, bitmiş boyu, kullanılabilir eni ve takım sayısını girin.
-2. **İsteği hazırla** ve **İsteği paylaş** ile photo-request.json dosyasını kendi cihazınıza aktarın. Dosyanın içinde fotoğraf ve ölçüler var. Özel dosya olarak saklayın.
-3. Windows’ta **Dosya seç** ile isteği açın. Fotoğraf ve ölçüleri kontrol edip **Pastal hazırla** ile başlatın. Bir değer değişirse önceki sonuç kapanır.
-4. Telefona geri göndermek için telefon.pdf veya marker.json kullanın. Dosyalar farklı amaçlara hizmet eder. İstek görüntüsü yeniden kodlandığı için arşivdeki özgün kayıtların birebir eşleştirmesinde kullanılamaz.
+1. Telefonda **Fotoğraf isteği** ekranında kullanım biçimini seçin. **Düz serilmiş ürün** ile önden çekilmiş bir etek veya pantolon fotoğrafı, bedenler, bitmiş boy, kullanılabilir en ve takım sayısı girilir. İstek, konum ve kamera bilgileri çıkarılmış bir JPEG içerir.
+2. **Kayıtlı model** seçeneğinde arşivdeki özgün fotoğraf dosyasını seçin. EUR 36 için dantelli bluz 700 mm, tek omuz elbise 1100 mm, dantel kollu ceket 620 mm ve kloş pantolon 1120 mm kayıtlıdır. Takım fotoğrafında ceket veya pantolon hedefini seçin. Bu istek yalnızca dosyanın dijital özetini ve iş seçimlerini taşır.
+3. **İsteği hazırla** ve **İsteği paylaş** ile JSON dosyasını kendi Windows bilgisayarınıza aktarın. Windows’ta **Dosya seç** ile açın. Kayıtlı modelde uygulama katalogdaki özgün fotoğrafı doğrular. Bir ekran görüntüsü veya sonradan kaydedilmiş JPEG farklı bir özet verir.
+4. Fotoğrafı ve ölçüleri kontrol edip **Pastal hazırla** ile başlatın. Her malzemenin paftasını kontrol edin. Telefonda doğrudan Dosyalar ile incelemek için telefon.pdf dosyasını paylaşın. Uygun SwiftUI derlemesinde marker.json ile parçalar ayrı ayrı incelenebilir.
 
 ## Kapsam
 

@@ -6,13 +6,39 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Local, user-initiated handoff. Only the sanitized image and four fields
-/// enter the JSON. The selected URL and original bytes never enter ShareLink.
+fileprivate enum RegisteredGarment: String, CaseIterable, Sendable {
+    case blouse = "Dantel detaylı bluz"
+    case dress = "Tek omuz drapeli elbise"
+    case jacket = "Dantel kollu ceket"
+    case trousers = "Kloş pantolon"
+
+    var length: Int {
+        switch self {
+        case .blouse: return 700
+        case .dress: return 1100
+        case .jacket: return 620
+        case .trousers: return 1120
+        }
+    }
+
+    var component: String? {
+        switch self {
+        case .blouse, .dress: return nil
+        case .jacket: return "ceket"
+        case .trousers: return "pantolon"
+        }
+    }
+}
+
+/// The ordinary request shares a sanitized JPEG. A registered request carries
+/// only the original file's digest and the selections for the Windows catalogue.
 struct PhotoRequest: Sendable, Transferable {
     fileprivate enum Problem: String, Error {
         case file = "Dosyalar’dan okunabilen bir fotoğraf seçin."
         case image = "Tek kareli, en az 64 × 64 piksel bir fotoğraf seçin."
         case large = "Fotoğraf çok büyük. Daha küçük bir kopya seçin."
+        case registeredSize = "Kayıtlı modeller yalnız EUR 36 bedeninde hazırlanabilir."
+        case registeredModel = "Bluz için 700, elbise için 1100, ceket için 620, pantolon için 1120 mm seçin."
         case conversion = "Fotoğraf güvenli bir JPEG kopyasına dönüştürülemedi."
         case sizes = "32 ile 62 arasında çift EUR bedenleri virgülle ve tekrarlamadan yazın."
         case length = "Kemer dahil yan boy etekte 560–850 mm, pantolonda 980–1190 mm olmalı."
@@ -24,6 +50,20 @@ struct PhotoRequest: Sendable, Transferable {
         let jpeg: Data
         let width: Int
         let height: Int
+    }
+
+    fileprivate struct Reference: Sendable {
+        let digest: String
+        let width, height: Int
+    }
+
+    private struct RegisteredPayload: Encodable {
+        let schema = 1
+        let kind = "registered_photo_request"
+        let sizes: [Int]
+        let lengthMm, widthMm, sets: Int
+        let sourceSha256: String
+        let component: String?
     }
 
     private struct Payload: Encodable {
@@ -55,6 +95,28 @@ struct PhotoRequest: Sendable, Transferable {
                          widthMm: widthMm, sets: sets).bytes
     }
 
+    static func makeRegistered(imageData: Data, sizes: [Int], lengthMm: Int, widthMm: Int,
+                               sets: Int, component: String? = nil) throws -> Data {
+        try PhotoRequest(reference: identify(imageData), sizes: sizes, lengthMm: lengthMm,
+                         widthMm: widthMm, sets: sets, component: component).bytes
+    }
+
+    fileprivate init(reference: Reference, sizes: [Int], lengthMm: Int, widthMm: Int,
+                     sets: Int, component: String?) throws {
+        guard sizes == [36] else { throw Problem.registeredSize }
+        guard let model = RegisteredGarment.allCases.first(where: {
+            $0.length == lengthMm && $0.component == component
+        }) else { throw Problem.registeredModel }
+        guard (300...3200).contains(widthMm) else { throw Problem.width }
+        guard (1...10).contains(sets) else { throw Problem.sets }
+        let payload = RegisteredPayload(sizes: sizes, lengthMm: lengthMm, widthMm: widthMm, sets: sets,
+                                        sourceSha256: reference.digest, component: component)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        bytes = try encoder.encode(payload)
+        summary = "\(model.rawValue) · EUR 36\nBoy \(lengthMm) mm · Kumaş eni \(widthMm) mm\n\(sets) takım"
+    }
+
     fileprivate init(picture: Picture, sizes: [Int], lengthMm: Int, widthMm: Int, sets: Int) throws {
         guard (1...16).contains(sizes.count), Set(sizes).count == sizes.count,
               sizes.allSatisfy({ (32...62).contains($0) && $0.isMultiple(of: 2) }) else { throw Problem.sizes }
@@ -74,7 +136,7 @@ struct PhotoRequest: Sendable, Transferable {
 
     private static let inputLimit = 36 * 1024 * 1024
 
-    fileprivate static func read(_ url: URL) throws -> Picture {
+    fileprivate static func readOriginal(_ url: URL) throws -> Data {
         guard url.isFileURL else { throw Problem.file }
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
@@ -89,10 +151,24 @@ struct PhotoRequest: Sendable, Transferable {
             guard chunk.count <= inputLimit - data.count else { throw Problem.large }
             data.append(chunk)
         }
-        return try sanitize(data)
+        return data
     }
 
-    fileprivate static func sanitize(_ input: Data) throws -> Picture {
+    fileprivate static func identify(_ input: Data) throws -> Reference {
+        let (source, width, height) = try imageHeader(input)
+        let options: [String: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways as String: true,
+            kCGImageSourceThumbnailMaxPixelSize as String: 64,
+            kCGImageSourceShouldCacheImmediately as String: true
+        ]
+        guard CGImageSourceGetStatus(source) == .statusComplete,
+              CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) != nil,
+              CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else { throw Problem.image }
+        let digest = SHA256.hash(data: input).map { String(format: "%02x", $0) }.joined()
+        return Reference(digest: digest, width: width, height: height)
+    }
+
+    private static func imageHeader(_ input: Data) throws -> (CGImageSource, Int, Int) {
         guard input.count <= inputLimit else { throw Problem.large }
         let options = [kCGImageSourceShouldCache as String: false] as CFDictionary
         guard let source = CGImageSourceCreateWithData(input as CFData, options),
@@ -103,6 +179,12 @@ struct PhotoRequest: Sendable, Transferable {
               min(width, height) >= 64 else { throw Problem.image }
         guard width <= 64_000_000 / height else { throw Problem.large }
 
+        return (source, width, height)
+    }
+
+    fileprivate static func sanitize(_ input: Data) throws -> Picture {
+        let (source, width, height) = try imageHeader(input)
+        let options = [kCGImageSourceShouldCache as String: false] as CFDictionary
         // Bake all eight EXIF orientations into the pixels, including mirrors.
         let transform: [String: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways as String: true,
@@ -210,29 +292,48 @@ private struct PhotoRequestForm: View {
         case fixture(Data)
         #endif
 
-        func read() throws -> PhotoRequest.Picture {
+        func read() throws -> Data {
             switch self {
-            case .file(let url): return try PhotoRequest.read(url)
+            case .file(let url): return try PhotoRequest.readOriginal(url)
             #if DEBUG && targetEnvironment(simulator)
-            case .fixture(let data): return try PhotoRequest.sanitize(data)
+            case .fixture(let data): return data
             #endif
             }
         }
     }
 
+    private enum Selection: Sendable {
+        case ordinary(PhotoRequest.Picture)
+        case registered(PhotoRequest.Reference)
+    }
+
+    private enum Mode: String, CaseIterable, Sendable {
+        case ordinary = "Düz serilmiş ürün"
+        case registered = "Kayıtlı model"
+    }
+
     private struct Fields: Equatable, Sendable {
+        var mode = Mode.ordinary
+        var garment = RegisteredGarment.blouse
         var sizes = ""
         var length = ""
         var width = ""
         var sets = "1"
 
-        func prepare(_ picture: PhotoRequest.Picture) throws -> PhotoRequest {
+        func prepare(_ selection: Selection) throws -> PhotoRequest {
             func integer(_ field: String, _ problem: PhotoRequest.Problem) throws -> Int {
                 let clean = field.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard clean.utf8.count <= 4, clean.allSatisfy({ $0.isASCII && $0.isNumber }),
                       let value = Int(clean) else { throw problem }
                 return value
             }
+            if mode == .registered {
+                guard case .registered(let reference) = selection else { throw PhotoRequest.Problem.file }
+                return try PhotoRequest(reference: reference, sizes: [36], lengthMm: garment.length,
+                                        widthMm: integer(width, .width), sets: integer(sets, .sets),
+                                        component: garment.component)
+            }
+            guard case .ordinary(let picture) = selection else { throw PhotoRequest.Problem.file }
             guard sizes.utf8.count <= 100 else { throw PhotoRequest.Problem.sizes }
             let list = try sizes.split(separator: ",", omittingEmptySubsequences: false)
                 .map { try integer(String($0), .sizes) }
@@ -246,7 +347,10 @@ private struct PhotoRequestForm: View {
     @State private var picking = false
     @State private var busy = false
     @State private var fields = Fields()
-    @State private var picture: PhotoRequest.Picture?
+    @State private var selectedSource: Source?
+    @State private var picture: Selection?
+    @State private var activity = UUID()
+    @State private var fieldVersion = UUID()
     @State private var thumbnail: CGImage?
     @State private var request: PhotoRequest?
     @State private var problem: PhotoRequest.Problem?
@@ -255,6 +359,7 @@ private struct PhotoRequestForm: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    sourceMode
                     chooseButton
                     measurements
                     if let problem = problem {
@@ -274,7 +379,9 @@ private struct PhotoRequestForm: View {
                         .buttonStyle(.appPrimary)
                         .disabled(picture == nil)
                     }
-                    Label("Konum ve kamera bilgileri kaldırılır. Fotoğraf ve ölçüler siz paylaşana kadar bu cihazda kalır.",
+                    Label(fields.mode == .registered
+                          ? "Fotoğraf cihazda kalır. İstek, Windows kataloğunda eşleştirme için dosya kimliğini ve seçtiğiniz ölçüleri içerir."
+                          : "Konum ve kamera bilgileri kaldırılır. Fotoğraf ve ölçüler siz paylaşana kadar bu cihazda kalır.",
                           systemImage: "lock")
                         .font(.footnote)
                         .foregroundStyle(AppTheme.muted)
@@ -311,7 +418,12 @@ private struct PhotoRequestForm: View {
                     problem = .file
                 }
             }
+            .onChange(of: fields.mode) { _ in
+                focused = nil
+                if let selectedSource = selectedSource { load(selectedSource) }
+            }
             .onChange(of: fields) { _ in
+                fieldVersion = UUID()
                 request = nil
                 if picture != nil { problem = nil }
             }
@@ -319,6 +431,31 @@ private struct PhotoRequestForm: View {
         #if os(macOS)
         .frame(minWidth: 440, idealWidth: 580, minHeight: 540, idealHeight: 760)
         #endif
+    }
+
+    private var sourceMode: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("İstek türü").font(.subheadline.weight(.medium))
+            Picker("İstek türü", selection: $fields.mode) {
+                ForEach(Mode.allCases, id: \.self) { mode in
+                    Text(verbatim: mode.rawValue).tag(mode)
+                }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("request-mode")
+            if fields.mode == .registered {
+                Text("Model").font(.subheadline.weight(.medium))
+                Picker("Model", selection: $fields.garment) {
+                    ForEach(RegisteredGarment.allCases, id: \.self) { garment in
+                        Text(verbatim: garment.rawValue).tag(garment)
+                    }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("request-model")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .appCard()
     }
 
     private var chooseButton: some View {
@@ -340,10 +477,15 @@ private struct PhotoRequestForm: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(picture == nil ? "Fotoğraf seç" : "Fotoğrafı değiştir")
                         .font(.headline).foregroundStyle(AppTheme.accent)
-                    if let picture = picture {
-                        Text(verbatim: "JPEG · \(picture.width) × \(picture.height) piksel")
-                    } else {
-                        Text("Düz serilmiş tek bir etek veya pantolon seçin.")
+                    switch picture {
+                    case .ordinary(let image):
+                        Text(verbatim: "JPEG · \(image.width) × \(image.height) piksel")
+                    case .registered(let image):
+                        Text(verbatim: "Özgün dosya · \(image.width) × \(image.height) piksel")
+                    case nil:
+                        Text(fields.mode == .registered
+                             ? "Windows kataloğuna kaydedilen özgün fotoğraf dosyasını seçin."
+                             : "Düz serilmiş tek bir etek veya pantolon seçin.")
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -378,12 +520,18 @@ private struct PhotoRequestForm: View {
 
     private var measurements: some View {
         VStack(alignment: .leading, spacing: 12) {
-            field("EUR bedenleri", "36,38", $fields.sizes, "request-sizes")
-            Text("32–62 arası çift bedenleri virgülle ayırın.")
-                .font(.footnote).foregroundStyle(AppTheme.muted)
-            field("Kemer dahil yan boy (mm)", "1080", $fields.length, "request-length")
-            Text("Etek 560–850 mm, pantolon 980–1190 mm.")
-                .font(.footnote).foregroundStyle(AppTheme.muted)
+            if fields.mode == .registered {
+                Text(verbatim: "EUR 36 · \(fields.garment.length) mm")
+                    .font(.headline)
+                    .accessibilityIdentifier("request-registered-size-length")
+            } else {
+                field("EUR bedenleri", "36,38", $fields.sizes, "request-sizes")
+                Text("32–62 arası çift bedenleri virgülle ayırın.")
+                    .font(.footnote).foregroundStyle(AppTheme.muted)
+                field("Kemer dahil yan boy (mm)", "1080", $fields.length, "request-length")
+                Text("Etek 560–850 mm, pantolon 980–1190 mm.")
+                    .font(.footnote).foregroundStyle(AppTheme.muted)
+            }
             HStack(alignment: .top, spacing: 14) {
                 field("Kumaş eni (mm)", "1500", $fields.width, "request-width")
                 field("Takım sayısı", "1", $fields.sets, "request-sets")
@@ -424,6 +572,9 @@ private struct PhotoRequestForm: View {
     }
 
     private func resetImage() {
+        activity = UUID()
+        selectedSource = nil
+        busy = false
         picture = nil
         thumbnail = nil
         request = nil
@@ -432,15 +583,24 @@ private struct PhotoRequestForm: View {
 
     private func load(_ source: Source) {
         resetImage()
+        selectedSource = source
+        let id = activity
+        let mode = fields.mode
         busy = true
         Task { @MainActor in
-            defer { busy = false }
+            defer { if activity == id { busy = false } }
             do {
-                let clean = try await Task.detached(priority: .userInitiated) {
-                    try source.read()
+                let loaded = try await Task.detached(priority: .userInitiated) { () throws -> Selection in
+                    let data = try source.read()
+                    switch mode {
+                    case .ordinary: return .ordinary(try PhotoRequest.sanitize(data))
+                    case .registered: return .registered(try PhotoRequest.identify(data))
+                    }
                 }.value
-                picture = clean
-                if let image = CGImageSourceCreateWithData(clean.jpeg as CFData, nil) {
+                guard activity == id, fields.mode == mode else { return }
+                picture = loaded
+                if case .ordinary(let clean) = loaded,
+                   let image = CGImageSourceCreateWithData(clean.jpeg as CFData, nil) {
                     let options: [String: Any] = [
                         kCGImageSourceCreateThumbnailFromImageAlways as String: true,
                         kCGImageSourceThumbnailMaxPixelSize as String: 240
@@ -448,6 +608,7 @@ private struct PhotoRequestForm: View {
                     thumbnail = CGImageSourceCreateThumbnailAtIndex(image, 0, options as CFDictionary)
                 }
             } catch {
+                guard activity == id, fields.mode == mode else { return }
                 problem = (error as? PhotoRequest.Problem) ?? .file
             }
         }
@@ -459,16 +620,18 @@ private struct PhotoRequestForm: View {
         request = nil
         problem = nil
         let current = fields
+        let version = fieldVersion
+        let id = activity
         busy = true
         Task { @MainActor in
-            defer { busy = false }
+            defer { if activity == id { busy = false } }
             do {
                 let prepared = try await Task.detached(priority: .userInitiated) {
                     try current.prepare(image)
                 }.value
-                if fields == current { request = prepared }
+                if activity == id, fields == current, fieldVersion == version { request = prepared }
             } catch {
-                if fields == current { problem = (error as? PhotoRequest.Problem) ?? .conversion }
+                if activity == id, fields == current, fieldVersion == version { problem = (error as? PhotoRequest.Problem) ?? .conversion }
             }
         }
     }
