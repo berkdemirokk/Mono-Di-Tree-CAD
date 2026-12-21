@@ -38,7 +38,8 @@ internal static class PhotoMarkerAcceptance
             output = Path.GetFullPath(output!);
             ProjectStorage.EnsureWritableDestination(output);
             Directory.CreateDirectory(output);
-            AppPaths.UseVerificationDirectory(Path.Combine(output, "appdata-" + Guid.NewGuid().ToString("N")));
+            AppPaths.UseVerificationDirectory(Directory.CreateDirectory(
+                Path.Combine(output, "appdata-" + Guid.NewGuid().ToString("N"))).FullName);
             var oldJobs = Directory.GetDirectories(output).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             studio = new MainWindow { PhotoMarkerVerification = true };
@@ -146,15 +147,49 @@ internal static class PhotoMarkerAcceptance
             checks.Add("new-job-preview-export-actions");
 
             Require(studio.Document.Pieces.Count == 0, "Açma öncesinde CAD projesi boş değildi.");
-            Guid[] OpenReview(string folder, int size)
+            bool markerClosed = false;
+            window.Closed += (_, _) => markerClosed = true;
+            Guid[] OpenReview(string folder, int size, bool cancelFirst = false)
             {
                 int reads = 0;
                 Exception? openError = null;
-                var previous = studio.Document;
+                var open = actions.Single(action => action.Name == "OpenTcad");
+                string original = Path.Combine(folder, "review.tcad");
+                var originalVersion = ProjectStorage.CaptureVersion(original);
                 studio.BeforeProjectReadForVerification = () => Interlocked.Increment(ref reads);
                 studio.ProjectOpenErrorForVerification = error => openError = error;
-                Click(actions.Single(action => action.Name == "OpenTcad"));
+                if (cancelFirst)
+                {
+                    studio.Commit("Kaydedilmemiş proje", () => studio.Document.Name = $"Deneme EUR {size}");
+                    var before = studio.Document.Clone();
+                    var selected = resultSize.SelectedItem;
+                    var oldPreview = preview.Source;
+                    string oldSummary = summary.Text;
+                    int prompts = 0;
+                    studio.ConfirmOpenDiscardForVerification = () => { prompts++; return (false, false); };
+                    Click(open);
+                    WaitFor(() => openError != null || prompts > 0, "Kaydedilmemiş çalışma için onay istenmedi.");
+                    window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                    Require(openError == null && reads == 1 && prompts == 1 &&
+                            TekstilCAD.Core.DocumentSession.ContentEquals(before, studio.Document),
+                        "Açma iptal edildiğinde düzenlenmiş CAD çalışması korunmadı.");
+                    Require(!markerClosed && studio.CurrentPhotoMarker == window &&
+                            Application.Current.Windows.Cast<Window>().Contains(window) &&
+                            !studio.IsVisible && !window.IsVisible &&
+                            Equals(resultSize.SelectedItem, selected) && summary.Text == oldSummary &&
+                            ReferenceEquals(preview.Source, oldPreview),
+                        "Açma iptal edildiğinde pencere veya seçili pastal kayboldu.");
+                    CheckActions(true);
+                    Require(Equals(ProjectStorage.CaptureVersion(original), originalVersion),
+                        "Açma iptal edildiğinde özgün inceleme dosyası değişti.");
+                    checks.Add($"cancel-tcad-preserves-document-and-marker-{size}");
+                    reads = 0;
+                }
+                studio.ConfirmOpenDiscardForVerification = () => (true, false);
+                var previous = studio.Document;
+                Click(open);
                 WaitFor(() => openError != null || !ReferenceEquals(studio.Document, previous), "TCAD projesi açılmadı.");
+                window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
                 if (openError != null) throw new InvalidOperationException("TCAD dosyası okunamadı.", openError);
                 Require(reads == 1, "CAD içinde tek dosya açılışı bekleniyordu.");
                 using var review = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "review.json")));
@@ -170,15 +205,28 @@ internal static class PhotoMarkerAcceptance
                     "Kapalı CAD parçaları kesim kimlikleriyle eşleşmiyor.");
                 Require(pieces.Where(p => !p.Closed).Select(p => p.Id).Order().SequenceEqual(helpers.Order()),
                     "Açık CAD çizgileri yardımcı kimliklerle eşleşmiyor.");
-                var saved = ProjectStorage.Load(Path.Combine(folder, "review.tcad"));
+                var saved = ProjectStorage.Load(original);
                 Require(TekstilCAD.Core.DocumentSession.ContentEquals(studio.Document, saved) &&
                         saved.Pieces.Select(p => p.Id).SequenceEqual(pieces.Select(p => p.Id)),
                     "CAD içeriği yeni işin TCAD dosyasıyla eşleşmiyor.");
-                Require(studio.CurrentPhotoMarker == window && !studio.IsVisible && !window.IsVisible,
+                // Ctrl+S delegates to Save(), which chooses Save As for a null filePath.
+                // Inspect its real binding without opening a native dialog or writing the source.
+                const System.Reflection.BindingFlags fields =
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                string? targetPath = (string?)typeof(MainWindow).GetField("filePath", fields)!.GetValue(studio);
+                var version = (ProjectFileVersion?)typeof(MainWindow).GetField("fileVersion", fields)!.GetValue(studio);
+                Require(targetPath == null ? version == null :
+                        File.Exists(targetPath) && !FileIdentity.SameExistingFile(original, targetPath) &&
+                        Equals(ProjectStorage.CaptureVersion(targetPath), version),
+                    "Ctrl+S özgün review.tcad dosyasını hedefliyor veya kayıt bağı geçersiz.");
+                Require(Equals(ProjectStorage.CaptureVersion(original), originalVersion),
+                    "CAD açılışı özgün inceleme dosyasını değiştirdi.");
+                checks.Add($"ctrl-s-protects-review-{size}");
+                Require(!markerClosed && studio.CurrentPhotoMarker == window && !studio.IsVisible && !window.IsVisible,
                     "Doğrulamada CAD ve fotoğraf pencereleri gizli kalmalı.");
                 return pieces.Select(p => p.Id).ToArray();
             }
-            report["loadedPieceIds"] = OpenReview(jobs[0], 36);
+            report["loadedPieceIds"] = OpenReview(jobs[0], 36, cancelFirst: true);
             checks.Add("open-generated-tcad-in-studio");
 
             sets.Text = "2";
@@ -237,7 +285,7 @@ internal static class PhotoMarkerAcceptance
             resultSize.SelectedItem = "38";
             Require(CheckSize(38) != first, "38 seçildiğinde 36 pastalı ekranda kaldı.");
             report["seriesScreenshot"] = Snapshot(window, directory, "series-38.png");
-            report["series38PieceIds"] = OpenReview(Path.Combine(series[0], "EUR-38"), 38);
+            report["series38PieceIds"] = OpenReview(Path.Combine(series[0], "EUR-38"), 38, cancelFirst: true);
             resultSize.SelectedItem = "36";
             Require(CheckSize(36) == first, "36 seçildiğinde ilk pastala dönülmedi.");
             report["series36PieceIds"] = OpenReview(Path.Combine(series[0], "EUR-36"), 36);
@@ -289,6 +337,8 @@ internal static class PhotoMarkerAcceptance
         {
             File.WriteAllText(destination, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
             window?.Close();
+            // Test edits and imported copies are deliberately unsaved. Never prompt on teardown.
+            if (studio is { IsWindowClosed: false }) studio.LoadDocument(new TekstilCAD.Core.ProjectDocument());
             studio?.Close();
         }
         return (bool)report["ok"] ? 0 : 1;
