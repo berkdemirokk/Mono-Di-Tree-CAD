@@ -165,6 +165,73 @@ class TrouserAssemblyTests(unittest.TestCase):
                         point[0] += 2
                 self.rejected(source)
 
+    def test_folded_alignment_cannot_replace_the_original_closure_and_fastener_strokes(self):
+        # pantolon.band_piece fixes the axis endpoints at y=4/66 and draws
+        # 4 mm horizontal eye/hook strokes at y=18/52. These are source
+        # coordinates, not tolerances for sewing on the physical garment.
+        for defect in ("axis-collapsed", "axis-truncated", "paired-offset", "paired-shortening"):
+            with self.subTest(defect=defect):
+                source = load(36)
+                marks = source["pieces"][2]["marks"]
+                axis = one(marks, id="ON-SOL-UZANTI")["points"]
+                eye = one(marks, id="KOPCA-GOZ")["points"]
+                hook = one(marks, id="KOPCA-KANCA")["points"]
+                self.assertEqual([p[1] for p in axis], [4, 66])
+                if defect == "axis-collapsed":
+                    axis[1] = axis[0][:]
+                elif defect == "axis-truncated":
+                    axis[1][1] -= 5
+                elif defect == "paired-offset":
+                    for a, b in zip(eye, hook, strict=True):
+                        a[1] += 5
+                        b[1] -= 5
+                else:
+                    for line in (eye, hook):
+                        line[0][0] += 1
+                        line[1][0] -= 1
+                # Relative alignment, centres in x and the closure x still match.
+                for a, b in zip(eye, hook, strict=True):
+                    self.assertEqual((b[0]-a[0], a[1]+b[1]), (700, 70))
+                self.assertEqual([p[0] for p in axis], [700, 700])
+                self.rejected(source)
+
+    def test_both_faces_can_agree_locally_but_miss_the_absolute_front_centre(self):
+        source = load(36)
+        front, back, band = source["pieces"]
+        f, b = closed_waist(front), closed_waist(back)
+        for edge in ("attachOuter", "attachInner"):
+            # Keep both complete V cuts aligned and the adjacent interval errors
+            # individually below their recorded tolerances. The accumulated error
+            # at ON-ORTA exceeds its independent NET target (agprova.py:138-139).
+            tol = one(source["checks"], name=f"M03 ON-ORTA {edge} NET")["tolerance"]
+            previous = 0
+            for i, factor in enumerate((0, 0.7, 1.4, 0.7)):
+                start, end = STOPS[i:i+2]
+                mark = one(band["notches"], edge=edge, id=end)
+                move_v(band, mark, factor*tol)
+                station = mark["netXY"][0]
+                row = one(source["sewnSegments"]["trouser"], pieceB="M03", segmentB=edge,
+                          startNotchPair=start, endNotchPair=end)
+                self.assertLess(abs(station-previous-row["lengthBmm"]), row["allowedResidualMm"])
+                if end == "ON-ORTA":
+                    self.assertGreater(abs(station-(2*b+f)), tol)
+                previous = station
+        self.rejected(source)
+
+    def test_v_depth_requires_its_own_source_measurement_and_limit(self):
+        for defect in ("missing-check", "missing-limit", "contradictory-target"):
+            with self.subTest(defect=defect):
+                source = load(62)
+                row = one(source["checks"], name="M03 ON-ORTA attachInner V boyu")
+                self.assertEqual(row["target"], 3.2)
+                if defect == "missing-check":
+                    source["checks"].remove(row)
+                elif defect == "missing-limit":
+                    del row["tolerance"]
+                else:
+                    row["target"] += 1
+                self.rejected(source, "failed" if defect == "contradictory-target" else "blocked")
+
     def test_left_zip_must_follow_both_directed_side_seams_and_the_transfer_line(self):
         for code in ("M01", "M02"):
             for defect in ("station", "stop", "copy", "scope", "transfer"):
