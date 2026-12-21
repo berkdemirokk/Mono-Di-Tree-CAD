@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <None Update="Fixtures/apron-*.tcad" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../Apple/Tests/Fixtures/mobile-simple.tcad"
           Link="Fixtures/mobile-simple.tcad" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../Apple/Tests/Fixtures/mobile-asymmetric.tcad"
