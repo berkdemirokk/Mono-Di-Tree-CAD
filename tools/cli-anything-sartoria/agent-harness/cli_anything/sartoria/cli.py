@@ -234,6 +234,17 @@ def photo_series(ctx, photo, sizes, length_mm, width_mm, sets, out):
     result(ctx,run_series(photo, [int(token) for token in tokens], length_mm, width_mm, sets, out))
 
 
+@cli.command("marker-page-cad")
+@click.argument("job_folder", type=click.Path(path_type=Path))
+@click.option("--page", type=click.IntRange(min=1), required=True)
+@click.option("--out", type=click.Path(path_type=Path), required=True)
+@click.pass_context
+def marker_page_cad(ctx, job_folder, page, out):
+    """Bir pastal paftasını yerleşimini koruyarak yeni bir CAD projesine aktar."""
+    from .marker_page import create
+    result(ctx, create(job_folder, page, out))
+
+
 @cli.command("photo-marker")
 @click.argument("photo", type=click.Path(path_type=Path))
 @click.option("--size", type=click.IntRange(32,62), required=True)
