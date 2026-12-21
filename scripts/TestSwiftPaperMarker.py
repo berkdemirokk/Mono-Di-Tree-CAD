@@ -77,7 +77,7 @@ def released_inputs(handoff, geometry, directory):
     for name in ("Telefon.zip", "Kayitli-modeller.zip", "iPhone-kaynak.zip"):
         require(digest(handoff / name) == receipt["packagesAndIndex"][name], f"Unbound {name}")
     with ZipFile(handoff / "iPhone-kaynak.zip") as source_zip:
-        for name in SOURCES:
+        for name in (*SOURCES, "PhotoRequest.swift"):
             local = (APP / name).read_bytes().replace(b"\r\n", b"\n")
             published = source_zip.read("Apple/TekstilCADViewer/" + name).replace(b"\r\n", b"\n")
             require(local == published, f"Checkout differs from published Apple source: {name}")
