@@ -211,6 +211,7 @@ $required = @(
     'reenter-marker-after-cad-36', 'reenter-series-after-cad-38', 'reenter-series-after-cad-36',
     'packaged-photo-default-startup', 'studio-photo-marker-entry', 'photo-size-length-width-sets',
     'photo-preview-exif-orientation-and-original-digest',
+    'photo-preview-png-exif-orientation-and-original-digest',
     'photo-zoom-control-wheel-escape', 'photo-ctrl-enter-reopens-selected-page', 'photo-layout-pages-and-overview',
     'mobile-proof-and-full-scale-labels-in-both-themes', 'new-job-preview-export-actions',
     'cancel-tcad-preserves-document-and-marker-36', 'ctrl-s-protects-review-36',
@@ -264,6 +265,18 @@ foreach ($check in $required) {
     $expected = @($required | Where-Object { $_ -ceq $check }).Count
     $found = @($result.checks | Where-Object { $_ -ceq $check }).Count
     Assert-StudioEvidence ($found -eq $expected) "Expected $expected occurrence(s) of verification step $check, found $found"
+}
+$corners = @('RGBY', 'RGBY', 'GRYB', 'YBGR', 'BYRG', 'RBGY', 'BRYG', 'YGBR', 'GYRB')
+Assert-StudioEvidence ($result.pngExifPreview.Count -eq 17) 'Missing PNG orientation evidence.'
+for ($i = 0; $i -lt 17; $i++) {
+    $row = $result.pngExifPreview[$i]
+    $tag = if ($i -gt 8) { $i - 8 } else { $i }
+    $size = if ($tag -ge 5) { '96x160' } else { '160x96' }
+    $file = Join-Path $target "exif/test-$i.png"
+    Assert-StudioEvidence ($row.file -ceq "test-$i.png" -and $row.exif -eq $tag -and
+        $row.observedCorners -ceq $corners[$tag] -and $row.observedSize -ceq $size -and
+        $row.originalUnchanged -eq $true -and $row.sourceDigestMatches -eq $true -and
+        $row.sha256 -eq (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash) "PNG EXIF $tag mismatch in $file"
 }
 $fields = $result.resultFields
 Assert-StudioEvidence ($fields.photo -eq $fixture -and $fields.size -eq '36' -and $fields.lengthMm -eq '1080' -and

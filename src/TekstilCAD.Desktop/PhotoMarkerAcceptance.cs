@@ -148,6 +148,10 @@ internal static partial class PhotoMarkerAcceptance
             report["exifPreview"] = orientationChecks;
             CheckPhotoOrientation(window, directory, orientationChecks);
             checks.Add("photo-preview-exif-orientation-and-original-digest");
+            var pngChecks = new List<object>();
+            report["pngExifPreview"] = pngChecks;
+            CheckPhotoOrientation(window, directory, pngChecks, png: true);
+            checks.Add("photo-preview-png-exif-orientation-and-original-digest");
             input.Text = Path.GetFullPath(photo!);
             sizes.SelectedItem = "36";
             Require(sizes.SelectedItem as string == "36", "EUR 36 listede yok.");
