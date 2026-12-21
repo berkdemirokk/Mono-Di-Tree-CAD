@@ -242,6 +242,11 @@ def verify(handoff, geometry, swiftc, directory):
     require(resource.is_relative_to(directory.resolve()), "Refusing to write outside the isolated test bundle")
     resource.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(APP / SOURCES[2], resource / SOURCES[2])
+    catalog = json.loads((APP / "RegisteredMarkers.json").read_bytes())
+    suit, blouse = (catalog[key]["photoSha256"] for key in ("ceket", "bluz"))
+    require(suit == catalog["pantolon"]["photoSha256"], "Expected a shared outfit reference")
+    require(run_command([exe, "--registered-choices", suit, blouse]).strip() == "passed",
+            "Ambiguous registered photo did not require an explicit component")
     opened = json.loads(run_command([exe, *(p for p, *_ in inputs)]))
     rows = []
     for result, (path, display, job, sha) in zip(opened, inputs, strict=True):
@@ -278,6 +283,7 @@ def verify(handoff, geometry, swiftc, directory):
                 serializationEpsilonMm=SERIALIZATION_EPSILON_MM, markTextSource="validated Snapshot.bytes",
                 checksCompared=13 * counts[0], rejected=["physicalFit", "mirror", "reversedGrain"],
                 comparisonRejected=["swappedE02Cuts"], models=rows, titleControls=title_controls,
+                registeredComponentChoice="passed",
                 geometrySha256=digest(geometry), realIPhoneTested=False, xcodeTested=False,
                 securityScopedPickerTested=False, physicalPlotter=False, productionApproved=False)
 

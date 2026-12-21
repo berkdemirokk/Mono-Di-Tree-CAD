@@ -82,11 +82,42 @@ private func review(_ url: URL) throws -> [String: Any] {
             }]
 }
 
+private func checkRegisteredChoices(suit: String, blouse: String) throws {
+    var choice = RegisteredGarmentChoice()
+    func expect(_ garment: RegisteredGarment?, _ stage: String) throws {
+        guard choice.selected == garment else { throw Failure("Wrong registered component at " + stage) }
+    }
+    choice.load(photoSHA256: suit)
+    try expect(nil, "first ambiguous photo")
+    choice.select(.trousers)
+    try expect(.trousers, "explicit trousers")
+    choice.load(photoSHA256: suit)
+    try expect(.trousers, "same photo")
+    choice.select(.jacket)
+    try expect(.jacket, "explicit jacket")
+    choice.load(photoSHA256: blouse)
+    try expect(.blouse, "unique photo")
+    choice.load(photoSHA256: suit)
+    try expect(nil, "return to ambiguous photo")
+    choice.select(.dress)
+    try expect(nil, "garment outside candidates")
+    choice.select(.jacket)
+    choice.load(photoSHA256: String(repeating: "0", count: 64))
+    try expect(nil, "unknown photo clears previous choice")
+    choice.load(photoSHA256: suit)
+    try expect(nil, "new ambiguous selection after unknown photo")
+}
+
 private func run() throws {
     let args = Array(CommandLine.arguments.dropFirst())
     if args == ["--resources"] {
         guard let url = Bundle(for: ResourceProbe.self).resourceURL else { throw Failure("Missing resource directory") }
         print(url.path)
+        return
+    }
+    if args.count == 3, args[0] == "--registered-choices" {
+        try checkRegisteredChoices(suit: args[1], blouse: args[2])
+        print("passed")
         return
     }
     if args.count == 3, args[0] == "--reject" {
