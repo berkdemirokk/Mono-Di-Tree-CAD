@@ -89,6 +89,8 @@ def measure(placed):
     ring = [point(p) for p in placed["cut"]]
     require(len(ring) >= 4 and ring[0] == ring[-1], "Açık CUT")
     mark, = [m for m in placed["marks"] if m["role"] == "dart"]
+    require(mark.get("plot", True) is True and mark.get("copyScope") is None,
+            "Her kesim kopyasında çizilecek pens işareti gerekli")
     a, apex, b = map(point, mark["path"])
     left, right = (a-apex)/abs(a-apex), (b-apex)/abs(b-apex)
     mid = (left+right)/abs(left+right)
@@ -189,8 +191,7 @@ def run(folder, self_test=False):
             require(names[marker] == names[tcad] == 1, f"EUR {size} eksik veya çift kayıt")
             job, cad = read(z, marker), read(z, tcad)
             if self_test and size == 36:
-                negative_checks(job, cad)
-                return {"negativeCasesRejected": 5}
+                return {"negativeCasesRejected": negative_checks(job, cad)}
             if not self_test:
                 rows.extend(inspect(job, cad, size))
         stream.seek(0)
@@ -215,7 +216,8 @@ def negative_checks(job, cad):
         proof["copies"].append(dict(piece=p["code"], id="BEL-PENS", pressTo=PRESS[p["code"]],
                                     **{k: p[k] for k in ("copyId", "set", "copy", "mirror")}, cutObservation=obs))
     list(inspect(job, cad, 36))
-    for case in ("id", "mirror", "missing", "metric", "cut"):
+    cases = ("id", "mirror", "missing", "metric", "hidden", "scoped", "cut")
+    for case in cases:
         broken = deepcopy(job)
         copies = folded(broken)["copies"]
         target = next(r for r in copies if r["piece"] == "M02" and r["copy"] == 1)
@@ -229,14 +231,22 @@ def negative_checks(job, cad):
             target["cutObservation"]["centreWing"][METRICS[0]] += 0.25
         else:
             placed = next(p for s in broken["layouts"] for p in s["pieces"] if p["copyId"] == target["copyId"])
-            placed["cut"][10][1] += 1.0
-            delta = measure(placed)["centreWing"][METRICS[0]] - target["cutObservation"]["centreWing"][METRICS[0]]
-            require(abs(delta) > 0.1, "Negatif geometri örneği kanat ölçüsünü değiştirmedi")
+            if case in ("hidden", "scoped"):
+                mark, = [m for m in placed["marks"] if m["role"] == "dart"]
+                if case == "hidden":
+                    mark["plot"] = False
+                else:
+                    mark["copyScope"] = "wearer-left-only"
+            else:
+                placed["cut"][10][1] += 1.0
+                delta = measure(placed)["centreWing"][METRICS[0]] - target["cutObservation"]["centreWing"][METRICS[0]]
+                require(abs(delta) > 0.1, "Negatif geometri örneği kanat ölçüsünü değiştirmedi")
         try:
             list(inspect(broken, cad, 36))
         except (ValueError, KeyError):
             continue
         raise ValueError(f"Bozuk örnek kabul edildi: {case}")
+    return len(cases)
 
 
 if __name__ == "__main__":
