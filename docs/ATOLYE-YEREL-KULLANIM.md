@@ -75,7 +75,7 @@ Tam teslim içindeki **Telefon-katalog.pdf** dosyasını telefona tek başına a
 Bu özellik iOS uygulamasının yeni derlemesini gerektirir. Telefon PDF dosyası için uygulamayı kurmanız gerekmez.
 
 1. Telefonda **Fotoğraf isteği** ekranında kullanım biçimini seçin. **Düz serilmiş ürün** ile önden çekilmiş bir etek veya pantolon fotoğrafı, bedenler, bitmiş boy, kullanılabilir en ve takım sayısı girilir. İstek, konum ve kamera bilgileri çıkarılmış bir JPEG içerir.
-2. **Kayıtlı model** seçeneğinde arşivdeki özgün fotoğraf dosyasını seçin. EUR 36 için dantelli bluz 700 mm, tek omuz elbise 1100 mm, dantel kollu ceket 620 mm ve kloş pantolon 1120 mm kayıtlıdır. Takım fotoğrafında ceket veya pantolon hedefini seçin. Bu istek yalnızca dosyanın dijital özetini ve iş seçimlerini taşır.
+2. **Kayıtlı model** seçeneğinde arşivdeki özgün fotoğraf dosyasını seçin. EUR 36 için dantelli bluz 700 mm, tek omuz elbise 1100 mm, dantel kollu ceket 620 mm ve kloş pantolon 1120 mm kayıtlıdır. Ortak takım fotoğrafında **Takım parçası** alanından **Dantel kollu ceket** veya **Kloş pantolon** seçin. Seçtiğiniz parçanın bitmiş boyunu ekranda kontrol edin. Bu istek yalnızca dosyanın dijital özetini ve iş seçimlerini taşır.
 3. **İsteği hazırla** ve **İsteği paylaş** ile JSON dosyasını kendi Windows bilgisayarınıza aktarın. Windows’ta **Dosya seç** ile açın. Kayıtlı modelde uygulama katalogdaki özgün fotoğrafı doğrular. Bir ekran görüntüsü veya sonradan kaydedilmiş JPEG farklı bir özet verir.
 4. Fotoğrafı ve ölçüleri kontrol edip **Pastal hazırla** ile başlatın. Her malzemenin paftasını kontrol edin. Telefonda doğrudan Dosyalar ile incelemek için telefon.pdf dosyasını paylaşın. Uygun SwiftUI derlemesinde marker.json ile parçalar ayrı ayrı incelenebilir.
 

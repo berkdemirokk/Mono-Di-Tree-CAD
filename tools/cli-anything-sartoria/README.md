@@ -1,6 +1,8 @@
 # Sartoria ve CLI-Anything
 
-Bu komut aracı bağımsız Windows CAD kaynak ağacındaki dosya okuma ve komut planlama servislerini kullanır. Kesim, makine veya yazıcı komutu içermez. Grafik uygulamaya kurulan bir menü değildir. Windows ZIP’i grafik uygulamayı içerir. Komut aracı kaynak ZIP’indedir.
+Kalıp Atölyesi’nin Windows paketinde WPF uygulaması ve yerel komut aracı birlikte gelir. Taşınabilir klasörde komut girişini `KalipAtolyesi/Sartoria/cli-anything-sartoria.cmd` altında bulabilirsiniz.
+
+`--json photo-preview DOSYA` fotoğrafı yerelde okur. JSON yanıtındaki `sourceSha256` seçilen dosyayı, `widthPx` ve `heightPx` yönü düzeltilmiş tam görüntüyü tanımlar. `previewPngBase64` uzun kenarı en fazla 850 piksel olan bir PNG içerir. Fotoğrafın saydam alanları analizde ve önizlemede beyaz görünür.
 
 ## Temiz kaynak kopyası
 
