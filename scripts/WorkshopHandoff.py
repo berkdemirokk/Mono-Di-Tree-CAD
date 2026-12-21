@@ -1,0 +1,224 @@
+"""Produce an offline operator index and two allowlisted, read-back-checked sample archives."""
+import argparse
+from collections import Counter
+import hashlib
+from html import escape as h
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from zipfile import ZipFile, ZIP_DEFLATED
+
+WORK = Path(__file__).resolve().parents[1] / "work"
+STATUS = {"pass":"Geçti", "blocked":"Kanıt eksik", "failed":"Başarısız", "not_run":"Yapılmadı"}
+SIZES = tuple(range(32, 63, 2))
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def need(condition, text):
+    if not condition:
+        raise ValueError(text)
+
+
+def checked(path, stamp):
+    need(path.is_file() and not path.is_symlink() and path.resolve().parent==path.parent, str(path))
+    data = path.read_bytes()
+    need(digest(data) == stamp.lower(), "Dosya değişti " + path.name)
+    return data
+
+
+def child(name, exists=True):
+    p = WORK / name
+    need(not Path(name).is_absolute() and p.resolve().is_relative_to(WORK) and p.resolve()==p,
+         "Çalışma alanı dışında yol.")
+    if exists:
+        need(p.exists(), "Kaynak bulunamadı " + name)
+    return p
+
+
+def rel(folder):
+    return h("../" + folder.relative_to(WORK).as_posix(), quote=True)
+
+
+def tr_num(x):
+    return f"{x:.1f}".replace(".",",")
+
+
+def verify_kit(folder, kit):
+    app = folder / "KalipAtolyesi"
+    need(kit["scope"] == "local-only" and (app/"COMMIT.txt").read_text().strip() == kit["commit"],
+         "Windows paketi yanlış sürümde.")
+    paths = {x.relative_to(folder).as_posix(): x for x in app.rglob("*") if x.is_file()}
+    with ZipFile(folder / "KalipAtolyesi-YEREL.zip") as bundle:
+        files = [i for i in bundle.infolist() if not i.is_dir()]
+        need(len(files) == len(paths) and {i.filename for i in files} == paths.keys(),
+             "Arşivdeki dosyalar sınanan kurulumla uyuşmuyor.")
+        for info in files:
+            path = paths[info.filename]
+            need(path.resolve() == path and path.stat().st_size == info.file_size,
+                 "Sınanan uygulamanın dosya boyutu değişti.")
+            with path.open("rb") as left, bundle.open(info) as right:
+                need(hashlib.file_digest(left, "sha256").digest() == hashlib.file_digest(right, "sha256").digest(),
+                     "Arşivdeki dosya değişti " + info.filename)
+
+
+def verify_row(job, row, record, body, meta, directory, series, inputs):
+    need(Path(job["folder"]).resolve() == directory and job["mode"] == record["inputMode"] in ("saved", "generated")
+         and all(job[k] == record[k] for k in ("model","size","lengthMm","widthMm","sets","quantity",
+                                              "templates","deviceSent","productionApproved","photoSha256"))
+         and all(record[k] == inputs[k] for k in ("lengthMm","widthMm","sets","photoSha256")),
+         "Ana serideki girdi veya kesim adedi değişti.")
+    need(row["size"] == meta["size"] == record["size"] == body["size"] and meta["model"] == record["model"]
+         and row["templates"] == record["templates"] and row["tcadSha256"] == meta["reviewSha256"]
+         and body["tableSha256"] == series["tableSha256"]
+         and row["body"] == dict(eur=body["size"], **{k:body[k] for k in ("bustCm","waistCm","hipCm")}),
+         "Seri, beden ve CAD bağı doğrulanamadı.")
+
+
+def build(args, output):
+    archive = child(args.kit)
+    kit = json.loads((archive / "kit.json").read_bytes())
+    checked(archive/"KalipAtolyesi-YEREL.zip",kit["sha256"])
+    photos = child("photo-journey/" + args.acceptance)
+    acceptance = json.loads((photos/"result.json").read_text(encoding="utf-8-sig"))
+    need(acceptance["status"]=="PASS" and acceptance["checks"]>=35 and
+         Path(acceptance["executable"]).resolve() == archive/"KalipAtolyesi/TekstilCAD.Studio.exe",
+         "Paket kabulü gerekli.")
+    checked(Path(acceptance["executable"]), acceptance["sha256"].lower())
+    verify_kit(archive, kit)
+    proof = json.loads(child(args.geometry).read_text(encoding="utf-8-sig"))
+    need(proof["ok"] and not proof["productionApproved"],"Bağımsız okuma başarısız.")
+    jobs = {Path(x["folder"]).resolve():x for x in proof["jobs"]}
+    rows, panels = [], []
+    totals = Counter()
+    sizes = list(SIZES)
+    with ZipFile(output/"Telefon.zip","x",ZIP_DEFLATED) as phone, ZipFile(output/"Numune.zip","x",ZIP_DEFLATED) as paper:
+        for title, kind, src in [("Etek","duzetek",args.skirt),("Pantolon","olcupantolon",args.pants)]:
+            series = child("photo-journey/"+src)
+            master = json.loads((series/"series.json").read_bytes())
+            need(master["sizes"]==sizes and master["sizeEvidence"]["uniqueGeometry"]==len(sizes) and
+                 not master["productionApproved"] and not master["deviceSent"],"Bedenlerin tamamı gerekli.")
+            proof_rows = master["sizeEvidence"]
+            need(Path(master["folder"]).resolve() == series and proof_rows["independentRows"] == len(sizes)
+                 and proof_rows["sizes"] == sizes and not proof_rows["productionApproved"]
+                 and [j["size"] for j in master["jobs"]] == [r["size"] for r in proof_rows["rows"]] == sizes,
+                 "Beden sırası veya seri kaydı farklı.")
+            for size, job, row in zip(SIZES, master["jobs"], proof_rows["rows"], strict=True):
+                d = series / f"EUR-{size}"
+                independent = jobs[d]
+                need(independent["ok"], "Bağımsız çizim kontrolü geçmedi.")
+                raw = checked(d/"marker.json",independent["markerSha256"])
+                record = json.loads(raw)
+                need(record["model"]==kind and record["size"]==size and not record["physicalFit"] and
+                     not record["productionApproved"] and not record["deviceSent"],"Numune sürümü gerekli.")
+                quality = record["quality"]
+                checks = quality["checks"]
+                status = Counter(x["status"] for x in checks)
+                need(len(checks)==len({r["id"] for r in checks})==13 and status==Counter(quality["counts"]) and
+                     not status["failed"] and not quality["productionApproved"],"Denetim kaydı eksik.")
+                evidence = {r["id"]:r["evidence"] for r in checks}
+                need(evidence["all-sizes"]["seriesSizes"]==sizes and evidence["all-sizes"]["independentRows"]==16,
+                     "Eksik seri kanıtı.")
+                meta = json.loads(checked(d/"review.json", record["reviewMetadataSha256"]))
+                verify_row(job, row, record, evidence["body"], meta, d, proof_rows, master["jobs"][0])
+                prefix = f"{title}/EUR-{size}/"
+                phone.writestr(prefix+"marker.json",raw)
+                paper.writestr(prefix+"marker.json",raw)
+                phone.writestr(prefix+"telefon.pdf",checked(d/"telefon.pdf",record["mobileSha256"]))
+                hashes = {"pastal.pdf":record["pdfSha256"],"kalip.dxf":record["sources"]["kalip.dxf"],
+                          "review.tcad":meta["reviewSha256"]}
+                for i,page in enumerate(record["layouts"],1):
+                    name = f"pastal-{i:02d}.plt"
+                    need(name==page["plt"] and independent["pages"][i-1]["sha256"]==page["pltSha256"],
+                         "Pafta bağı kopuk.")
+                    hashes[name] = page["pltSha256"]
+                for file, stamp in hashes.items():
+                    paper.writestr(prefix+file,checked(d/file,stamp))
+                totals.update(jobs=1, pieces=record["quantity"], sheets=len(record["layouts"]))
+                fit = evidence["fabric-ease"]
+                a = rel(d)
+                if size==36:
+                    checked(d/"pastal.png",record["previewSha256"])
+                    panels.append(f'<figure><img alt="{title} pastalı" src="{a}/pastal.png"><figcaption>{title} · EUR 36 · {record["lengthMm"]} mm</figcaption></figure>')
+                steps = "".join(f'<li><b class="{x["status"]}">{STATUS[x["status"]]}</b><span>{h(x["name"])}<small>{h(x["message"])}</small></span></li>' for x in checks)
+                rows.append(f"""<tr data-model="{kind}" data-size="{size}" data-tcad-sha256="{meta['reviewSha256']}">
+<td>{title}</td><td><strong>{size}</strong></td><td>{tr_num(fit['netClosedWaistMm']/10)}</td><td>{tr_num(fit['netHipMm']/10)}</td>
+<td><details><summary>{status['pass']} geçti · {status['blocked']} eksik · {status['not_run']} yapılmadı</summary><ol>{steps}</ol></details></td>
+<td class="links"><a href="{a}/telefon.pdf">Telefon</a><a href="{a}/pastal.pdf">1:1 PDF</a><a href="{a}/review.tcad">CAD</a><a href="{a}/kalip.dxf">DXF</a></td></tr>""")
+    need(totals["jobs"]==32,"Beklenmeyen örnek sayısı.")
+    write_index(output, archive, photos, kit["commit"], totals, panels, rows)
+
+def write_index(output, archive, photos, commit, totals, panels, rows):
+    page = """<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'">
+<title>Kalıp Atölyesi · Numune dosyaları</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#112338;font:16px/1.48 'Segoe UI',system-ui,sans-serif}
+main{max-width:1180px;margin:auto;padding:36px 4% 70px}header,nav,article,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer{justify-content:space-between;color:#40546a;font-size:14px}header b{letter-spacing:2px;color:#14365e}
+header span{padding:6px 12px;background:#fceccf;border-radius:20px;color:#824806;font-weight:600}
+h1,h2{letter-spacing:-.03em;line-height:1.1}h1{font-size:clamp(35px,5vw,54px);margin:32px 0 10px}h2{margin:34px 0 8px}
+p{max-width:84ch;margin:10px 0 17px;color:#354860}nav{margin:25px 0 28px}a{color:#094dbb;text-underline-offset:3px}
+nav a{background:white;text-decoration:none;padding:11px 17px;border:1px solid #c9d6e7;border-radius:9px;font-weight:600}
+nav a:first-child{background:#174fc9;color:white;border-color:#174fc9}a:focus-visible,summary:focus-visible{outline:3px solid #087c70}
+a:hover{text-decoration:underline}figure{flex:1 1 295px;margin:0;border-radius:16px;padding:12px;background:white;border:1px solid #dee6f1}
+img{width:100%;display:block;border-radius:8px}figcaption{padding:12px 6px 4px;font-weight:600}
+.table{overflow:auto;border-radius:12px;border:1px solid #dbe4f0;background:white}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums;text-align:left}
+th,td{padding:12px 14px;vertical-align:top;border-bottom:1px solid #e5ebf3}th{background:#e9eff7;font-weight:600;white-space:nowrap}
+summary{cursor:pointer;font-weight:600;color:#394d65;white-space:nowrap}.links a{margin-right:14px}.links{white-space:nowrap}
+ol{padding:0;min-width:285px;max-width:490px}li{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid #dae4ea}
+li b{color:#8a4d00;flex:0 0 82px;font-size:12px}li .pass{color:#086457}li .failed{color:#ab1429}li .not_run{color:#475469}
+small{display:block;font-size:13px;color:#42546e;margin-top:3px}footer{margin-top:24px}
+@media(max-width:720px){main{padding-top:18px}table,tbody,tr,td{display:block}thead{display:none}td{border:none;padding:3px 12px}tr{border-bottom:1px solid #d1ddec;padding:12px 0}td:first-child,td:nth-child(2){display:inline-block;font-size:17px}td:nth-child(2):before{content:'EUR '}td:nth-child(3):before{content:'Bitmiş bel (cm)  '}td:nth-child(4):before{content:'Bitmiş basen (cm)  '}summary{white-space:normal}.links{white-space:normal;line-height:2}nav a{flex:auto;text-align:center}}
+</style></head>"""
+    page += f"""<body><main>
+<header><b>MONO DI TREE &nbsp; / &nbsp; KALIP ATÖLYESİ</b><span>Numune · Üretim onayı yok</span></header>
+<h1>Etek ve pantolon kalıpları</h1>
+<p>EUR 32–62 aralığında 16’şar beden. İki seri toplam {totals['jobs']} düzenlenebilir kalıp, {totals['sheets']} pafta ve {totals['pieces']} kesim parçası içeriyor. Her beden ayrı pastallandı.</p>
+<p>Bu sayfanın bağlantıları bu bilgisayardaki çalışma klasörünü kullanır. Telefona yalnızca Telefon.zip dosyasını taşıyın. Windows paketi bu bilgisayarın yerel motorunu kullanır.</p>
+<nav><a href="{rel(archive)}/KalipAtolyesi-YEREL.zip">Windows paketi</a><a href="Telefon.zip">iPhone dosyaları</a><a href="Numune.zip">CAD ve paftalar</a><a href="{rel(photos)}/accept.png">Windows ekranı</a></nav>
+<article>{''.join(panels)}</article>
+<h2>Bedene göre dosyalar</h2>
+<p>Tablodaki bel ve basen, kalıptaki dikiş hattından hesaplanan bitmiş giysi çevreleridir. Ölçü birimi cm. Yatay ve dikey cetvellerin ikisi de kâğıt üzerinde 100 mm ölçülmelidir. Telefon PDF’si ölçekli kesim için kullanılamaz.</p>
+<p>Her satırdaki özeti açarak 13 kontrolün ayrıntılarını okuyun. Kapalı pens dönüşleri, tam montaj, model ayrıntıları, tüm paylar, seri geçişleri ve cihaz kabulünde kanıt eksik. Fiziksel prova yapılmadı.</p>
+<section class="table"><table><thead><tr><th>Model</th><th>EUR</th><th>Bel · cm</th><th>Basen · cm</th><th>Kontrol özeti</th><th>Dosyalar</th></tr></thead><tbody>
+{''.join(rows)}
+</tbody></table></section>
+<h2>Kullanım</h2>
+<p>Windows paketinin tamamını bu bilgisayarda açın. TekstilCAD.Studio.exe ile başlayın. Fotoğrafı seçtikten sonra boyu ve kullanılabilir eni milimetre cinsinden girin. Hazır CAD kopyasını düzenledikten sonra eski pastalı yeniden kullanmayın.</p>
+<p>iPhone’da Telefon.zip dosyasını Dosyalar’da açın. Her model ve beden klasöründe telefon.pdf bulunur. marker.json, uyumlu SwiftUI sürümünde açılabilir. Apple derlemesi ve fiziksel cihaz doğrulaması bekliyor.</p>
+<p>Örnekler dokuma denemeleridir. Etekte ön ortayı kumaş katına yerleştirin. Pantolonda giyenin sol fermuar tarafını kumaş yüzünde doğrulayın. PLT çıktısı deneme dosyasıdır. Plottera iş gönderilmedi.</p>
+<footer>Yerel Windows paketi · {h(commit[:12])}<a href="{rel(photos)}/result.json">Paket kontrol kaydı</a></footer>
+</main></body></html>"""
+    import re
+    for link in re.findall(r'(?:href|src)="([^"]+)"', page):
+        target = (WORK / "index" / link if link.startswith("../") else output / link).resolve()
+        need(target.is_relative_to(WORK) and target.is_file(), "Teslim bağlantısı geçersiz " + link)
+    (output/"BASLA.html").write_text(page, encoding="utf8")
+
+
+def main():
+    cli = argparse.ArgumentParser()
+    for key in ("kit","acceptance","geometry","skirt","pants","out"):
+        cli.add_argument("--"+key, required=True)
+    args = cli.parse_args()
+    out = child(args.out, False)
+    need(out.parent==WORK and not os.path.lexists(out),"Yeni teslim dizini seçin.")
+    with tempfile.TemporaryDirectory(dir=WORK,prefix="handoff-") as tmp:
+        stage = Path(tmp)/"bundle"
+        stage.mkdir()
+        build(args,stage)
+        subprocess.run([sys.executable,"-I","-B",str(Path(__file__).with_name("TestWorkshopHandoff.py")),str(stage)],check=True)
+        stage.rename(out)
+    print(out/"BASLA.html")
+
+
+if __name__ == "__main__":
+    main()
