@@ -133,6 +133,7 @@ $required = @(
     'project-directory-local-fallback', 'replaced-series-review-blocked-originals-restored',
     'reenter-marker-after-cad-36', 'reenter-series-after-cad-38', 'reenter-series-after-cad-36',
     'packaged-photo-default-startup', 'studio-photo-marker-entry', 'photo-size-length-width-sets',
+    'photo-preview-exif-orientation-and-original-digest',
     'photo-zoom-control-wheel-escape', 'photo-ctrl-enter-reopens-selected-page', 'photo-layout-pages-and-overview',
     'mobile-proof-and-full-scale-labels-in-both-themes', 'new-job-preview-export-actions',
     'cancel-tcad-preserves-document-and-marker-36', 'ctrl-s-protects-review-36',

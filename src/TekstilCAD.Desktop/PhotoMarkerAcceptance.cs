@@ -128,6 +128,10 @@ internal static partial class PhotoMarkerAcceptance
             Require(input.Text.Length == 0, "Başlangıçta eski fotoğraf var.");
             report["emptyFields"] = Fields();
             report["emptyScreenshot"] = Snapshot(window, directory, "empty.png");
+            var orientationChecks = new List<object>();
+            report["exifPreview"] = orientationChecks;
+            CheckPhotoOrientation(window, directory, orientationChecks);
+            checks.Add("photo-preview-exif-orientation-and-original-digest");
             input.Text = Path.GetFullPath(photo!);
             sizes.SelectedItem = "36";
             Require(sizes.SelectedItem as string == "36", "EUR 36 listede yok.");
