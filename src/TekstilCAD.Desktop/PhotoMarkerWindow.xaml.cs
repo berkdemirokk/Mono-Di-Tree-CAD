@@ -487,7 +487,9 @@ public partial class PhotoMarkerWindow : Window
                 : $"{Number(WidthMm)} × {result.LengthsMm[index-1]} mm";
             SheetInfo.ToolTip = $"{PageChoice.SelectedItem}   ·   {SheetInfo.Text}   ·   Önizleme ölçeksizdir.";
             string prefix = series.Length > 1 ? $"{series.Length} beden hazır." : "Pastal hazır.";
-            Report(prefix + (result.Model == "elbise" ?
+            Report(prefix + (result.CircleAngleDegrees is int angle ?
+                $" Kloş etek için fotoğraftan önerilen açı {angle}°. Ön eteği kumaş katına yerleştirin." :
+                result.Model == "elbise" ?
                 " Ana kumaş ve astar ayrı paftalarda. Tek kat yerleşim yönünü kesmeden önce kontrol edin." :
                 result.Model == "bluz" ?
                 " Dokuma ve dantel ayrı paftalarda. Bağları verev iplik okuna göre kesin. Yazıcıya gönderilmedi." :

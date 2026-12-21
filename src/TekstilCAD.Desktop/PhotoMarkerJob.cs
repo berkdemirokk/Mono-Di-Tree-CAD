@@ -11,6 +11,7 @@ namespace TekstilCAD.Desktop;
 internal sealed class PhotoMarkerJob
 {
     public required int Size { get; init; }
+    public int? CircleAngleDegrees { get; init; }
     public required string ReviewDigest { get; init; }
     public required string PreviewDigest { get; init; }
     public required IReadOnlyDictionary<string, string> Digests { get; init; }
@@ -41,6 +42,10 @@ internal sealed class PhotoMarkerJob
         Dictionary<string, string> Sources, Layout[] Layouts);
     private sealed record Review(string Status, bool ProductionApproved, string Model, int Size, int Templates,
         int Quantity, string ReviewSha256, Dictionary<string, string> Sha256);
+    private sealed record CircleTrace(string InputSha256);
+    private sealed record CircleInputs(int LengthMm, int ArcDeg);
+    private sealed record CircleDecision(string Kind, int Size, string Unit, int Adopted, CircleInputs Inputs);
+    private sealed record CirclePhoto(CircleTrace Trace, CircleDecision Decision);
     private sealed record Layout(string Plt, string PltSha256, int WidthMm, int LengthMm, JsonElement Pieces, string Material, string PreviewSha256);
 
     private static readonly JsonSerializerOptions Json = new()
@@ -374,7 +379,7 @@ internal sealed class PhotoMarkerJob
     {
         var names = new HashSet<string>(StringComparer.Ordinal)
             { "kalip.json", "kalip.dxf", "kayit.json", "fotograf.json" };
-        if (model is "duzetek" or "olcupantolon") return names;
+        if (model is "duzetek" or "olcupantolon" or "etek") return names;
         if (model is not ("bluz" or "elbise" or "ceket" or "pantolon"))
             throw new InvalidDataException(InvalidResult);
         names.UnionWith(["kalip.pdf", "yontemler.json", "olcu.csv"]);
@@ -427,10 +432,27 @@ internal sealed class PhotoMarkerJob
         // Check the complete set before opening anything named in marker.sources.
         var sources = SourceNames(data.Model);
         if (!sources.SetEquals(report.Sources.Keys)) throw new InvalidDataException(InvalidResult);
+        int? circleAngle = null;
         foreach (string source in sources)
         {
             string hash = report.Sources[source];
-            await VerifyHashAsync(CheckFile(folder, source), hash, token).ConfigureAwait(false);
+            string path = CheckFile(folder, source);
+            if (data.Model == "etek" && source == "fotograf.json")
+            {
+                // Read the proposal from exactly the bytes covered by the job report.
+                byte[] bytes = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
+                if (!string.Equals(Convert.ToHexString(SHA256.HashData(bytes)), hash, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException(InvalidResult);
+                var photo = JsonSerializer.Deserialize<CirclePhoto>(bytes, Json);
+                if (photo?.Decision is not { Kind: "etek", Unit: "derece" } decision ||
+                    decision.Size != data.Size || photo.Trace.InputSha256 != report.PhotoSha256 ||
+                    decision.Inputs.LengthMm != data.LengthMm || decision.Inputs.ArcDeg != decision.Adopted ||
+                    decision.Adopted is < 1 or > 360)
+                    throw new InvalidDataException(InvalidResult);
+                circleAngle = decision.Adopted;
+            }
+            else
+                await VerifyHashAsync(path, hash, token).ConfigureAwait(false);
             digests.Add(source, hash);
         }
         var plots = new string[report.Layouts.Length];
@@ -457,7 +479,7 @@ internal sealed class PhotoMarkerJob
         if (quantity != data.Quantity) throw new InvalidDataException("Pastaldaki toplam kesim adedi iş kaydıyla uyuşmuyor.");
         return new PhotoMarkerJob
         {
-            Size = data.Size, Templates = data.Templates, Quantity = data.Quantity, Model = data.Model, InputMode = data.Mode,
+            Size = data.Size, CircleAngleDegrees = circleAngle, Templates = data.Templates, Quantity = data.Quantity, Model = data.Model, InputMode = data.Mode,
             Input = input, InputDigest = report.PhotoSha256, Digests = digests, PreviewDigest = report.PreviewSha256,
             ReviewDigest = review.ReviewSha256, Folder = folder, Files = files, PlotFiles = plots, LengthsMm = data.LengthsMm,
             WidthMm = data.WidthMm, PageQuantities = report.Layouts.Select(page => page.Pieces.GetArrayLength()).ToArray(),
