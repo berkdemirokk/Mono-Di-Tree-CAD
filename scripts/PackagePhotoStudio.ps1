@@ -64,6 +64,8 @@ try {
         'Sartoria/runtime/dotnet-app/SartoriaBridge.dll','Sartoria/agent-harness/cli_anything/sartoria/marker.py',
         'Sartoria/agent-harness/cli_anything/sartoria/skirt_fold.py',
         'Sartoria/agent-harness/cli_anything/sartoria/trouser_fold.py',
+        'Sartoria/agent-harness/cli_anything/sartoria/registered_blouse.py',
+        'Sartoria/agent-harness/cli_anything/sartoria/registered_quality.py',
         'Sartoria/runtime/python-site/click/__init__.py','Sartoria/runtime/pdf-site/pymupdf/__init__.py') {
         if (!(Test-Path -LiteralPath (Join-Path $app $file) -PathType Leaf)) { throw "Missing $file" }
     }
