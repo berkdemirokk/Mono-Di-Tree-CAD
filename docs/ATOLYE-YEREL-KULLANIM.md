@@ -53,6 +53,8 @@ Tek omuz drapeli elbise ve dantelli bluz tek çalışma olarak açılır. Takım
 
 ## Dosyalar ve iPhone
 
+Tam teslim içindeki **Telefon-katalog.pdf** dosyasını telefona tek başına aktarabilirsiniz. Dosyalar’da açın ve ilk üç dizin sayfasından istediğiniz model ile bedene dokunun. İlgili paftadan sonra aynı işin 13 denetiminin sonuçları gelir. PDF yer imleri de her model ve bedenin ilk paftasına gider.
+
 - PDF aç, mm ölçülü kâğıt paftasını açar. Baskıda %100 gerçek boyut kullanılır. Ölçek sığdırılmaz. Gerçek cihaz ve iki eksenli cetvel ölçümleri ayrıca yapılır. PLT düğmesi yalnızca önizler. Otomatik gönderim yoktur.
 - Telefon PDF düğmesi telefon.pdf dosyasını açar. iPhone Dosyalar uygulamasına güvenli bir yöntemle yalnız bu dosyayı aktarabilirsiniz. İnceleme, yakınlaştırma ve paylaşma içindir. Üretim veya ölçekli kesim için kullanmayın.
 - iPhone uygulamasının ilgili sürümü kuruluysa Klasör içindeki marker.json dosyasını açar. Bu Windows paketi iPhone uygulaması kurmaz.
