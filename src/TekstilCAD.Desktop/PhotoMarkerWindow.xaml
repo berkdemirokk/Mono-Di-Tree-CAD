@@ -55,6 +55,9 @@
        <TextBlock Text="Kâğıt numunesi" Foreground="{DynamicResource Studio.Accent}" FontSize="13" FontWeight="SemiBold"/>
       </StackPanel>
      </Border>
+     <Button x:Name="OpenReference" Style="{StaticResource Soft}" Content="Kayıtlı kalıp" Margin="14,0,0,0" Click="LoadReference"
+             AutomationProperties.Name="Kayıtlı kalıbı CAD’de aç"
+             ToolTip="Kayıtlı özgün bluz, elbise veya takım fotoğrafından EUR 36 kalıbı aç. Modelin kendi boyu kullanılır."/>
      <Button x:Name="Theme" Click="ChangeTheme" Style="{StaticResource Soft}" Width="36" Margin="15,0,0,0" ToolTip="Temayı değiştir" AutomationProperties.Name="Temayı değiştir">
       <TextBlock x:Name="ThemeIcon" Style="{StaticResource Glyph}" Margin="0" Text="&#xE708;"/>
      </Button>
@@ -184,6 +187,7 @@
         </Canvas>
         <TextBlock x:Name="BlankHeading" Text="İlk pastalınızı hazırlayın" FontSize="20" FontWeight="SemiBold" TextAlignment="Center" Margin="0,10,0,7"/>
         <TextBlock x:Name="BlankHint" Text="Bir etek veya pantolon fotoğrafı seçin.&#x0a;Ölçüleri kontrol edip Pastal hazırla’ya basın." TextAlignment="Center" Style="{StaticResource Hint}" FontSize="14" LineHeight="21"/>
+        <StackPanel x:Name="ReferenceActions" Orientation="Horizontal" HorizontalAlignment="Center" Visibility="Collapsed" Margin="0,12,0,0"/>
         <ProgressBar x:Name="Progress" Visibility="Collapsed" Height="4" Margin="24,14,24,0" Foreground="#245AD2"/>
        </StackPanel>
       </Viewbox>

@@ -143,8 +143,67 @@ internal sealed class PhotoMarkerJob
         return folder;
     }
 
+    internal sealed record ReferenceWork(string Folder, string Model, int Size, double LengthMm, int Templates,
+        int Quantity, string Status, string ReviewSha256, bool? ProductionApproved, bool? DeviceSent,
+        bool? PhysicalFit, Dictionary<string,string> Files)
+    {
+        public string Label => Model switch
+        {
+            "elbise" => "Tek omuz elbise", "bluz" => "Dantelli bluz",
+            "ceket" => "Ceket", "pantolon" => "Pantolon", _ => throw new InvalidDataException(InvalidResult)
+        };
+    }
+
+    private sealed record ReferenceBatch(int Schema, string Status, string Match, string Folder, string PhotoSha256,
+        int Size, bool? ProductionApproved, bool? DeviceSent, bool? PhysicalFit, ReferenceWork[] Jobs);
+
+    internal static async Task<ReferenceWork[]> ReferenceAsync(string input, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(300));
+        string folder = NewFolder(36);
+        input = Path.GetFullPath(input);
+        var result = await InvokeAsync(input, folder, [36], 0, 0, 0, timeout.Token, reference:true);
+        var batch = result.Deserialize<ReferenceBatch>(Json);
+        if (batch is not { Schema: 1, Status: "review_only", Match: "exact_sha256", Size: 36,
+                           ProductionApproved: false, DeviceSent: false, PhysicalFit: false } ||
+            !string.Equals(batch.Folder, folder, PathComparison) || batch.Jobs is not { Length: 1 or 2 })
+            throw new InvalidDataException(InvalidResult);
+        CheckFolder(folder);
+        await using var stream = File.OpenRead(CheckFile(folder, "reference.json"));
+        var stored = await JsonSerializer.DeserializeAsync<JsonElement>(stream, Json, timeout.Token);
+        if (!JsonElement.DeepEquals(result, stored)) throw new InvalidDataException(InvalidResult);
+        await VerifyHashAsync(input, batch.PhotoSha256, timeout.Token);
+        string[] names = batch.Jobs.Select(j => j.Model).ToArray();
+        if (names is not (["bluz"] or ["elbise"] or ["ceket","pantolon"]))
+            throw new InvalidDataException("Kayıtlı modelin parça grupları uyuşmuyor.");
+        foreach (var job in batch.Jobs)
+        {
+            if (job is not { Size:36, Status:"review_only", ProductionApproved:false, DeviceSent:false,
+                             PhysicalFit:false, Templates: >0, LengthMm: >0 } || job.Quantity < job.Templates ||
+                !string.Equals(Path.GetDirectoryName(Path.GetFullPath(job.Folder)), folder, PathComparison))
+                throw new InvalidDataException(InvalidResult);
+            CheckFolder(job.Folder);
+            string reviewDir = Path.Combine(job.Folder, "inceleme");
+            CheckFolder(reviewDir);
+            string file = CheckFile(reviewDir, "review.tcad");
+            if (!string.Equals(job.Files.GetValueOrDefault("tcad"), file, PathComparison))
+                throw new InvalidDataException(InvalidResult);
+            await VerifyHashAsync(file, job.ReviewSha256, timeout.Token);
+            await using var metadata = File.OpenRead(CheckFile(reviewDir, "review.json"));
+            var review = await JsonSerializer.DeserializeAsync<Review>(metadata, Json, timeout.Token);
+            if (review is not { Status:"review_only", ProductionApproved:false, Size:36 } ||
+                review.Model != job.Model || review.Templates != job.Templates ||
+                review.Quantity != job.Quantity || review.ReviewSha256 != job.ReviewSha256)
+                throw new InvalidDataException(InvalidResult);
+            await VerifyHashAsync(CheckFile(job.Folder, "kalip.json"), review.Sha256["json"], timeout.Token);
+            await VerifyHashAsync(CheckFile(job.Folder, "kalip.dxf"), review.Sha256["dxf"], timeout.Token);
+        }
+        return batch.Jobs;
+    }
+
     private static async Task<JsonElement> InvokeAsync(string input, string folder, int[] sizes, int length, int width, int sets,
-        CancellationToken token)
+        CancellationToken token, bool reference = false)
     {
         string? root = Environment.GetEnvironmentVariable("SARTORIA_TOOL_ROOT");
         if (string.IsNullOrWhiteSpace(root)) root = Path.Combine(AppContext.BaseDirectory, "Sartoria");
@@ -165,12 +224,15 @@ internal sealed class PhotoMarkerJob
         start.Environment["PYTHONNOUSERSITE"] = "1";
         start.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
         static string Number(int n) => n.ToString(CultureInfo.InvariantCulture);
-        string command = sizes.Length == 1 ? "photo-marker" : "photo-series";
+        string command = reference ? "photo-review" : sizes.Length == 1 ? "photo-marker" : "photo-series";
         foreach (string arg in new[] { "-P", "-B", "-X", "utf8", "-m", "cli_anything.sartoria", "--json", command,
-            input, sizes.Length == 1 ? "--size" : "--sizes", string.Join(",", sizes.Select(Number)),
-            "--length-mm", Number(length), "--width-mm", Number(width),
-            "--sets", Number(sets), "--out", folder })
+            input, sizes.Length == 1 ? "--size" : "--sizes", string.Join(",", sizes.Select(Number)), "--out", folder })
             start.ArgumentList.Add(arg);
+        if (!reference)
+        {
+            foreach (string arg in new[] { "--length-mm", Number(length), "--width-mm", Number(width), "--sets", Number(sets) })
+                start.ArgumentList.Add(arg);
+        }
 
         token.ThrowIfCancellationRequested();
         using var process = Process.Start(start) ?? throw new IOException("Yerel kalıp motoru başlatılamadı.");

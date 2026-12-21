@@ -4,7 +4,8 @@
 param(
     [Parameter(Mandatory)][string]$StudioFolder,
     [Parameter(Mandatory)][string]$Photo,
-    [Parameter(Mandatory)][string]$ReportDirectory
+    [Parameter(Mandatory)][string]$ReportDirectory,
+    [string]$ReferencePhoto
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -54,6 +55,9 @@ foreach ($key in @($start.EnvironmentVariables.Keys)) {
 }
 $start.EnvironmentVariables['SARTORIA_TEST_PHOTO'] = $fixture
 $start.EnvironmentVariables['SARTORIA_TEST_OUTPUT'] = $jobs
+if ($ReferencePhoto) {
+    $start.EnvironmentVariables['SARTORIA_TEST_REFERENCE'] = (Resolve-Path -LiteralPath $ReferencePhoto).Path
+}
 $process = [Diagnostics.Process]::Start($start)
 try {
     if (-not $process.WaitForExit(900000)) {
@@ -69,6 +73,8 @@ if ($exitCode -ne 0 -or $result.ok -ne $true -or $result.productionApproved -ne 
     throw "Packaged verification failed. Inspect $report"
 }
 foreach ($check in @(
+    'project-directory-local-fallback', 'replaced-series-review-blocked-originals-restored',
+    'reenter-marker-after-cad-36', 'reenter-series-after-cad-38', 'reenter-series-after-cad-36',
     'packaged-photo-default-startup', 'studio-photo-marker-entry', 'photo-size-length-width-sets',
     'mobile-proof-and-full-scale-labels-in-both-themes', 'new-job-preview-export-actions',
     'cancel-tcad-preserves-document-and-marker-36', 'ctrl-s-protects-review-36',
@@ -78,6 +84,9 @@ foreach ($check in @(
     'missing-photo-no-stale-actions', 'failed-job-no-stale-actions'
 )) {
     Assert-StudioEvidence ($result.checks -ccontains $check) "Missing verification step $check"
+}
+if ($ReferencePhoto) {
+    Assert-StudioEvidence ($result.checks -ccontains 'registered-blouse-opens-editable-cut-and-net') 'Missing registered blouse verification.'
 }
 $fields = $result.resultFields
 Assert-StudioEvidence ($fields.photo -eq $fixture -and $fields.size -eq '36' -and $fields.lengthMm -eq '1080' -and

@@ -8,6 +8,12 @@
 4. Her bedeni ayrı seçerek paftaları ve 13 kontrolü inceleyin. Tasarım, kumaş yönü, kat, ayna, fermuar tarafı, adet ve gerçek kumaş kontrolü açık kalabilir. Eksik kontrol başarı sayılmaz.
 5. CAD’de aç seçeneği düzenlenebilir kalıbı yeni çalışma olarak getirir. Ctrl+S ile ayrı bir ad seçin. Belgeler klasörü buluta yönlendirilmişse yerel Projects klasörü önerilir. CAD’deki değişiklikler daha önce üretilmiş PDF, DXF, telefon ve PLT dosyalarını güncellemez.
 
+## Kayıtlı kalıp
+
+Kayıtlı kalıp düğmesi yerel arşive bağlanmış üç özgün fotoğrafı tanır. EUR 36 seçin ve ek bedenleri boş bırakın. Özgün dosyayı seçip Kayıtlı kalıp düğmesine basın. Bu yolda ürünün kendi kayıtlı boyu kullanılır. Dosyayı yeniden kaydetmek, kırpmak veya mesajlaşma uygulamasında sıkıştırmak eşleşmeyi bozabilir.
+
+Tek omuz drapeli elbise ve dantelli bluz tek çalışma olarak açılır. Takım için ceket ile pantolon birlikte hazırlanır. İlgili kalıbı düğmesinden açın. Bunlar ayrı düzenlenebilir numune kalıplarıdır. Bu komut otomatik kumaş pastalı oluşturmaz.
+
 ## Dosyalar ve iPhone
 
 - PDF aç, mm ölçülü kâğıt paftasını açar. Baskıda %100 gerçek boyut kullanılır. Ölçek sığdırılmaz. Gerçek cihaz ve iki eksenli cetvel ölçümleri ayrıca yapılır. PLT düğmesi yalnızca önizler. Otomatik gönderim yoktur.

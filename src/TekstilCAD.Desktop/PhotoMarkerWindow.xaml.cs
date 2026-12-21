@@ -78,6 +78,8 @@ public partial class PhotoMarkerWindow : Window
         revision++;
         job = null;
         series = [];
+        ReferenceActions.Children.Clear();
+        ReferenceActions.Visibility = Visibility.Collapsed;
         ResultSize.ItemsSource = null;
         ResultSize.Visibility = Quality.Visibility = Visibility.Collapsed;
         Preview.Source = null;
@@ -94,7 +96,7 @@ public partial class PhotoMarkerWindow : Window
 
     private void SetBusy(bool running)
     {
-        Settings.IsEnabled = Browse.IsEnabled = DropArea.IsEnabled = !running;
+        OpenReference.IsEnabled = Settings.IsEnabled = Browse.IsEnabled = DropArea.IsEnabled = !running;
         Progress.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
         Progress.IsIndeterminate = running;
         Generate.IsEnabled = !running;
@@ -200,6 +202,86 @@ public partial class PhotoMarkerWindow : Window
 
     private static int Number(TextBox box) =>
         int.TryParse(box.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : -1;
+
+    private async void LoadReference(object sender, RoutedEventArgs e)
+    {
+        if (pending != null || rechecking) return;
+        InvalidateResult();
+        string input = PhotoPath.Text;
+        if (!Local(input) || !File.Exists(input))
+        {
+            Report("Özgün bluz, tek omuz elbise veya takım fotoğrafını seçin.", true);
+            return;
+        }
+        if (EurSize.SelectedItem as string != "36" || !string.IsNullOrWhiteSpace(ExtraSizes.Text))
+        {
+            Report("Kayıtlı tasarımlar yalnız EUR 36 için doğrulandı. Ek beden alanını boş bırakın.", true);
+            return;
+        }
+
+        int request = revision;
+        using var cancellation = pending = new CancellationTokenSource();
+        SetBusy(true);
+        BlankHeading.Text = "Kayıtlı kalıp aranıyor";
+        BlankHint.Text = "Özgün fotoğraf ve modelin kendi ölçüleri denetleniyor.";
+        try
+        {
+            var copies = await PhotoMarkerJob.ReferenceAsync(input, cancellation.Token);
+            if (closed || request != revision) return;
+            cancellation.Token.ThrowIfCancellationRequested();
+            Summary.Text = "Kayıtlı kalıp   ·   EUR 36   ·   Düzenlenebilir kopya";
+            BlankHeading.Text = copies.Length == 1 ? copies[0].Label : "Ceket ve pantolon";
+            BlankHint.Text = string.Join("\n", copies.Select(c =>
+                $"{c.Label}   ·   {c.LengthMm} mm   ·   {c.Templates} şablon   ·   {c.Quantity} kesim"));
+            SheetInfo.Text = "Modelin kayıtlı boyu kullanıldı.";
+            foreach (var item in copies)
+            {
+                var open = new Button
+                {
+                    Style = (Style)FindResource("Soft"), Content = item.Label + " aç",
+                    Margin = new Thickness(4), MinHeight = 40
+                };
+                open.Click += async (_, _) => await OpenReferenceCopy(item);
+                ReferenceActions.Children.Add(open);
+            }
+            ReferenceActions.Visibility = Visibility.Visible;
+            Report("Kayıtlı kalıp hazır. CAD’de açılan kopyayı ayrı bir adla kaydedin.");
+            if (copies.Length == 1) await OpenReferenceCopy(copies[0]);
+        }
+        catch (Exception ex)
+        {
+            if (closed || request != revision) return;
+            InvalidateResult();
+            BlankHeading.Text = "Kayıtlı kalıp açılamadı";
+            BlankHint.Text = "Doğru model için yalnız özgün EUR 36 fotoğrafı kullanılır.";
+            Report(ex switch
+            {
+                OperationCanceledException when cancellation.IsCancellationRequested => "İşlem iptal edildi.",
+                OperationCanceledException => "Kalıp motorunun süre sınırı aşıldı.",
+                InvalidDataException or IOException => ex.Message,
+                _ => "Kayıtlı kalıp doğrulanamadı. Dosyaları ve yerel kurulumu kontrol edin."
+            }, true);
+        }
+        finally
+        {
+            pending = null;
+            if (!closed) SetBusy(false);
+        }
+    }
+
+    private async Task OpenReferenceCopy(PhotoMarkerJob.ReferenceWork copy)
+    {
+        if (closed || !ReferenceActions.IsEnabled) return;
+        ReferenceActions.IsEnabled = false;
+        try
+        {
+            if (!studio.PhotoMarkerVerification) Hide();
+            bool opened = await studio.OpenMarkerCopyAsync(copy.Files["tcad"], copy.ReviewSha256);
+            if (!opened && !studio.PhotoMarkerVerification && !closed && !studio.WindowIsClosingForMarker)
+                Show();
+        }
+        finally { ReferenceActions.IsEnabled = true; }
+    }
 
     private async void GenerateNow(object sender, RoutedEventArgs e)
     {
