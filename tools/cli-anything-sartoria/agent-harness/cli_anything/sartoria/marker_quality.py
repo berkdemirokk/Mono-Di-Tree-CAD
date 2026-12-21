@@ -452,6 +452,8 @@ def _seams(pattern, evidence):
     from .seam_v_notches import measure as measure_v_notches
     measure_v_notches(pattern, pieces, front, back, evidence)
     rows = pattern["sewnSegments"]["trouser"] if trousers else []
+    if not trousers:
+        evidence["skirtSideTargets"] = []
     count = paired = 0
     worst = 0.
     for key, start, end in ([("side","BEL","PACA"),("inseam","AG-UCU","PACA")] if trousers
@@ -486,7 +488,17 @@ def _seams(pattern, evidence):
                 _check(row["size"] == pattern["size"] and max(abs(da-row["lengthAmm"]),abs(db-row["lengthBmm"])) <= tol,
                        f"{left} ve {right} arasındaki NET uzunluğu kaynaktan farklı.")
             else:
-                tol = _tolerance(pattern, ("Belden basene ön ve arka","Basenden etek ucuna ön ve arka")[i])
+                name = ("Belden basene ön ve arka", "Basenden etek ucuna ön ve arka")[i]
+                refs = [c for c in pattern["checks"] if c["name"] == name]
+                _need(len(refs) == 1 and all(refs[0].get(k) is not None for k in ("target", "tolerance")),
+                      f"{name} için tekil hedef ve tolerans gerekli.")
+                target, tol = refs[0]["target"], refs[0]["tolerance"]
+                _check(all(type(n) in (int, float) and math.isfinite(n) for n in (target, tol))
+                       and target > 0 and tol >= 0, f"{name} hedefi veya toleransı geçersiz.")
+                evidence["skirtSideTargets"].append(dict(
+                    size=pattern["size"], edge=key, start=left, end=right, sourceCheck=name,
+                    frontPiece=front, backPiece=back, frontMm=da, backMm=db, targetMm=target,
+                    frontResidualMm=da-target, backResidualMm=db-target, toleranceMm=tol))
                 planned = 0
             error = abs(da-db-planned)
             _check(error <= tol, f"{left} ile {right} dikiş farkı toleransı aşıyor.")
@@ -495,6 +507,10 @@ def _seams(pattern, evidence):
     evidence.update(segments=count, pairedNotches=paired, maxResidualMm=worst)
     _need(count == (7 if trousers else 2), "Dikiş aralıkları eksik.")
     if not trousers:
+        for segment in evidence["skirtSideTargets"]:
+            _check(max(abs(segment["frontResidualMm"]), abs(segment["backResidualMm"])) <= segment["toleranceMm"],
+                   f"{segment['start']}–{segment['end']}: D01 {segment['frontMm']:.3f} mm, "
+                   f"D02 {segment['backMm']:.3f} mm, kaynak hedefi {segment['targetMm']:.3f} mm.")
         evidence["skirtAssembly"] = _skirt_assembly(pattern, pieces)
         return "blocked", "Yan dikiş, kemerin dört bel aralığı, üç katlı çıt çifti ve arka orta eşleşti. Dikim provası açık."
     from .trouser_assembly import measure
