@@ -52,6 +52,30 @@ def split_leg(piece, tip, fractions):
     piece["corners"] = [j if j <= tip else j+len(points) for j in piece["corners"]]
 
 
+def move_hip_to_vertex_57(piece, mark, i):
+    """Move the complete V from NET vertex 55 to 57 on the released skirt."""
+    path = next(e["points"] for e in piece["edges"] if e["id"] == "yan")
+    net = [complex(*p) for p in path]
+    cut = [complex(*p) for p in piece["cut"]]
+    old = complex(*mark["center"])
+    # The next two uncut mitres are still present in the original ring.
+    before, center, after = cut[i+2:i+5]
+    if min(abs(before-center), abs(after-center)) < 1.35:
+        raise AssertionError("Missing uncut shoulder witnesses")
+    a = center + 1.25*(before-center)/abs(before-center)
+    b = center + 1.25*(after-center)/abs(after-center)
+    tip = center + 3.2*(net[57]-center)/abs(net[57]-center)
+    cut[i-1:i+4] = [old, before, a, tip, b]
+    piece["cut"] = [[p.real, p.imag] for p in cut]
+    piece["cutAreaMm2"] = abs(sum((a.conjugate()*b).imag for a, b in zip(cut, cut[1:]))) / 2
+    piece["corners"] = [j+2 if i-1 <= j <= i+1 else j for j in piece["corners"]]
+    lengths = [abs(b-a) for a, b in zip(net, net[1:])]
+    station = sum(lengths[:57])
+    mark.update(netXY=path[57].copy(), netStationMm=station, s=station/sum(lengths),
+                center=[center.real, center.imag], tip=[tip.real, tip.imag],
+                cutStationMm=mark["cutStationMm"] + abs(before-old) + abs(center-before))
+
+
 def distort(piece, mark, i, variant):
     cut = [complex(*p) for p in piece["cut"]]
     center = complex(*mark["center"])
@@ -171,6 +195,26 @@ class SeamVNotchTests(unittest.TestCase):
                 piece, _, i = locate(changed, "M01", "side", "YAN-DIZ")
                 split_leg(piece, i, [0.5, second])
                 self.assert_seam_failure(changed)
+
+    def test_matching_moved_hip_notches_still_miss_the_original_seam_targets(self):
+        pattern = next(p for p, _, _ in self.sources() if p["kind"] == "duzetek")
+        targets = [next(r for r in pattern["checks"] if r["name"] == name)
+                   for name in ("Belden basene ön ve arka", "Basenden etek ucuna ön ve arka")]
+        moved = []
+        for code in ("D01", "D02"):
+            piece, mark, i = locate(pattern, code, "yan", "BASEN")
+            path = next(e["points"] for e in piece["edges"] if e["id"] == "yan")
+            self.assertLess(math.dist(path[55], mark["netXY"]), 1e-6)
+            lengths = [math.dist(a, b) for a, b in zip(path, path[1:])]
+            for target, length in zip(targets, (sum(lengths[:55]), sum(lengths[55:]))):
+                self.assertAlmostEqual(length, target["target"], delta=target["tolerance"])
+            move_hip_to_vertex_57(piece, mark, i)
+            moved.append((sum(lengths[:57]), sum(lengths[57:])))
+            for target, length in zip(targets, moved[-1]):
+                self.assertGreater(abs(length-target["target"]), target["tolerance"])
+        for front, back in zip(*moved):
+            self.assertAlmostEqual(front, back, delta=1e-8)
+        self.assert_seam_failure(pattern)
 
     def test_invalid_v_is_failed_even_with_unchanged_net_pairs(self):
         for pattern, codes, edges in self.sources():
