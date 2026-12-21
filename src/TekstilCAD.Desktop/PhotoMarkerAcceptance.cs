@@ -152,7 +152,11 @@ internal static partial class PhotoMarkerAcceptance
             report["pngExifPreview"] = pngChecks;
             CheckPhotoOrientation(window, directory, pngChecks, png: true);
             checks.Add("photo-preview-png-exif-orientation-and-original-digest");
+            report["previewReplacement"] = CheckPreviewReplacement(window, directory, output);
+            CheckActions(false);
+            checks.Add("pending-photo-replaced-no-stale-preview-or-digest");
             input.Text = Path.GetFullPath(photo!);
+            WaitForPhotoPreview(window);
             sizes.SelectedItem = "36";
             Require(sizes.SelectedItem as string == "36", "EUR 36 listede yok.");
             length.Text = "1080";
@@ -344,6 +348,7 @@ internal static partial class PhotoMarkerAcceptance
             void ImportPhoneFile(string path)
             {
                 window.ImportPhotoFile(path);
+                WaitForPhotoPreview(window);
                 window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
                 CheckActions(false);
                 Require(resultSize.Items.Count == 0 && !Find<Button>(window, "Zoom").IsEnabled &&
@@ -354,6 +359,7 @@ internal static partial class PhotoMarkerAcceptance
             void RejectPhoneFile(string reason, Dictionary<string, object>? invalid)
             {
                 input.Text = Path.GetFullPath(photo!);
+                WaitForPhotoPreview(window);
                 Require(phoneImage.Source != null, "Ret kontrolünden önce örnek fotoğraf yüklenemedi.");
                 if (invalid != null) File.WriteAllBytes(requestPath, JsonSerializer.SerializeToUtf8Bytes(invalid));
                 ImportPhoneFile(invalid == null ? Path.Combine(jobs[0], "marker.json") : requestPath);
@@ -567,6 +573,7 @@ internal static partial class PhotoMarkerAcceptance
             checks.Add("series-invalid-extra-no-output");
             extra.Clear();
             input.Clear();
+            WaitForPhotoPreview(window);
             CheckActions(false);
             checks.Add("missing-photo-no-stale-actions");
 
@@ -575,6 +582,9 @@ internal static partial class PhotoMarkerAcceptance
             try
             {
                 input.Text = brokenPhoto;
+                WaitForPhotoPreview(window);
+                Require(phoneImage.Source == null && !string.IsNullOrWhiteSpace(status.Text),
+                    "Bozuk dosyanın önizlemesinde eski fotoğraf kaldı veya hata görünmüyor.");
                 Generate();
                 CheckActions(false);
                 Require(status.Text != (string)report["status"] && summary.Text != (string)report["summary"],
@@ -608,6 +618,7 @@ internal static partial class PhotoMarkerAcceptance
                 }
 
                 window.ImportPhotoFile(Path.GetFullPath(reference));
+                WaitForPhotoPreview(window);
                 sizes.SelectedItem = "36";
                 Layout(window, 1200, 800);
                 CheckNoPastal();
@@ -699,6 +710,7 @@ internal static partial class PhotoMarkerAcceptance
                     StringComparison.OrdinalIgnoreCase), "Kayıtlı tek omuz elbise fotoğrafı gerekli.");
                 var beforeDress = Directory.GetDirectories(output).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 window.ImportPhotoFile(source);
+                WaitForPhotoPreview(window);
                 sizes.SelectedItem = "36";
                 extra.Clear();
                 length.Text = "1100";
@@ -753,6 +765,7 @@ internal static partial class PhotoMarkerAcceptance
                 var completed = Directory.GetFileSystemEntries(output).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 var protectedFiles = new List<ProjectFileVersion>();
                 window.ImportPhotoFile(source);
+                WaitForPhotoPreview(window);
                 sizes.SelectedItem = "36";
                 extra.Clear();
                 width.Text = "1500";
@@ -876,6 +889,7 @@ internal static partial class PhotoMarkerAcceptance
                 SuitJob(0, "ceket", 620, 12, 21, 35);
                 SuitJob(1, "pantolon", 1120, 3, 5, 18);
                 window.ImportPhotoFile(Path.GetFullPath(photo!));
+                WaitForPhotoPreview(window);
                 Layout(window, 1200, 800);
                 NoSuitResult();
                 Require(options.Visibility == Visibility.Collapsed && Equals(beforePhoto, ProjectStorage.CaptureVersion(source)) &&

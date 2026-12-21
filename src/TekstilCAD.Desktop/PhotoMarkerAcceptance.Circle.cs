@@ -17,6 +17,7 @@ internal static partial class PhotoMarkerAcceptance
         Require(string.Equals(ProjectStorage.CaptureVersion(photo).Sha256, digest, StringComparison.OrdinalIgnoreCase),
             "2005 kloş etek fotoğrafı bekleniyordu.");
         window.ImportPhotoFile(photo);
+        WaitForPhotoPreview(window);
         Find<ComboBox>(window, "EurSize").SelectedItem = "36";
         Find<TextBox>(window, "ExtraSizes").Text = "38";
         Find<TextBox>(window, "LengthMm").Text = "680";

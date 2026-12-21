@@ -45,6 +45,7 @@ internal static partial class PhotoMarkerAcceptance
             string original = Convert.ToHexStringLower(SHA256.HashData(bytes));
             using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write)) stream.Write(bytes);
             window.ImportPhotoFile(path);
+            WaitForPhotoPreview(window);
             var bitmap = image.Source as BitmapSource
                 ?? throw new InvalidOperationException($"{name} EXIF {orientation} önizlemesi okunamadı.");
             var converted = new FormatConvertedBitmap(bitmap, PixelFormats.Bgra32, null, 0);
@@ -77,6 +78,7 @@ internal static partial class PhotoMarkerAcceptance
             Require(sameFile && sameDigest, $"{name} EXIF {orientation} özgün dosyası veya iş girdisinin özeti değişti.");
         }
         window.ImportPhotoFile("");
+        WaitForPhotoPreview(window);
         Require(image.Source == null && input.Text.Length == 0, "Yön denemesi fotoğraf seçimini temizlemedi.");
     }
 

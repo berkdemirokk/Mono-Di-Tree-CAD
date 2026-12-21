@@ -212,6 +212,7 @@ $required = @(
     'packaged-photo-default-startup', 'studio-photo-marker-entry', 'photo-size-length-width-sets',
     'photo-preview-exif-orientation-and-original-digest',
     'photo-preview-png-exif-orientation-and-original-digest',
+    'pending-photo-replaced-no-stale-preview-or-digest',
     'photo-zoom-control-wheel-escape', 'photo-ctrl-enter-reopens-selected-page', 'photo-layout-pages-and-overview',
     'mobile-proof-and-full-scale-labels-in-both-themes', 'new-job-preview-export-actions',
     'cancel-tcad-preserves-document-and-marker-36', 'ctrl-s-protects-review-36',
@@ -292,6 +293,10 @@ for ($i = 0; $i -lt $pngTags.Count; $i++) {
         $row.originalUnchanged -eq $true -and $row.sourceDigestMatches -eq $true -and
         $row.sha256 -eq (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash) "PNG EXIF $tag mismatch in $file"
 }
+$replacement = $result.previewReplacement
+Assert-StudioEvidence ($replacement.file -ceq 'test-19.png' -and
+    $replacement.sha256 -eq $result.pngExifPreview[19].sha256 -and $replacement.previousTaskCompleted -eq $true -and
+    $replacement.oldPreviewCleared -eq $true -and $replacement.noJobStarted -eq $true) 'A superseded photo selection changed the active request.'
 $fields = $result.resultFields
 Assert-StudioEvidence ($fields.photo -eq $fixture -and $fields.size -eq '36' -and $fields.lengthMm -eq '1080' -and
     $fields.widthMm -eq '1500' -and $fields.sets -eq '1') 'Unexpected fixture or desktop measurements.'

@@ -100,6 +100,7 @@ internal static partial class PhotoMarkerAcceptance
         {
             Layout(probe, 1200, 800);
             probe.ImportPhotoFile(Find<TextBox>(window, "PhotoPath").Text);
+            WaitForPhotoPreview(probe);
             jobsField.SetValue(probe, jobs);
             var choice = Find<ComboBox>(probe, "ResultSize");
             choice.ItemsSource = jobs.Select(j => j.Size.ToString()).ToArray();
@@ -113,6 +114,7 @@ internal static partial class PhotoMarkerAcceptance
             var pending = Start(probe, unknown);
             string replacement = Path.Combine(directory, "exif", "test-0.jpg");
             probe.ImportPhotoFile(replacement);
+            WaitForPhotoPreview(probe);
             try { Finish(pending); }
             catch (OperationCanceledException) { /* A changed photo may cancel the original process. */ }
             Require(Find<TextBox>(probe, "PhotoPath").Text == replacement && choice.Items.Count == 0 &&
