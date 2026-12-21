@@ -39,7 +39,7 @@ def show(cmd, data):
         for row in data["checks"]:
             print(f"  {row['size']}   {row['check']:24}  {row['status']}")
         print("Fiziksel prova ve üretim onayı ayrıdır.")
-    elif cmd in ("photo-series", "photo-marker"):
+    elif cmd in ("photo-series", "photo-marker", "photo-review"):
         for job in data.get("jobs", [data]):
             print(f"EUR {job['size']}  ·  {job['quantity']} parça  ·  {job['folder']}")
         print("Kâğıt numunesi. Plottera gönderilmedi.")
@@ -204,6 +204,17 @@ def sample(ctx,model,sizes,values):
     """Mevcut Atölye motoruyla yeni klasöre numune oluştur. Baskı yapmaz."""
     from .atolye import sample as draw
     result(ctx,draw(api.WORKSPACE,model,list(sizes),list(values)))
+
+
+@cli.command("photo-review")
+@click.argument("photo", type=click.Path(path_type=Path))
+@click.option("--size", type=click.IntRange(32,62), required=True)
+@click.option("--out", type=click.Path(path_type=Path), required=True)
+@click.pass_context
+def photo_review(ctx, photo, size, out):
+    """Kayıtlı referansın EUR 36 kalıbını yerel CAD incelemesi için oluştur."""
+    from .reference_photo import run_reference
+    result(ctx, run_reference(photo, size, out))
 
 
 @cli.command("photo-series")
