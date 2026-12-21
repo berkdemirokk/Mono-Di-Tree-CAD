@@ -11,6 +11,7 @@ namespace TekstilCAD.Desktop;
 internal sealed class PhotoMarkerJob
 {
     public required int Size { get; init; }
+    public required string ReviewDigest { get; init; }
     public required int Templates { get; init; }
     public required int Quantity { get; init; }
     public required string Model { get; init; }
@@ -28,7 +29,7 @@ internal sealed class PhotoMarkerJob
         Dictionary<string, string> Files, string[] PlotFiles, int[] LengthsMm);
     private sealed record Report(int Schema, string Status, int Size, int LengthMm, int WidthMm, int Sets,
         string Model, string InputMode, int Templates, int Quantity, bool? ProductionApproved, bool? DeviceSent,
-        bool? PhysicalFit, string PhotoSha256, string PdfSha256, Dictionary<string, string> Sources, Layout[] Layouts);
+        bool? PhysicalFit, string PhotoSha256, string PdfSha256, string MobileSha256, Dictionary<string, string> Sources, Layout[] Layouts);
     private sealed record Review(string Status, bool ProductionApproved, string Model, int Size, int Templates,
         int Quantity, string ReviewSha256);
     private sealed record Layout(string Plt, string PltSha256, int WidthMm, int LengthMm, JsonElement Pieces);
@@ -233,6 +234,7 @@ internal sealed class PhotoMarkerJob
                 ? CheckFile(folder, name) : throw new InvalidDataException(InvalidResult);
         var files = new Dictionary<string, string>
         {
+            ["mobile"] = Artifact("mobile", "telefon.pdf"),
             ["pdf"] = Artifact("pdf", "pastal.pdf"), ["dxf"] = Artifact("dxf", "kalip.dxf"),
             ["tcad"] = Artifact("tcad", "review.tcad"), ["preview"] = Artifact("preview", "pastal.png"),
             ["plt"] = Artifact("plt", "pastal-01.plt")
@@ -250,6 +252,7 @@ internal sealed class PhotoMarkerJob
             review.Size != data.Size || review.Templates != data.Templates || review.Quantity != data.Quantity / data.Sets)
             throw new InvalidDataException(InvalidResult);
         await VerifyHashAsync(input, report.PhotoSha256, token).ConfigureAwait(false);
+        await VerifyHashAsync(files["mobile"], report.MobileSha256, token).ConfigureAwait(false);
         await VerifyHashAsync(files["pdf"], report.PdfSha256, token).ConfigureAwait(false);
         await VerifyHashAsync(files["tcad"], review.ReviewSha256, token).ConfigureAwait(false);
         foreach (string source in new[] { "kalip.json", "kalip.dxf", "kayit.json", "fotograf.json" })
@@ -275,7 +278,7 @@ internal sealed class PhotoMarkerJob
         return new PhotoMarkerJob
         {
             Size = data.Size, Templates = data.Templates, Quantity = data.Quantity, Model = data.Model, InputMode = data.Mode,
-            Folder = folder, Files = files, PlotFiles = plots, LengthsMm = data.LengthsMm
+            ReviewDigest = review.ReviewSha256, Folder = folder, Files = files, PlotFiles = plots, LengthsMm = data.LengthsMm
         };
     }
 

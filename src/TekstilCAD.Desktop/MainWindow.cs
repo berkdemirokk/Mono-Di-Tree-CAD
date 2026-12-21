@@ -2146,9 +2146,15 @@ public partial class MainWindow : Window
         generation==projectOpenGeneration && !windowClosed && !recoveryClosing && !recoveryRestoreIncomplete &&
         !DxfImportRunning && !dxfReviewActive && !ExportRunning && projectEpoch==epoch && DxfStampMatches(stamp);
 
-    internal async Task OpenProjectFileAsync(string path)
+    internal Task OpenProjectFileAsync(string path) => OpenProjectCoreAsync(path, null);
+
+    // Reviewed templates are an immutable part of the marker. Open an untitled
+    // working document, using the same discard and conflict guards as File > Open.
+    internal Task<bool> OpenMarkerCopyAsync(string path, string sha256) => OpenProjectCoreAsync(path, sha256);
+
+    private async Task<bool> OpenProjectCoreAsync(string path, string? reviewHash)
     {
-        if(projectOpenRunning || windowClosed || recoveryClosing)return;
+        if(projectOpenRunning || windowClosed || recoveryClosing)return false;
         projectOpenRunning=true;
         using var cancellation=new CancellationTokenSource();
         projectOpenCancellation=cancellation;
@@ -2158,18 +2164,18 @@ public partial class MainWindow : Window
         try
         {
             var loaded=await Task.Run(()=> { ProjectOpenTokenForVerification?.Invoke(cancellation.Token);BeforeProjectReadForVerification?.Invoke();return ProjectStorage.LoadWithVersion(path,cancellation.Token); });
-            if(generation!=projectOpenGeneration || windowClosed || recoveryClosing)return;
-            if(BlockForDxfImport() || BlockForExport() || BlockForActiveDrag() || BlockForLargeVertexValidation())return;
+            if(generation!=projectOpenGeneration || windowClosed || recoveryClosing)return false;
+            if(BlockForDxfImport() || BlockForExport() || BlockForActiveDrag() || BlockForLargeVertexValidation())return false;
             if(recoveryRestoreIncomplete || dxfReviewActive)
-            { SetStatus("Proje açılmadı · Önce devam eden kurtarma veya DXF incelemesini tamamlayın.");return; }
+            { SetStatus("Proje açılmadı · Önce devam eden kurtarma veya DXF incelemesini tamamlayın.");return false; }
             var epoch=projectEpoch;
             var stamp=CaptureDxfPreparationStamp();
             if(canvas.HasPendingDrawing)
             {
                 var accepted=ConfirmOpenDrawingForVerification?.Invoke() ?? ConfirmDiscardPendingDrawing("Bu işlem sürdürülürse");
-                if(!accepted) { SetStatus("Proje açma iptal edildi · Mevcut çalışma korundu.");return; }
+                if(!accepted) { SetStatus("Proje açma iptal edildi · Mevcut çalışma korundu.");return false; }
                 if(!OpenApprovalStillValid(stamp,epoch,generation))
-                { if(generation==projectOpenGeneration && !windowClosed && !recoveryClosing)SetStatus("Çalışma değişti · Proje açılmadı. Yeniden deneyin.");return; }
+                { if(generation==projectOpenGeneration && !windowClosed && !recoveryClosing)SetStatus("Çalışma değişti · Proje açılmadı. Yeniden deneyin.");return false; }
             }
             if(HasUnsavedDocumentWork)
             {
@@ -2184,22 +2190,30 @@ public partial class MainWindow : Window
                 }
                 // Saving can apply drafts and change the document. Require a fresh
                 // open rather than extending approval to an altered state.
-                if(saved) { if(!windowClosed)SetStatus("Çalışma kaydedildi. Projeyi açmak için yeniden seçin.");return; }
-                if(!accepted) { SetStatus("Proje açma iptal edildi · Mevcut çalışma korundu.");return; }
+                if(saved) { if(!windowClosed)SetStatus("Çalışma kaydedildi. Projeyi açmak için yeniden seçin.");return false; }
+                if(!accepted) { SetStatus("Proje açma iptal edildi · Mevcut çalışma korundu.");return false; }
                 if(!OpenApprovalStillValid(stamp,epoch,generation))
-                { if(generation==projectOpenGeneration && !windowClosed && !recoveryClosing)SetStatus("Çalışma değişti · Proje açılmadı. Yeniden deneyin.");return; }
+                { if(generation==projectOpenGeneration && !windowClosed && !recoveryClosing)SetStatus("Çalışma değişti · Proje açılmadı. Yeniden deneyin.");return false; }
             }
             if(!OpenApprovalStillValid(stamp,epoch,generation))
-            { if(generation==projectOpenGeneration && !windowClosed && !recoveryClosing)SetStatus("Çalışma değişti · Proje açılmadı. Yeniden deneyin.");return; }
+            { if(generation==projectOpenGeneration && !windowClosed && !recoveryClosing)SetStatus("Çalışma değişti · Proje açılmadı. Yeniden deneyin.");return false; }
             // The prompt may have been open while another application changed
             // the source. Compare the same byte-based version before replacing
             // the workspace; this narrows, but cannot eliminate, later races.
             var currentVersion=await Task.Run(()=>ProjectStorage.CaptureVersion(loaded.Version.FullPath,cancellation.Token));
             if(!OpenApprovalStillValid(stamp,epoch,generation))
-            { if(generation==projectOpenGeneration && !windowClosed && !recoveryClosing)SetStatus("Çalışma değişti · Proje açılmadı. Yeniden deneyin.");return; }
+            { if(generation==projectOpenGeneration && !windowClosed && !recoveryClosing)SetStatus("Çalışma değişti · Proje açılmadı. Yeniden deneyin.");return false; }
             if(!Equals(currentVersion,loaded.Version))
-            { SetStatus("Kaynak dosya okunduktan sonra değişti veya kaldırıldı · Proje açılmadı. Dosyayı yeniden seçin.");return; }
-            ApplyOpenedProject(loaded);
+            { SetStatus("Kaynak dosya okunduktan sonra değişti veya kaldırıldı · Proje açılmadı. Dosyayı yeniden seçin.");return false; }
+            if(reviewHash is null) ApplyOpenedProject(loaded);
+            else
+            {
+                if(!string.Equals(loaded.Version.Sha256, reviewHash, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Kalıp dosyası değişti. Pastalı yeniden hazırlayın.");
+                LoadDocumentCore(loaded.Project, true, null, openingProject:true);
+                SetStatus("Kalıp kopyası açıldı · Düzenlediğiniz çalışmayı yeni bir adla kaydedin.");
+            }
+            return true;
         }
         catch(OperationCanceledException) when(cancellation.IsCancellationRequested) { }
         catch(Exception ex) when(ex is not OutOfMemoryException and not StackOverflowException and not AccessViolationException)
@@ -2217,6 +2231,7 @@ public partial class MainWindow : Window
             projectOpenRunning=false;
             if(projectOpenCancel is not null)projectOpenCancel.Visibility=Visibility.Collapsed;
         }
+        return false;
     }
     // Called only after the user has approved replacement of the current work.
     // Parsing and validation occur before changing the live document.

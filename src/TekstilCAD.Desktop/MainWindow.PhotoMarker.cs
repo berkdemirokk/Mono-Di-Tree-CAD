@@ -7,6 +7,7 @@ namespace TekstilCAD.Desktop;
 
 public partial class MainWindow
 {
+    internal bool WindowIsClosingForMarker => windowClosed || recoveryClosing;
     internal bool PhotoMarkerVerification { get; set; }
     internal PhotoMarkerWindow? CurrentPhotoMarker { get; private set; }
 

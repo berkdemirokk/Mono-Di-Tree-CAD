@@ -38,6 +38,7 @@ def backend(action, path, *args):
     stamp = digest(path)
     run = subprocess.run([str(DOTNET), str(DLL), action, str(path), *args],
                          encoding="utf-8-sig", capture_output=True, timeout=65, cwd=BASE,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                          env={**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT":"1",
                               "DOTNET_ROOT":str(DOTNET.parent), "DOTNET_NOLOGO":"1"})
     if digest(path) != stamp:

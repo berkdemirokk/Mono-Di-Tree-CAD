@@ -191,6 +191,9 @@
      <Image x:Name="Preview" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Pastal görünümü" MouseLeftButtonUp="EnlargeImage"/>
     </Grid>
     <DockPanel Grid.Row="2">
+     <Button x:Name="OpenMobile" Style="{StaticResource Soft}" Tag="mobile" DockPanel.Dock="Right" Click="OpenOutput"
+             AutomationProperties.Name="Telefon PDF" Content="Telefon PDF" Margin="8,0,0,0" VerticalAlignment="Center"
+             Padding="10,3" MinHeight="30" ToolTip="Telefonda incelemek için ölçeksiz PDF. Kesim için 1:1 PDF kullanın."/>
      <Button x:Name="Quality" Style="{StaticResource Soft}" DockPanel.Dock="Right" Visibility="Collapsed" Content="13 kontrol" MinHeight="30"
              Padding="10,3" Click="OpenQuality" VerticalAlignment="Center" Margin="8,0,0,0"/>
      <TextBlock DockPanel.Dock="Right" Text="Ölçeksiz önizleme" Style="{StaticResource Hint}" Margin="12,0,0,0"/>

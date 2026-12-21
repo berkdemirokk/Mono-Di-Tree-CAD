@@ -68,7 +68,7 @@ public partial class PhotoMarkerWindow : Window
 
     private void SetActions(bool enabled)
     {
-        foreach (var b in new[] { OpenPdf, OpenPlt, OpenDxf, OpenTcad, OpenFolder, Zoom }) b.IsEnabled = enabled;
+        foreach (var b in new[] { OpenPdf, OpenMobile, OpenPlt, OpenDxf, OpenTcad, OpenFolder, Zoom }) b.IsEnabled = enabled;
         Preview.Cursor = enabled ? Cursors.Hand : Cursors.Arrow;
         Frame.Visibility = Blank.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -231,6 +231,7 @@ public partial class PhotoMarkerWindow : Window
         {
             var results = await PhotoMarkerJob.RunSeriesAsync(input, sizes.ToArray(), length, width, sets, cancellation.Token);
             if (closed || request != revision) return;
+            cancellation.Token.ThrowIfCancellationRequested();
             series = results;
             ResultSize.ItemsSource = series.Select(item => item.Size.ToString(CultureInfo.InvariantCulture)).ToArray();
             ResultSize.Visibility = series.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
@@ -271,7 +272,8 @@ public partial class PhotoMarkerWindow : Window
                 " Kumaş katını ve iplik yönünü numunede kontrol edin. Yazıcıya gönderilmedi."));
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or FormatException or
-            UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
+            UnauthorizedAccessException or NotSupportedException or InvalidOperationException or
+                                   System.Runtime.InteropServices.COMException or ArgumentException)
         {
             InvalidateResult();
             Report("Pafta önizlemesi okunamadı. Dosyaları kontrol edip yeniden deneyin.", true);
@@ -311,9 +313,17 @@ public partial class PhotoMarkerWindow : Window
             {
                 case "tcad":
                     // The editor owns all unsaved-work and project-conflict decisions.
+                    bool opened = false;
                     if (!studio.PhotoMarkerVerification) Hide();
-                    try { await studio.OpenProjectFileAsync(file); }
-                    finally { if (!studio.PhotoMarkerVerification && !closed) Close(); }
+                    try { opened = await studio.OpenMarkerCopyAsync(file, job.ReviewDigest); }
+                    finally
+                    {
+                        if (!studio.PhotoMarkerVerification && !closed && !studio.WindowIsClosingForMarker)
+                        {
+                            if (opened) Close();
+                            else Show();
+                        }
+                    }
                     break;
                 case "plt":
                     ShowPlotPages(job);
@@ -322,6 +332,7 @@ public partial class PhotoMarkerWindow : Window
                     // Do not trigger a CAD or print association when browsing plot data.
                     using (Process.Start(new ProcessStartInfo("explorer.exe") { Arguments = "/select,\"" + file + "\"" })) { }
                     break;
+                case "mobile":
                 case "pdf":
                 case "folder":
                     using (Process.Start(new ProcessStartInfo(file) { UseShellExecute = true, Verb = "open" })) { }
