@@ -23,16 +23,18 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def circle_cut_version(engine):
-    """Read the packaged capability without importing or running the kit."""
-    module = ast.parse((engine / "circle_skirt.py").read_text(encoding="utf-8-sig"))
-    definitions = [node.value for node in module.body if isinstance(node, ast.Assign)
-                   and any(isinstance(t, ast.Name) and t.id == "CUT_EVIDENCE_VERSION" for t in node.targets)]
-    if not definitions:
+def cut_evidence_version(engine, filename, constant):
+    """Identify capability in the archived kit without executing its modules."""
+    path = engine / filename
+    need(path.is_file(), f"Paketteki kalıp modülü eksik: {filename}")
+    module = ast.parse(path.read_text(encoding="utf-8-sig"))
+    values = [node.value for node in module.body if isinstance(node, ast.Assign)
+              and any(isinstance(target, ast.Name) and target.id == constant for target in node.targets)]
+    if not values:
         return 0
-    need(len(definitions) == 1 and isinstance(definitions[0], ast.Constant)
-         and type(definitions[0].value) is int and definitions[0].value == 1,
-         "Kloş etek CUT kanıt sürümü desteklenmiyor.")
+    need(len(values) == 1 and isinstance(values[0], ast.Constant)
+         and type(values[0].value) is int and values[0].value == 1,
+         f"{filename} içindeki {constant} kanıt sürümü desteklenmiyor.")
     return 1
 
 
@@ -367,6 +369,12 @@ def main():
         if args.include_registered:
             subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("TestRegisteredHandoff.py")),
                             str(stage), str(child("photo-journey/" + args.acceptance))], check=True)
+        engine = child(args.kit) / "KalipAtolyesi/Sartoria/agent-harness/cli_anything/sartoria"
+        if ((engine / "trouser_fold.py").is_file()
+                and cut_evidence_version(engine, "trouser_fold.py", "CUT_WING_EVIDENCE_VERSION")):
+            with (stage / "pants-wing-measurements.json").open("xb") as report:
+                subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("TestTrouserWingHandoff.py")),
+                                str(stage)], stdout=report, check=True)
         archives = [stage / "Telefon.zip"]
         if args.include_registered:
             archives.append(stage / "Kayitli-modeller.zip")
@@ -384,8 +392,7 @@ def main():
             for script in ("WorkshopReceipt.py", "TestHandoffReceipt.py"):
                 subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name(script)),
                                 *receipt_args], check=True)
-            engine = child(args.kit) / "KalipAtolyesi/Sartoria/agent-harness/cli_anything/sartoria"
-            version = circle_cut_version(engine) if args.circle_series else 0
+            version = cut_evidence_version(engine, "circle_skirt.py", "CUT_EVIDENCE_VERSION") if args.circle_series else 0
             has_base_proof = (engine / "final_cut.py").is_file()
             need(not version or has_base_proof, "Kitte nihai CUT ölçüm modülü eksik.")
             if args.circle_series and has_base_proof:
