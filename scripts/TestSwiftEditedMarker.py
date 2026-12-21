@@ -1,0 +1,97 @@
+"""Compile the actual Apple reader and check edited-marker.json without an Apple SDK.
+
+Pass --edited for a Windows output (repeatable), or --fixture-from for an explicitly
+synthetic schema example. --standard is an unchanged Windows marker.json.
+"""
+import argparse
+from copy import deepcopy
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from TestSwiftPaperMarker import (APP, ROOT, SOURCES, compare_review, expected_review,
+                                  require, run_command)
+
+
+def fixture(source):
+    raw = json.loads(source.read_bytes())
+    job = {k: raw[k] for k in ("schema", "model", "size", "widthMm", "lengthMm", "sets", "quantity",
+                               "templates", "layouts", "quality", "physicalFit", "deviceSent", "productionApproved")}
+    job.update(kind="edited-marker", status="edited_paper_review", inputMode="edited-cad",
+               lengthSource="source_order_target", sourceMarkerSha256="a"*64, editedCadSha256="b"*64,
+               files={"saved.tcad": "b"*64})
+    for row in job["quality"]["checks"]:
+        row["status"] = "pass" if row["id"] in ("inventory", "labels", "export") else "blocked"
+        row["evidence"] = {}
+    recount(job)
+    return job
+
+
+def recount(job):
+    rows = job["quality"]["checks"]
+    job["quality"]["counts"] = {s: sum(r["status"] == s for r in rows)
+                                for s in ("pass", "failed", "blocked", "not_run")}
+
+
+def verify(swiftc, directory, paths, standard):
+    exe = directory / ("reader.exe" if os.name == "nt" else "reader")
+    run_command([swiftc, *(APP / n for n in SOURCES[:2]), ROOT/"scripts/swift-marker/main.swift", "-o", exe])
+    resources = Path(run_command([exe, "--resources"]).strip()).resolve()
+    require(resources.is_relative_to(directory.resolve()), "Unisolated Swift bundle")
+    resources.mkdir(exist_ok=True, parents=True)
+    shutil.copyfile(APP/SOURCES[2], resources/SOURCES[2])
+    require(len(json.loads(run_command([exe, standard]))) == 1, "Legacy screen regression")
+    results = []
+    for path in paths:
+        job = json.loads(path.read_bytes())
+        name = {"duzetek": "Etek", "olcupantolon": "Ölçülü pantolon"}[job["model"]]
+        actual, = json.loads(run_command([exe, path]))
+        compare_review(actual, expected_review(job, name), name)
+        results.append(dict(model=job["model"], size=job["size"], copies=job["quantity"],
+                            sheets=len(job["layouts"]), checks=len(actual["checks"])))
+        for case in ("kind", "status", "mode", "target", "model", "digest", "saved", "quality", "pass", "geometry", "downgrade"):
+            bad = deepcopy(job)
+            if case == "kind": del bad["kind"]
+            if case == "status": bad["status"] = "paper_review"
+            if case == "mode": bad["inputMode"] = "generated"
+            if case == "target": bad["lengthSource"] = "measured"
+            if case == "model": bad["model"] = "ceket"
+            if case == "digest": bad["sourceMarkerSha256"] = "?"
+            if case == "saved": bad["files"]["saved.tcad"] = "f"*64
+            if case == "quality": del bad["quality"]
+            if case == "pass":
+                next(r for r in bad["quality"]["checks"] if r["id"] == "body")["status"] = "pass"
+                recount(bad)
+            if case == "geometry": bad["layouts"][-1]["pieces"][-1]["cut"].pop()
+            if case == "downgrade":
+                del bad["kind"]
+                bad.update(status="paper_review", inputMode="saved")
+            negative = directory/"negative.json"
+            negative.write_text(json.dumps(bad), encoding="utf-8")
+            reject = subprocess.run([exe, negative], capture_output=True)
+            require(reject.returncode == 1 and not reject.stdout, f"Invalid edit accepted: {case}")
+    return results
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--swiftc", default="swiftc")
+    p.add_argument("--standard", required=True, type=Path)
+    mode = p.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--edited", action="append", type=Path)
+    mode.add_argument("--fixture-from", type=Path)
+    args = p.parse_args()
+    with TemporaryDirectory(prefix="swift-edited-") as temp:
+        directory = Path(temp)
+        paths = args.edited
+        if args.fixture_from:
+            path = directory/"edited-marker.json"
+            path.write_text(json.dumps(fixture(args.fixture_from)), encoding="utf-8")
+            paths = [path]
+        print(json.dumps(dict(edited=verify(args.swiftc, directory, paths, args.standard),
+                              synthetic=bool(args.fixture_from), deviceTested=False)))

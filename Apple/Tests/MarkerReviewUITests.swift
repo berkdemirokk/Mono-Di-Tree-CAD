@@ -136,6 +136,37 @@ final class MarkerReviewUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Denetimler"].exists)
     }
 
+    func testEditedCADShowsOrderLengthAndAttachedChecks() throws {
+        var job = try XCTUnwrap(JSONSerialization.jsonObject(with: marker(model: "olcupantolon")) as? JSON)
+        for key in ["sources", "sourceLength", "photoSha256", "pdfSha256"] { job.removeValue(forKey: key) }
+        let stamp = String(repeating: "a", count: 64)
+        job.merge(["kind": "edited-marker", "inputMode": "edited-cad", "status": "edited_paper_review",
+                   "lengthSource": "source_order_target", "sourceMarkerSha256": String(repeating: "b", count: 64),
+                   "editedCadSha256": stamp, "files": ["saved.tcad": stamp]]) { _, new in new }
+        var sheets = try XCTUnwrap(job["layouts"] as? [JSON])
+        for i in sheets.indices {
+            var pieces = try XCTUnwrap(sheets[i]["pieces"] as? [JSON])
+            for j in pieces.indices {
+                // M03 is the full waistband, M01 and M02 each have a mirrored pair.
+                let code = pieces[j]["code"] as? String
+                if code == "M01" { pieces[j]["code"] = "M03" }
+                if code == "M03" { pieces[j]["code"] = "M01" }
+            }
+            sheets[i]["pieces"] = pieces
+        }
+        job["layouts"] = sheets
+        let checked = ["inventory", "labels", "export"]
+        let rows: [JSON] = auditRows.map { ["id": $0.id, "name": $0.name, "message": "CAD kontrolü",
+                                            "status": checked.contains($0.id) ? "pass" : "blocked"] }
+        job["quality"] = ["schema": 1, "productionApproved": false, "checks": rows,
+                          "counts": ["pass": 3, "blocked": 10, "not_run": 0, "failed": 0]] as JSON
+        let app = launch(try JSONSerialization.data(withJSONObject: job))
+        expectLabel(app.staticTexts["marker-summary"], contains: ["Düzenlenmiş CAD", "EUR 36", "Sipariş boyu hedefi", "1080 mm"])
+        expectLabel(app.staticTexts["marker-notice"], contains: ["Fiziksel prova", "üretim onayı yok"])
+        tap("Denetimler", in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["marker-check-body"].waitForExistence(timeout: 5))
+    }
+
     func testReviewBothMaterialsThenRejectOpenCutWithoutShowingOldMarker() throws {
         let app = launch(try marker(), next: try marker(openCut: true))
         expectLabel(app.staticTexts["marker-summary"], contains: [
