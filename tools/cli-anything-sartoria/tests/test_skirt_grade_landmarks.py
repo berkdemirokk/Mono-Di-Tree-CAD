@@ -34,6 +34,11 @@ def write(path, record):
 
 
 class SkirtGradeLandmarksTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if "SARTORIA_TEST_SKIRT_SERIES" not in os.environ and not SERIES.exists():
+            raise unittest.SkipTest("Local skirt archive unavailable. Set SARTORIA_TEST_SKIRT_SERIES to run all sizes.")
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="etek seri ")
         self.addCleanup(temp.cleanup)
