@@ -1,4 +1,5 @@
 """Measure graded skirt darts from real, individually saved source-size jobs."""
+from copy import deepcopy
 import hashlib
 import json
 import math
@@ -155,6 +156,48 @@ class SkirtGradeLandmarksTests(unittest.TestCase):
         review = read(folder / "review.json")
         review["sha256"]["json"] = sources["kalip.json"]
         review["manifestSha256"] = sources["kayit.json"]
+        manifest["reviewMetadataSha256"] = write(folder / "review.json", review)
+        write(folder / "marker.json", manifest)
+        self.rejected(job, other)
+
+
+    def grade_pair(self):
+        folder = self.temp / "EUR-46"
+        job = self.copy_job(46, folder)
+        other = self.copy_job(48, self.temp / "EUR-48")
+        # Prove the unmodified subset is accepted independently before each mutation.
+        grade = marker_quality.series_evidence([job, other])["skirtDartGrade"]
+        self.assertEqual([r["size"] for r in grade["rows"]], [46, 48])
+        self.assertEqual((grade["dartCount"], len(grade["steps"])), (6, 1))
+        return folder, job, other
+
+    def test_extra_visible_dart_outside_review_helper_ids_rejects_the_series(self):
+        folder, job, other = self.grade_pair()
+        doc = read(folder / "review.tcad")
+        paths = doc[1]["Pieces"]
+        original, = [p for p in paths if p["Name"] == "D01 · 1 · sewn_dart"]
+        extra = deepcopy(original)
+        extra["Id"] = "34a56ce1-90f1-4c24-9398-45e19cd75559"
+        self.assertNotIn(extra["Id"], {p["Id"] for p in paths})
+        for point in extra["Points"]:
+            point["X"] += 2
+        paths.append(extra)
+        # All listed helpers still match. The extra line is only in the actual CAD.
+        review = read(folder / "review.json")
+        review["reviewSha256"] = write(folder / "review.tcad", doc)
+        manifest = read(folder / "marker.json")
+        manifest["reviewMetadataSha256"] = write(folder / "review.json", review)
+        write(folder / "marker.json", manifest)
+        self.rejected(job, other)
+
+    def test_review_only_dart_apex_shift_rejects_the_series(self):
+        folder, job, other = self.grade_pair()
+        review = read(folder / "review.json")
+        back, = [p for p in review["pieces"] if p["id"] == "D02"]
+        dart, = [m for m in back["marks"] if (m["id"], m["role"]) == ("B2", "sewn_dart")]
+        dart["points"][1][0] += 2
+        # NET, source marks and CAD are unchanged. Only the bound review row disagrees.
+        manifest = read(folder / "marker.json")
         manifest["reviewMetadataSha256"] = write(folder / "review.json", review)
         write(folder / "marker.json", manifest)
         self.rejected(job, other)
