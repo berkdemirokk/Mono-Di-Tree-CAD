@@ -275,6 +275,7 @@ small{display:block;font-size:13px;color:#42546e;margin-top:3px}footer{margin-to
 <article>{''.join(panels)}</article>
 {registered}
 <h2>Bedene göre dosyalar</h2>
+<p><a href="kivirma-kontrol.json">Etek ve paça kıvırma ölçüleri</a> her bedendeki ön ve arka kesim parçalarının kıvrıldığında hangi hatta oturduğunu gösterir. Ölçüler milimetredir.</p>
 <p>Tablodaki bel ve basen, kalıptaki dikiş hattından hesaplanan bitmiş giysi çevreleridir. Ölçü birimi cm. Yatay ve dikey cetvellerin ikisi de kâğıt üzerinde 100 mm ölçülmelidir. Telefon PDF’si ölçekli kesim için kullanılamaz.</p>
 <p>Her satırdaki özeti açarak 13 kontrolün ayrıntılarını okuyun. Kapalı pens dönüşleri, tam montaj, model ayrıntıları, tüm paylar, seri geçişleri ve cihaz kabulünde kanıt eksik. Fiziksel prova yapılmadı.</p>
 <section class="table"><table><thead><tr><th>Model</th><th>EUR</th><th>Bel · cm</th><th>Basen · cm</th><th>Kontrol özeti</th><th>Dosyalar</th></tr></thead><tbody>
@@ -303,7 +304,13 @@ def main():
     need(out.parent==WORK and not os.path.lexists(out),"Yeni teslim dizini seçin.")
     with tempfile.TemporaryDirectory(dir=WORK,prefix="handoff-") as tmp:
         stage = Path(tmp)
+        with (stage / "kivirma-kontrol.json").open("xb") as report:
+            subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("HemEvidence.py")),
+                            "--skirt", str(child("photo-journey/" + args.skirt)),
+                            "--pants", str(child("photo-journey/" + args.pants))], stdout=report, check=True)
         build(args,stage)
+        subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("TestHemHandoff.py")),
+                        str(stage)], check=True)
         subprocess.run([sys.executable,"-I","-B",str(Path(__file__).with_name("TestWorkshopHandoff.py")),str(stage)],check=True)
         if args.include_registered:
             subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("TestRegisteredHandoff.py")),
