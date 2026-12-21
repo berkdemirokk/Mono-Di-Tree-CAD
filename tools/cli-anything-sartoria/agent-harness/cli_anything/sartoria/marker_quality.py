@@ -614,6 +614,8 @@ def _series_geometry(pattern, review, document, size, dart_paths):
         # Listing an extra CAD path in the review must not make it legitimate.
         projected, expected_rows = _project(pattern, review["sha256"]["json"])
         _check(rows == expected_rows, f"EUR {size} CAD işaret kaydı kaynak kalıpla farklı.")
+        _check(all(by_id[p["Id"]]["Name"] == p["Name"] for p in projected[1]["Pieces"]),
+               f"EUR {size} CAD çizgi kimliği kaynak parça veya işaretiyle eşleşmiyor.")
         _check(all(by_id[p["Id"]].get("Notches", []) == p.get("Notches", [])
                    for p in projected[1]["Pieces"]), f"EUR {size} CAD çıtları CUT noktalarıyla farklı.")
     geometry = {"net":{}, "cut":{}}
