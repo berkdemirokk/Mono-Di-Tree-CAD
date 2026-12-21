@@ -62,6 +62,7 @@ internal static class RegisteredPhoneAcceptance
             using (var writer = new StreamWriter(new FileStream(request, FileMode.CreateNew, FileAccess.Write)))
                 writer.Write(payload);
             window.ImportPhotoFile(request);
+            PhotoMarkerAcceptance.WaitForPhotoPreview(window);
             window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
             Require(!Application.Current.Windows.Cast<Window>().Any(w => w.IsVisible) &&
                     active.Items.Count == 0 && preview.Source == null && actions.All(b => !b.IsEnabled) &&

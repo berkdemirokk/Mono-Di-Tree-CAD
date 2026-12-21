@@ -58,6 +58,7 @@ internal static class RegisteredPhotoDefaultsAcceptance
             string path = originals[fixture].FullPath;
             if (drop) Drop(window, target, path);
             else window.ImportPhotoFile(path);
+            PhotoMarkerAcceptance.WaitForPhotoPreview(window);
             window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
             Require(Control<TextBox>("PhotoPath").Text == path &&
                     Control<Image>("Photo").Source is BitmapSource { PixelWidth: > 1, PixelHeight: > 1 },
@@ -174,6 +175,7 @@ internal static class RegisteredPhotoDefaultsAcceptance
                 "Kaynak değiştiğinde gizli pencere gösterildi veya eski takım düğmeleri kaldı.");
 
             window.ImportPhotoFile(flat.FullPath);
+            PhotoMarkerAcceptance.WaitForPhotoPreview(window);
             window.EurSize.SelectedItem = formerSize;
             window.ExtraSizes.Text = formerExtra;
             window.LengthMm.Text = formerLength;
@@ -194,6 +196,7 @@ internal static class RegisteredPhotoDefaultsAcceptance
         void SelectAgain(ProjectFileVersion source, string expectedLength)
         {
             window.ImportPhotoFile(temporary);
+            PhotoMarkerAcceptance.WaitForPhotoPreview(window);
             window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
             Require(ProjectStorage.CaptureVersion(temporary).Sha256 == source.Sha256 &&
                     window.PhotoPath.Text == temporary && window.Photo.Source is BitmapSource &&
