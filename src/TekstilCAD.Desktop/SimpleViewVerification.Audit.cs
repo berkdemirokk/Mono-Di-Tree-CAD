@@ -5,6 +5,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using TekstilCAD.Core;
+using TekstilCAD.FileFormats;
 using static TekstilCAD.Desktop.DesktopVerification;
 
 namespace TekstilCAD.Desktop;
@@ -45,14 +46,13 @@ internal static partial class SimpleViewVerification
             Click(entry);
             Check(picks == 1 && DocumentSession.ContentEquals(before, window.Document),
                 "Cancelling the pattern audit report picker preserves the current drawing", checks);
-            VerifyAuditContent(tools, (DependencyObject)audit.Content, entry, digest, checks);
-            Check(DocumentSession.ContentEquals(before, window.Document) && window.Selected?.Id == piece.Id,
-                "Reading reports and changing report sizes preserve the drawing, selection and historical source", checks);
+            VerifyAuditContent(window, before, tools, (DependencyObject)audit.Content, entry, digest, checks);
         }
         finally { tools.Close(); }
     });
 
-    private static void VerifyAuditContent(TextileToolsWindow tools, DependencyObject panel, Button entry, string digest, List<string> checks)
+    private static void VerifyAuditContent(MainWindow window, ProjectDocument before, TextileToolsWindow tools,
+        DependencyObject panel, Button entry, string digest, List<string> checks)
     {
         var sizes = Logical<ComboBox>(panel).Single(box => AutomationProperties.GetName(box) == "Rapor bedeni");
         var rows = Logical<ListBox>(panel).Single(box => AutomationProperties.GetName(box) == "Bedene ait kontrol kayıtları");
@@ -77,6 +77,26 @@ internal static partial class SimpleViewVerification
                 detail.Text.Contains("36 referans ölçümü", StringComparison.Ordinal) &&
                 detail.Text.Contains("bir DXF girdisiyle eşleşti", StringComparison.Ordinal),
                 "Opening a 2.3.1 audit report preserves its engine version, measurement and DXF match", checks);
+
+            // The project and report still say 42 bytes. Only the DXF digest differs.
+            OpenReport(AuditSample(path, new string('e', 64), "2.3.1-csharp"));
+            Check(Equals(sizes.SelectedItem, "36") && rows.Items.Count == 2 && rows.SelectedIndex == 0 &&
+                rows.SelectedItem is ListBoxItem selected &&
+                selected.Tag is PatternAuditCheck { DxfContextConflict: true, Status: "blocked", IsStale: true, RecordedStatus: "pass" } &&
+                !AutomationProperties.GetName(selected).Contains("Geçti", StringComparison.OrdinalIgnoreCase) &&
+                detail.Text.Contains("DXF kaynağı uyuşmuyor", StringComparison.Ordinal) &&
+                detail.Text.Contains("36 referans ölçümü", StringComparison.Ordinal) &&
+                detail.Text.Contains("pass", StringComparison.Ordinal) &&
+                !detail.Text.Contains("bir DXF girdisiyle eşleşti", StringComparison.Ordinal),
+                "Equal DXF byte counts with different hashes retain the historical result without displaying a current pass", checks);
+            rows.SelectedIndex = 1;
+            Check(detail.Text.Contains("physical-fit", StringComparison.Ordinal) &&
+                !detail.Text.Contains("DXF kaynağı uyuşmuyor", StringComparison.Ordinal),
+                "A physical row with no DXF dependency does not inherit a source mismatch", checks);
+            rows.SelectedIndex = 0;
+            Check(detail.Text.Contains("DXF kaynağı uyuşmuyor", StringComparison.Ordinal),
+                "Reselecting the digital audit row restores its DXF mismatch warning", checks);
+
             OpenReport(AuditSample(path, digest, "2.3.2-csharp"));
             Check(sizes.Items.Count == 0 && rows.Items.Count == 0 && detail.Text.Length == 0 &&
                 scope.Text.Contains("2.3.1", StringComparison.Ordinal) && !scope.Text.Contains("deneme", StringComparison.Ordinal),
@@ -110,6 +130,23 @@ internal static partial class SimpleViewVerification
             Check(sizes.Items.Count == 0 && rows.Items.Count == 0 && detail.Text.Length == 0 &&
                 scope.Text.Contains("okunamadı", StringComparison.Ordinal) && !scope.Text.Contains("deneme", StringComparison.Ordinal),
                 "Opening an invalid second report clears prior audit scope, sizes, rows and details", checks);
+
+            OpenReport(AuditSample(path, digest, "2.3.1-csharp"));
+            Check(Equals(sizes.SelectedItem, "36") && rows.Items.Count == 2 && rows.SelectedIndex == 0 &&
+                detail.Text.Contains("bir DXF girdisiyle eşleşti", StringComparison.Ordinal),
+                "Reopening a valid 2.3.1 report restores its digital selection before the drawing changes", checks);
+            Check(DocumentSession.ContentEquals(before, window.Document) && window.Selected?.Id == before.Pieces.Single().Id,
+                "Reading reports and changing report sizes preserve the drawing, selection and historical source", checks);
+
+            // A drawing edit leaves the historical DXF hash unchanged.
+            window.Commit("Ön parça köşesini taşı", () => window.Document.Pieces.Single().Points[1] = new Point2(112, 0));
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            Check(window.Document.Pieces.Single().Points[1] == new Point2(112, 0) &&
+                window.Document.ImportProvenance?.SourceSha256 == digest &&
+                sizes.Items.Count == 0 && sizes.SelectedItem is null && rows.Items.Count == 0 &&
+                rows.SelectedItem is null && detail.Text.Length == 0 &&
+                scope.Text.Contains("Çizim değişti", StringComparison.Ordinal) && !scope.Text.Contains("deneme", StringComparison.Ordinal),
+                "A committed contour edit invalidates the open audit rows, selection and details even with the same DXF history", checks);
         }
         finally
         {

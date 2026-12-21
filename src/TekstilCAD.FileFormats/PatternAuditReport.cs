@@ -15,7 +15,7 @@ public sealed record PatternAuditReport(string Model, string Revision, string En
         "piece-inventory", "methods-fabric", "physical-fit", "native-export", "native-annotations"
     };
 
-    public static PatternAuditReport Load(string path, string? historicalDxfSha256 = null, long? historicalDxfBytes = null)
+    public static PatternAuditReport Load(string path, string? historicalDxfSha256 = null, long? historicalDxfBytes = null, bool requireDxfContext = false)
     {
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (file.Length > MaximumFileBytes) throw new InvalidDataException("Rapor 16 MiB sınırını aşıyor.");
@@ -75,23 +75,30 @@ public sealed record PatternAuditReport(string Model, string Revision, string En
                     throw new InvalidDataException("Dijital kontrol veya fiziksel prova durumu bu rapor biçimiyle uyuşmuyor.");
                 var dependencies = Strings(row, "dependencies", 16000, 32767);
                 if (dependencies.Length == 0) throw new InvalidDataException("Kontrolün girdi kaydı eksik.");
-                bool dxfMatch = false, stale = refreshFailed, unreadable = false;
+                bool allDxfMatch = true, hasDxf = false, stale = refreshFailed, unreadable = false;
                 foreach (string dependency in dependencies)
                 {
                     if (!stamps.TryGetValue(dependency, out var stamp))
                         throw new InvalidDataException("Bir kontrolün girdi kaydı raporda bulunamadı.");
                     stale |= changed.Contains(dependency);
                     unreadable |= stamp.Sha256 == null;
-                    if (dependency.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase) && stamp.Sha256 != null &&
-                        stamp.Bytes == historicalDxfBytes && string.Equals(stamp.Sha256, historicalDxfSha256, StringComparison.OrdinalIgnoreCase))
-                        dxfMatch = true;
+                    if (!dependency.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase)) continue;
+                    hasDxf = true;
+                    allDxfMatch &= stamp.Sha256 != null && stamp.Bytes == historicalDxfBytes &&
+                        string.Equals(stamp.Sha256, historicalDxfSha256, StringComparison.OrdinalIgnoreCase);
                 }
                 var metrics = row.GetProperty("metrics");
                 if (metrics.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Kontrolün ölçüm alanı geçersiz.");
                 var numbers = NumericMetrics(metrics, "").Take(PatternAuditCheck.MaximumDisplayedMetrics + 1).ToArray();
+                // The file's recorded outcome is immutable. Reject an unrelated
+                // drawing as evidence, without invalidating unrelated checks.
+                bool dxfMatch = hasDxf && allDxfMatch;
+                bool compareDxf = requireDxfContext || historicalDxfSha256 is not null || historicalDxfBytes is not null;
+                bool dxfConflict = compareDxf && hasDxf && !dxfMatch;
+                stale |= dxfConflict;
                 string displayStatus = status == "pass" && (stale || unreadable) ? "blocked" : status;
                 checks.Add(new(size, check, displayStatus, status, physical, stale, unreadable, dxfMatch, Hash(row, "inputSignature"),
-                    Text(row, "message", 32768), Strings(row, "issues", 10000, 32768), numbers));
+                    Text(row, "message", 32768), Strings(row, "issues", 10000, 32768), numbers) { DxfContextConflict = dxfConflict });
             }
             // The runner applies one set of checks to every requested size, including single-check runs.
             int checkKinds = checks.Select(c => c.Check).Distinct(StringComparer.Ordinal).Count();
@@ -165,5 +172,6 @@ public sealed record PatternAuditReport(string Model, string Revision, string En
 public sealed record PatternAuditCheck(string Size, string Check, string Status, string RecordedStatus, bool IsPhysical, bool IsStale,
     bool HasUnreadableSource, bool MatchesHistoricalDxf, string InputSignature, string Message, IReadOnlyList<string> Issues, IReadOnlyList<string> NumericMetrics)
 {
+    public bool DxfContextConflict { get; init; }
     public const int MaximumDisplayedMetrics = 80;
 }

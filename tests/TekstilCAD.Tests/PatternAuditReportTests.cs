@@ -66,6 +66,31 @@ public sealed class PatternAuditReportTests
         Assert.False(report.Checks[2].MatchesHistoricalDxf);
         Assert.False(Load(json, Hash, 41).Checks[0].MatchesHistoricalDxf);
         Assert.False(Load(json, Signature, 42).Checks[0].MatchesHistoricalDxf);
+        foreach (var mismatch in new[] { Load(json, Hash, 41), Load(json, Signature, 42), Load(json, Hash, null) })
+        {
+            Assert.True(mismatch.Checks[0].IsStale);
+            Assert.Equal("blocked", mismatch.Checks[0].Status);
+            Assert.Equal("pass", mismatch.Checks[0].RecordedStatus);
+            Assert.False(mismatch.Checks[2].IsStale);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OneMatchingDxfCannotApproveAnAdditionalSource(bool extraFirst)
+    {
+        var json = Fixture("2.3.1-csharp");
+        const string other = "archive/other.DXF";
+        json["fingerprints"]![other] = new JsonObject { ["sha256"] = Signature, ["bytes"] = 42 };
+        json["checks"]![0]!["dependencies"] = extraFirst ? new JsonArray(other, Dxf) : new JsonArray(Dxf, other);
+        var report = Load(json, Hash, 42);
+        Assert.False(report.Checks[0].MatchesHistoricalDxf);
+        Assert.True(report.Checks[0].DxfContextConflict);
+        Assert.True(report.Checks[0].IsStale);
+        Assert.Equal("blocked", report.Checks[0].Status);
+        Assert.Equal("pass", report.Checks[0].RecordedStatus);
+        Assert.False(report.Checks[2].IsStale);
     }
 
     [Theory]

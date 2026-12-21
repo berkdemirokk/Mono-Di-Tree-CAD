@@ -13,12 +13,19 @@ public sealed partial class TextileToolsWindow
 {
     internal Func<string?>? PatternAuditReportPickerForVerification { get; set; }
 
-    private PatternAuditPanel CreatePatternAuditPanel() => new(() =>
+    private PatternAuditPanel CreatePatternAuditPanel()
     {
-        if (PatternAuditReportPickerForVerification is { } pick) return pick();
-        var dialog = new OpenFileDialog { Title = "KalipDenetim raporunu aç", Filter = "KalipDenetim raporu (*.json)|*.json" };
-        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
-    }, () => workspace.Document.ImportProvenance);
+        var panel = new PatternAuditPanel(() =>
+        {
+            if (PatternAuditReportPickerForVerification is { } pick) return pick();
+            var dialog = new OpenFileDialog { Title = "KalipDenetim raporunu aç", Filter = "KalipDenetim raporu (*.json)|*.json" };
+            return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+        }, () => workspace.Document);
+        void InvalidateDrawing() => panel.InvalidateIfChanged(workspace.Document);
+        workspace.DrawingRefreshed += InvalidateDrawing;
+        Closed += (_, _) => workspace.DrawingRefreshed -= InvalidateDrawing;
+        return panel;
+    }
 }
 
 internal sealed class PatternAuditPanel : DockPanel
@@ -40,7 +47,15 @@ internal sealed class PatternAuditPanel : DockPanel
     private readonly Grid results = new();
     private PatternAuditReport? report;
 
-    internal PatternAuditPanel(Func<string?> pick, Func<Core.DxfImportProvenance?> getDxf)
+    private Core.ProjectDocument? reportDocument;
+    internal void InvalidateIfChanged(Core.ProjectDocument current)
+    {
+        // Transactions replace the owned document, while selection changes keep it.
+        if (reportDocument is not null && !ReferenceEquals(reportDocument, current))
+            Clear("Çizim değişti", "Önceki rapor kapatıldı. Güncel çizime ait denetim raporunu açın.");
+    }
+
+    internal PatternAuditPanel(Func<string?> pick, Func<Core.ProjectDocument> getDocument)
     {
         Margin = new Thickness(12);
         var header = new DockPanel();
@@ -101,17 +116,22 @@ internal sealed class PatternAuditPanel : DockPanel
         {
             var path = pick();
             if (path is null) return;
-            var dxf = getDxf();
+            var document = getDocument();
+            var dxf = document.ImportProvenance;
             Clear("Rapor okunuyor…", "");
             open.IsEnabled = false;
             try
             {
-                report = await Task.Run(() => PatternAuditReport.Load(path, dxf?.SourceSha256, dxf?.SourceByteLength));
+                var loaded = await Task.Run(() => PatternAuditReport.Load(path, dxf?.SourceSha256, dxf?.SourceByteLength, requireDxfContext: true));
+                reportDocument = document;
+                InvalidateIfChanged(getDocument());
+                if (reportDocument is null) return;
+                report = loaded;
                 metadata.Text = $"KalipDenetim {report.EngineVersion}  ·  {report.CreatedAt.ToLocalTime():dd.MM.yyyy HH:mm zzz}";
                 if (report.ChangedDuringRun) metadata.Text += "  ·  Denetim sırasında değişen girdilere ait kayıtlar güncelliğini yitirdi.";
                 if (report.RefreshFailed) metadata.Text += "  ·  Kaynaklar yenilenemedi. Bu çalıştırmanın kayıtları güncelliğini yitirdi.";
                 metadata.Foreground = report.ChangedDuringRun || report.RefreshFailed ? StudioTheme.Warning : StudioTheme.Muted;
-                context.Text = "Sonuçlar rapor tarihine aittir. Sonraki değişiklikler izlenmez. Açık çizimle girdi eşleşmesi doğrulanmadı. Fiziksel prova ve üretim onayı verilmedi.";
+                context.Text = "Sonuçlar rapor tarihine aittir. Beden ve revizyon rapora aittir. Açık çizimin tamamıyla eşleşme doğrulanmadı. Fiziksel prova ve üretim onayı verilmedi.";
                 context.Visibility = Visibility.Visible;
                 SetNotice($"Model {report.Model}  ·  Revizyon {report.Revision}", metadata.Text + ". " + context.Text);
                 filter.Visibility = results.Visibility = Visibility.Visible;
@@ -130,6 +150,7 @@ internal sealed class PatternAuditPanel : DockPanel
 
     private void Clear(string notice, string instruction)
     {
+        reportDocument = null;
         report = null;
         sizes.ItemsSource = null;
         rows.Items.Clear();
@@ -160,7 +181,7 @@ internal sealed class PatternAuditPanel : DockPanel
         if (report is null || sizes.SelectedItem is not string size) return;
         var scoped = report.Checks.Where(c => c.Size == size).ToArray();
         var digital = scoped.Where(c => !c.IsPhysical && !c.IsStale).ToArray();
-        counts.Text = $"{digital.Count(c => c.Status == "fail")} başarısız  ·  {digital.Count(c => c.Status == "blocked")} tamamlanamadı  ·  " +
+        counts.Text = $"Rapor özeti  ·  {digital.Count(c => c.Status == "fail")} başarısız  ·  {digital.Count(c => c.Status == "blocked")} tamamlanamadı  ·  " +
             $"{digital.Count(c => c.Status == "pass")} geçti  ·  {scoped.Count(c => !c.IsPhysical && c.IsStale)} eski kayıt";
         counts.Text += scoped.Any(c => c.IsPhysical) ? "  ·  Prova kaydı bekleniyor." : "  ·  Fiziksel prova rapora dahil edilmemiş.";
         AutomationProperties.SetName(counts, $"Beden {size} dijital kontrol özeti. {counts.Text}");
@@ -197,7 +218,9 @@ internal sealed class PatternAuditPanel : DockPanel
         checkTitle.Text = NameOf(c.Check);
         checkStatus.Text = Status(c);
         checkStatus.Foreground = StatusBrush(c);
-        string source = c.MatchesHistoricalDxf
+        string source = c.DxfContextConflict
+            ? "DXF kaynağı uyuşmuyor veya açık çizimde doğrulanabilir kaynak eksik."
+            : c.MatchesHistoricalDxf
             ? "Rapor açılırken projede kayıtlı DXF kaynağının SHA-256 özeti ve bayt sayısı bu kontrolün bir DXF girdisiyle eşleşti."
             : "Bu kontrol için projede kayıtlı bir DXF kaynağıyla eşleşme gösterilemedi.";
         var description = new System.Text.StringBuilder();
@@ -231,12 +254,13 @@ internal sealed class PatternAuditPanel : DockPanel
     private static Brush StatusBrush(PatternAuditCheck check) => check.IsStale || check.HasUnreadableSource ? StudioTheme.Warning
         : check.IsPhysical ? StudioTheme.Muted : check.Status switch
         {
-            "fail" => StudioTheme.Danger, "pass" => StudioTheme.Success, _ => StudioTheme.Warning
+            "fail" => StudioTheme.Danger, "pass" => StudioTheme.Muted, _ => StudioTheme.Warning
         };
 
-    private static string Status(PatternAuditCheck check) => check.IsStale ? "Kayıt güncelliğini yitirdi"
+    private static string Status(PatternAuditCheck check) => check.DxfContextConflict ? "DXF kaynağı uyuşmuyor veya eksik"
+        : check.IsStale ? "Kayıt güncelliğini yitirdi"
         : check.IsPhysical ? "Prova kaydı bekleniyor"
-        : check.Status switch { "pass" => "Geçti", "fail" => "Başarısız", _ => "Denetim tamamlanamadı" };
+        : check.Status switch { "pass" => "Raporda geçti", "fail" => "Başarısız", _ => "Denetim tamamlanamadı" };
 
     private static string NameOf(string check) => check switch
     {

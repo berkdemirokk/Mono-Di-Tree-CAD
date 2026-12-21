@@ -1192,8 +1192,11 @@ public partial class MainWindow : Window
     }
     public static void Validate(ProjectDocument d) => ProjectStorage.Validate(d);
     internal Action? DuringRefreshForVerification { get; set; }
+    internal event Action? DrawingRefreshed;
+
     private void Refresh()
     {
+        DrawingRefreshed?.Invoke();
         var wasSyncing=syncing;syncing=true;
         try
         {
