@@ -352,8 +352,8 @@ public partial class PhotoMarkerWindow : Window
                     {
                         if (!studio.PhotoMarkerVerification && !closed && !studio.WindowIsClosingForMarker)
                         {
-                            if (opened) Close();
-                            else Show();
+                            // The owner keeps the entire result set available through Ctrl+Alt+P.
+                            if (!opened) Show();
                         }
                     }
                     break;

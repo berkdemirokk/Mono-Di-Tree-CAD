@@ -2211,7 +2211,7 @@ public partial class MainWindow : Window
                 if(!string.Equals(loaded.Version.Sha256, reviewHash, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Kalıp dosyası değişti. Pastalı yeniden hazırlayın.");
                 LoadDocumentCore(loaded.Project, true, null, openingProject:true);
-                SetStatus("Kalıp kopyası açıldı · Düzenlediğiniz çalışmayı yeni bir adla kaydedin.");
+                SetStatus("Kalıp kopyası açıldı · Farklı kaydedin · Pastala dönmek için Ctrl+Alt+P");
             }
             return true;
         }

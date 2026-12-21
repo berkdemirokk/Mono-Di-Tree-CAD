@@ -2,11 +2,11 @@
 
 ## Windows’ta ilk pastal
 
-1. Bu bilgisayarda KalipAtolyesi klasöründeki TekstilCAD.Studio.exe dosyasını açın. Klasördeki dosyalar birlikte çalışır. Ekranı kapatırsanız Ctrl+Alt+P ile yeniden açabilirsiniz.
+1. Bu bilgisayarda KalipAtolyesi klasöründeki TekstilCAD.Studio.exe dosyasını açın. Klasördeki dosyalar birlikte çalışır. CAD’e geçtikten sonra Ctrl+Alt+P ile aynı bedenlere dönebilirsiniz. Pencereyi kapatırsanız yeni bir oturum açılır.
 2. Arka planı sade, tek ürünün düz serildiği, kemeri ve iki alt ucu tam görünen bir etek veya pantolon fotoğrafı seçin. Fotoğrafı kutuya da bırakabilirsiniz. Boy bir fotoğraf ölçümü değildir. Kemer dahil bitmiş yan boyu girin.
 3. EUR bedeni seçin. Ek bedenler alanına istenirse 38,40 gibi ayrı bedenleri yazın. Kullanılabilir eni, boyu milimetre olarak ve takım adedini girin. Pastal hazırla düğmesine basın. Belirsiz görüntülerde desteklenen ürünü tam gösteren başka bir fotoğraf kullanın.
 4. Her bedeni ayrı seçerek paftaları ve 13 kontrolü inceleyin. Tasarım, kumaş yönü, kat, ayna, fermuar tarafı, adet ve gerçek kumaş kontrolü açık kalabilir. Eksik kontrol başarı sayılmaz.
-5. CAD’de aç seçeneği düzenlenebilir kalıbı yeni çalışma olarak getirir. Ctrl+S ile ayrı bir ad seçin. CAD’deki değişiklikler daha önce üretilmiş PDF, DXF, telefon ve PLT dosyalarını güncellemez.
+5. CAD’de aç seçeneği düzenlenebilir kalıbı yeni çalışma olarak getirir. Ctrl+S ile ayrı bir ad seçin. Belgeler klasörü buluta yönlendirilmişse yerel Projects klasörü önerilir. CAD’deki değişiklikler daha önce üretilmiş PDF, DXF, telefon ve PLT dosyalarını güncellemez.
 
 ## Dosyalar ve iPhone
 

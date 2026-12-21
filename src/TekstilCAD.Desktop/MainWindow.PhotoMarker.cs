@@ -47,6 +47,7 @@ public partial class MainWindow
         {
             if (!PhotoMarkerVerification)
             {
+                if (!current.IsVisible) current.Show();
                 if (current.WindowState == WindowState.Minimized) current.WindowState = WindowState.Normal;
                 current.Activate();
             }

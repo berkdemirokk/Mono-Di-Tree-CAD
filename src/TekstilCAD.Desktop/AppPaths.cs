@@ -25,9 +25,23 @@ internal static class AppPaths
     public static string UiPreferencesPath => Path.Combine(DataDirectory, TekstilCAD.Core.Theme.UiPreferences.FileName);
     public static string PrepareProjectsDirectory()
     {
-        TekstilCAD.FileFormats.ProjectStorage.EnsureWritableDestination(Path.Combine(ProjectsDirectory, "project.tcad"));
-        Directory.CreateDirectory(ProjectsDirectory);
-        return ProjectsDirectory;
+        static string Prepare(string path)
+        {
+            TekstilCAD.FileFormats.ProjectStorage.EnsureWritableDestination(Path.Combine(path, "project.tcad"));
+            Directory.CreateDirectory(path);
+            return path;
+        }
+        if (InteractiveProjectsDirectory is { } preferred)
+        {
+            try { return Prepare(preferred); }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                // A redirected Documents folder can contain a reparse point.
+                // Keep the write guard and prepare a separate local destination.
+                InteractiveProjectsDirectory = null;
+            }
+        }
+        return Prepare(ProjectsDirectory);
     }
     internal static void UseVerificationDirectory(string path)
     {

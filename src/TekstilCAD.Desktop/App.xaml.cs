@@ -35,7 +35,9 @@ public partial class App : Application
         CrashReporter.Attach();
         CrashReporter.ShowPendingNotice();
         // New projects are saved where people find them again: Documents\Kalıplarım (created on the first save).
-        AppPaths.InteractiveProjectsDirectory = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Kalıplarım");
+        string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        if (System.IO.Path.IsPathFullyQualified(documents))
+            AppPaths.InteractiveProjectsDirectory = System.IO.Path.Combine(documents, "Kalıplarım");
         var firstLaunch = !System.IO.File.Exists(AppPaths.UiPreferencesPath);
         if (firstLaunch) preferences.Save(AppPaths.UiPreferencesPath);
         var window = new MainWindow();
