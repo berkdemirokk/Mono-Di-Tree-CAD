@@ -308,6 +308,64 @@ internal static class PhotoMarkerAcceptance
             Require(CheckSize(36) == first, "36 seçildiğinde ilk pastala dönülmedi.");
             report["series36PieceIds"] = OpenReview(Path.Combine(series[0], "EUR-36"), 36);
             checks.Add("series-select-preview-and-open-each-size");
+
+            // The other size is a valid, internally consistent TCAD + review pair.
+            // It must not replace the size selected when the series was created.
+            studio.Commit("Korunacak düzenleme", () => studio.Document.Name = "EUR 36 düzenlemesi");
+            var current = studio.Document;
+            var edited = current.Clone();
+            int discardPrompts = 0;
+            studio.BeforeProjectReadForVerification = null;
+            studio.ConfirmOpenDiscardForVerification = () => { discardPrompts++; return (false, false); };
+            studio.ProjectOpenErrorForVerification = error => report["replacedFileError"] = error.Message;
+            string active = Path.Combine(series[0], "EUR-36");
+            string other = Path.Combine(series[0], "EUR-38");
+            string tcad = Path.Combine(active, "review.tcad"), metadata = Path.Combine(active, "review.json");
+            ProjectStorage.EnsureWritableDestination(tcad);
+            ProjectStorage.EnsureWritableDestination(metadata);
+            var initialFiles = Directory.EnumerateFiles(series[0], "*", SearchOption.AllDirectories)
+                .Select(path => ProjectStorage.CaptureVersion(path)).ToHashSet();
+            byte[] originalCad = File.ReadAllBytes(tcad), originalMetadata = File.ReadAllBytes(metadata);
+            var cadTime = File.GetLastWriteTimeUtc(tcad);
+            var metadataTime = File.GetLastWriteTimeUtc(metadata);
+            byte[] otherCad = File.ReadAllBytes(Path.Combine(other, "review.tcad"));
+            byte[] otherMetadata = File.ReadAllBytes(Path.Combine(other, "review.json"));
+            Require(!originalCad.SequenceEqual(otherCad) && !originalMetadata.SequenceEqual(otherMetadata),
+                "Dosya değişimi sınaması için iki farklı beden gerekli.");
+            try
+            {
+                File.WriteAllBytes(tcad, otherCad);
+                File.WriteAllBytes(metadata, otherMetadata);
+                string oldStatus = status.Text;
+                Click(actions.Single(action => action.Name == "OpenTcad"));
+                WaitFor(() => discardPrompts != 0 || !ReferenceEquals(current, studio.Document) ||
+                    (preview.Source == null && status.Text != oldStatus),
+                    "Farklı bedenin dosyalarıyla açma girişimi reddedilmedi.");
+                window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                Require(discardPrompts == 0 && ReferenceEquals(current, studio.Document) &&
+                        TekstilCAD.Core.DocumentSession.ContentEquals(edited, studio.Document),
+                    "Yanlış beden CAD çalışmasını etkiledi veya gereksiz kaydetme onayı açtı.");
+                CheckActions(false);
+                Require(!markerClosed && studio.CurrentPhotoMarker == window && !window.IsVisible && !studio.IsVisible &&
+                        resultSize.Items.Count == 0 && !summary.Text.Contains("EUR 36") &&
+                        !Find<Button>(window, "Zoom").IsEnabled &&
+                        Find<Button>(window, "Quality").Visibility != Visibility.Visible &&
+                        !string.IsNullOrWhiteSpace(status.Text),
+                    "Bütünlüğü bozulmuş seri ekranda kullanılabilir kaldı.");
+                Require(File.ReadAllBytes(tcad).SequenceEqual(otherCad) &&
+                        File.ReadAllBytes(metadata).SequenceEqual(otherMetadata),
+                    "Engellenen açma işlemi inceleme dosyalarına yazdı.");
+                report["replacedSizeStatus"] = status.Text;
+            }
+            finally
+            {
+                try { File.WriteAllBytes(tcad, originalCad); File.SetLastWriteTimeUtc(tcad, cadTime); }
+                finally { File.WriteAllBytes(metadata, originalMetadata); File.SetLastWriteTimeUtc(metadata, metadataTime); }
+            }
+            Require(initialFiles.SetEquals(Directory.EnumerateFiles(series[0], "*", SearchOption.AllDirectories)
+                    .Select(path => ProjectStorage.CaptureVersion(path))),
+                "Sınama sonrası seri dosyaları özgün kayıtla eşleşmiyor.");
+            checks.Add("replaced-series-review-blocked-originals-restored");
             extra.Text = "37";
             CheckActions(false);
             Require(resultSize.Items.Count == 0 && !summary.Text.Contains("EUR 36"),
