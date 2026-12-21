@@ -1,4 +1,4 @@
-"""Independent two-wing NET measurements for the EUR 36 trouser study."""
+"""Independent NET and CUT observations for the EUR 36 trouser study."""
 import copy
 import json
 import math
@@ -51,6 +51,25 @@ def waist_data(piece):
     return path, left, peak, right, pivot
 
 
+def cut_hit(ring, pivot, through):
+    """Intersect a positive ray and the actual CUT. Return point and walked station."""
+    # Express the ray in a local frame where the NET reference is (1, 0).
+    direction = through - pivot
+    hits = []
+    walked = 0.
+    for a,b in zip(ring, ring[1:]):
+        p, q = (a-pivot)/direction, (b-pivot)/direction
+        if p.imag != q.imag:
+            fraction = p.imag / (p.imag-q.imag)
+            if 0 <= fraction <= 1:
+                distance = p.real + fraction*(q.real-p.real)
+                if distance > 0:
+                    hits.append((distance, walked+fraction*abs(b-a)))
+        walked += abs(b-a)
+    first, station = min(hits)
+    return pivot + first*direction, station
+
+
 @unittest.skipUnless(PATTERN.is_file(), "Set SARTORIA_TEST_TROUSER_PATTERN to the EUR 36 trouser kalip.json")
 class TrouserFoldTests(unittest.TestCase):
     def setUp(self):
@@ -84,6 +103,43 @@ class TrouserFoldTests(unittest.TestCase):
                     self.assertGreaterEqual(row[field], 0.)
                     self.assertLess(row[field], .001)
                     self.assertAlmostEqual(row[field], measured, delta=1e-8)
+
+    def test_cut_mouth_crown_and_both_walked_wings_are_observations_only(self):
+        evidence = {}
+        state, _ = marker_quality._closure_report(self.pattern, evidence)
+        self.assertEqual(state, "blocked")
+        folded = evidence["foldedWaist"]
+        self.assertIs(folded["closedCutVerified"], False)
+        self.assertCountEqual([d["piece"] for d in folded["darts"]], ["M01","M02"])
+        for dart in folded["darts"]:
+            with self.subTest(piece=dart["piece"]):
+                piece, = [p for p in self.pattern["pieces"] if p["id"] == dart["piece"]]
+                path, left, peak, right, origin = waist_data(piece)
+                pivot = complex(*origin)
+                net = [complex(*p) for p in piece["net"]]
+                self.assertEqual(piece["net"][:len(path)], path)
+                ring = [complex(*p) for p in piece["cut"]]
+                self.assertEqual(ring[0], ring[-1])
+                a, sa = cut_hit(ring, pivot, net[left])
+                crown, sc = cut_hit(ring, pivot, net[peak])
+                b, sb = cut_hit(ring, pivot, net[right])
+                self.assertLess(sa, sc)
+                self.assertLess(sc, sb)
+                # Rotate the side onto the centre leg without scaling. Reflect
+                # the crown across the centre leg to locate the other flap.
+                centre = (net[left]-pivot) / abs(net[left]-pivot)
+                side = (net[right]-pivot) / abs(net[right]-pivot)
+                rotation = centre * side.conjugate()
+                turned_b = pivot + rotation*(b-pivot)
+                turned_crown = pivot + rotation*(crown-pivot)
+                reflected = pivot + centre**2 * (crown-pivot).conjugate()
+                expected = {"mouthResidualMm": abs(a-turned_b),
+                            "crownResidualMm": abs(reflected-turned_crown),
+                            "centreWingLengthMm": sc-sa,
+                            "sideWingLengthMm": sb-sc}
+                for field, measured in expected.items():
+                    # Compare calculations only. No limit on the physical gap.
+                    self.assertAlmostEqual(dart["cutObservation"][field], measured, delta=1e-8)
 
     def rejected(self, pattern):
         with self.assertRaises((marker_quality._Issue, ValueError)) as error:
