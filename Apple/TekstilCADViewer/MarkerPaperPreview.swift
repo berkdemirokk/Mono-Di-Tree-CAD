@@ -60,7 +60,11 @@ struct MarkerPaperPreview: View {
 
     private var legend: String {
         var items = [scaleNotice, "Dış çizgi kesim sınırını, ok iplik yönünü gösterir."]
-        if sheet.pieces.contains(where: { $0.marks.contains(where: \.appearsOnPaper) }) {
+        let visibleMarks = sheet.pieces.lazy.flatMap(\.marks).filter(\.appearsOnPaper)
+        if visibleMarks.contains(where: { $0.paperStroke == .lettering }) {
+            items.append("Parça içindeki yazılar kesintisiz çizilir.")
+        }
+        if visibleMarks.contains(where: { $0.paperStroke == .guide }) {
             items.append("Kesikli çizgiler iç işaretlerdir.")
         }
         if sheet.fold { items.append("Soldaki kalın çizgi kumaş katıdır. Bu kenarı kesmeyin.") }
@@ -97,7 +101,7 @@ struct MarkerPaperPreview: View {
 
                 for mark in piece.marks where mark.appearsOnPaper {
                     context.stroke(line(mark.path), with: .color(AppTheme.ink),
-                                   style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                                   style: StrokeStyle(lineWidth: 1, dash: mark.paperStroke == .lettering ? [] : [3, 2]))
                 }
                 if !piece.fold.isEmpty {
                     context.stroke(line(piece.fold), with: .color(AppTheme.warning), lineWidth: 3)

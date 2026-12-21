@@ -16,7 +16,12 @@ struct PaperMarker: Decodable, Sendable {
     }
 
     struct Mark: Decodable, Sendable {
+        enum PaperStroke: Equatable, Sendable {
+            case lettering, guide
+        }
+
         let role: String
+        let text: String?
         let path: [Point]
         let plot: Bool?
         let copyScope: String?
@@ -25,6 +30,14 @@ struct PaperMarker: Decodable, Sendable {
         // appear on both mirrored pieces as if both should receive it.
         var appearsOnPaper: Bool {
             plot != false && copyScope == nil && role != "left-copy-zip-stop"
+        }
+
+        var paperStroke: PaperStroke {
+            // The exporter places each glyph stroke on its own paper path.
+            guard appearsOnPaper, path.count >= 2, let text, !text.isEmpty, role == text else {
+                return .guide
+            }
+            return .lettering
         }
     }
 
