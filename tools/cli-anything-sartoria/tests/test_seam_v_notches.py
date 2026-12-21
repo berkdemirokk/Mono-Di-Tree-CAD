@@ -1,0 +1,138 @@
+"""Read the real V cuts at paired skirt and trouser seams, in source mm.
+
+Set SARTORIA_TEST_SKIRT_SERIES and SARTORIA_TEST_TROUSER_SERIES to the
+released series folders. Mutations below affect in-memory copies only.
+"""
+import copy
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import sys
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "agent-harness"))
+from cli_anything.sartoria import marker_quality
+
+
+def source(key, default):
+    series = Path(os.environ.get(f"SARTORIA_TEST_{key}_SERIES", ROOT.parents[1] / "work/photo-journey" / default))
+    return Path(os.environ.get(f"SARTORIA_TEST_{key}_PATTERN", series / "EUR-36/kalip.json"))
+
+
+SAMPLES = {
+    "duzetek": (source("SKIRT", "teslim30-etek"), ("D01", "D02"), {"yan": ("BASEN",)}),
+    "olcupantolon": (source("TROUSER", "teslim30-pantolon"), ("M01", "M02"),
+                     {"side": ("YAN-BASEN", "YAN-UYLUK", "YAN-DIZ"), "inseam": ("IC-UYLUK", "IC-DIZ")}),
+}
+
+
+def locate(pattern, code, edge, name):
+    piece, = (p for p in pattern["pieces"] if p["id"] == code)
+    mark, = (n for n in piece["notches"] if n["edge"] == edge and n["id"] == name)
+    i, = (i for i, p in enumerate(piece["cut"][:-1]) if math.dist(p, mark["tip"]) < 1e-8)
+    return piece, mark, i
+
+
+def point_at(points, station):
+    for a, b in zip(points, points[1:]):
+        if station <= abs(b-a):
+            return a + (b-a) * (station/abs(b-a))
+        station -= abs(b-a)
+    raise AssertionError("Station beyond the NET edge")
+
+
+def distort(piece, mark, i, variant):
+    cut = [complex(*p) for p in piece["cut"]]
+    center = complex(*mark["center"])
+    if variant == "outward":
+        cut[i] = 2*center - cut[i]  # Same length, opposite direction.
+    elif variant == "shallow":
+        cut[i] = (cut[i]+center)/2
+    elif variant == "narrow":
+        for j in (i-1, i+1):
+            cut[j] = (cut[j]+center)/2
+    elif variant == "off-axis":
+        # Move the entire V along the local tangent, along with its CUT records.
+        # Mouth, depth and direction stay unchanged. NET feet stay authentic.
+        tangent = (cut[i+1]-cut[i-1])/abs(cut[i+1]-cut[i-1])
+        for j in (i-1, i, i+1):
+            cut[j] += 0.75*tangent
+        center += 0.75*tangent
+        mark["center"] = [center.real, center.imag]
+        mark["cutStationMm"] += 0.75
+    elif variant == "detached-tip":
+        cut[i] = (cut[i]+center)/2  # Leave the metadata intact.
+    else:
+        raise AssertionError(variant)
+    if variant != "detached-tip":
+        mark["tip"] = [cut[i].real, cut[i].imag]
+    piece["cut"] = [[p.real, p.imag] for p in cut]
+    piece["cutAreaMm2"] = abs(sum((a.conjugate()*b).imag for a, b in zip(cut, cut[1:]))) / 2
+
+
+@unittest.skipUnless(all(s[0].is_file() for s in SAMPLES.values()), "Set both EUR 36 series paths")
+class SeamVNotchTests(unittest.TestCase):
+    def sources(self):
+        for model, (path, codes, edges) in SAMPLES.items():
+            job = json.loads(path.with_name("marker.json").read_bytes())
+            raw = path.read_bytes()
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), job["sources"]["kalip.json"])
+            pattern = json.loads(raw)
+            self.assertEqual((pattern["kind"], pattern["size"], pattern["units"]), (model, 36, "mm"))
+            yield pattern, codes, edges
+
+    def test_real_cut_notches_on_directed_net_edges(self):
+        for pattern, codes, edges in self.sources():
+            with self.subTest(model=pattern["kind"]):
+                before = copy.deepcopy(pattern)
+                evidence = {}
+                state, _ = marker_quality._seams(pattern, evidence)
+                self.assertEqual(state, "blocked")  # A digital match does not establish sewn fit.
+                self.assertEqual(pattern, before)
+                self.assertIn("seamVNotches", evidence)
+                measured = evidence["seamVNotches"]
+                self.assertIs(measured["physicalFitVerified"], False)
+                self.assertEqual(measured["pairCount"], sum(map(len, edges.values())))
+                keys = [(p, e, n) for p in codes for e in edges for n in edges[e]]
+                rows = measured["rows"]
+                self.assertCountEqual([(r["piece"], r["edge"], r["id"]) for r in rows], keys)
+                for row in rows:
+                    piece, mark, i = locate(before, row["piece"], row["edge"], row["id"])
+                    edge, = (e for e in piece["edges"] if e["id"] == row["edge"])
+                    points = [complex(*p) for p in edge["points"]]
+                    station = mark["s"] * sum(abs(a-b) for a, b in zip(points, points[1:]))
+                    self.assertAlmostEqual(row["netStationMm"], station, delta=1e-6)
+                    self.assertLess(abs(point_at(points, station)-complex(*mark["netXY"])), 1e-6)
+                    t = point_at(points, station+0.10) - point_at(points, station-0.10)
+                    a, tip, b = (complex(*p) for p in piece["cut"][i-1:i+2])
+                    vector = tip - complex(*mark["center"])
+                    self.assertLess(abs(vector - 3.2j*t/abs(t)), 1e-6)
+                    self.assertIs(row["inward"], True)
+                    self.assertAlmostEqual(row["tipDepthMm"], abs(vector), delta=1e-6)
+                    # The 2.5 mm pre-notch walk is not necessarily the straight chord.
+                    self.assertAlmostEqual(row["mouthChordMm"], abs(b-a), delta=1e-6)
+
+    def test_invalid_v_is_failed_even_with_unchanged_net_pairs(self):
+        for pattern, codes, edges in self.sources():
+            for code in codes:
+                for edge, names in edges.items():
+                    name = names[-1]
+                    for variant in ("outward", "shallow", "narrow", "off-axis", "detached-tip"):
+                        with self.subTest(piece=code, edge=edge, notch=name, change=variant):
+                            changed = copy.deepcopy(pattern)
+                            distort(*locate(changed, code, edge, name), variant)
+                            try:
+                                state, _ = marker_quality._seams(changed, {})
+                            except marker_quality._Issue as error:
+                                state = error.status
+                            except ValueError:
+                                state = "failed"  # Same mapping as build_report's inspect().
+                            self.assertEqual(state, "failed")
+
+
+if __name__ == "__main__":
+    unittest.main()
