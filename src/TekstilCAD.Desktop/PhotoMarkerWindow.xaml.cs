@@ -20,6 +20,10 @@ public partial class PhotoMarkerWindow : Window
     private int revision;
     private bool dark;
     private bool closed;
+    internal Window? PreviewForVerification { get; private set; }
+    internal ModifierKeys? ModifiersForVerification { get; set; }
+    private ModifierKeys ActiveModifiers => studio.PhotoMarkerVerification
+        ? ModifiersForVerification ?? Keyboard.Modifiers : Keyboard.Modifiers;
 
     internal PhotoMarkerWindow(MainWindow owner)
     {
@@ -31,6 +35,7 @@ public partial class PhotoMarkerWindow : Window
         EurSize.ItemsSource = Enumerable.Range(16, 16).Select(i => (i * 2).ToString(CultureInfo.InvariantCulture)).ToArray();
         EurSize.SelectedItem = "36";
         ResultSize.SelectionChanged += (_, _) => DisplayCurrent();
+        PageChoice.SelectionChanged += (_, _) => ShowPage();
         ExtraSizes.TextChanged += (_, _) =>
         {
             SeriesTip.Visibility = ExtraSizes.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -81,11 +86,14 @@ public partial class PhotoMarkerWindow : Window
         ReferenceActions.Children.Clear();
         ReferenceActions.Visibility = Visibility.Collapsed;
         ResultSize.ItemsSource = null;
+        PageChoice.ItemsSource = null;
+        PageChoice.Visibility = Visibility.Collapsed;
         ResultSize.Visibility = Quality.Visibility = Visibility.Collapsed;
         Preview.Source = null;
         SetActions(false);
         Summary.Text = "Her malzeme ayrı paftada gösterilir.";
         SheetInfo.Text = "PDF ve PLT  ·  1:1";
+        SheetInfo.ToolTip = null;
         bool empty = string.IsNullOrWhiteSpace(PhotoPath.Text);
         BlankHeading.Text = empty ? "İlk pastalınızı hazırlayın" : "Ölçüleri kontrol edin";
         BlankHint.Text = empty ? "Bir etek veya pantolon fotoğrafı seçin.\nÖlçüleri kontrol edip Pastal hazırla’ya basın."
@@ -195,7 +203,7 @@ public partial class PhotoMarkerWindow : Window
     private void Shortcuts(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape && pending != null) { pending.Cancel(); e.Handled = true; }
-        if (Keyboard.Modifiers != ModifierKeys.Control) return;
+        if (ActiveModifiers != ModifierKeys.Control) return;
         if (e.Key == Key.O) { ChoosePhoto(this, e); e.Handled = true; }
         if (e.Key == Key.Enter && job != null) { Expand(this, e); e.Handled = true; }
     }
@@ -347,14 +355,29 @@ public partial class PhotoMarkerWindow : Window
     {
         if (ResultSize.SelectedIndex < 0 || ResultSize.SelectedIndex >= series.Length) return;
         var result = series[ResultSize.SelectedIndex];
+        job = result;
+        PageChoice.SelectedIndex = -1;
+        PageChoice.ItemsSource = result.Materials.Select((m, i) => $"{i+1:00}   {m}")
+            .Prepend("Tüm paftalar").ToArray();
+        PageChoice.Visibility = Visibility.Visible;
+        PageChoice.SelectedIndex = 0;
+    }
+
+    private void ShowPage()
+    {
+        int index = PageChoice.SelectedIndex;
+        if (index < 0 || job is not { } result || index > result.Materials.Length) return;
         try
         {
-            Preview.Source = ReadImage(result.Files["preview"], 2200, result.PreviewDigest);
-            job = result;
+            var file = index == 0 ? "pastal.png" : PhotoMarkerJob.PageImage(index);
+            Preview.Source = ReadImage(Path.Combine(result.Folder, file), 2200, result.Digests[file]);
             SetActions(true);
             Quality.Visibility = Visibility.Visible;
             Summary.Text = $"EUR {result.Size}   ·   {result.Templates} şablon   ·   {result.Quantity} parça   ·   {Number(Sets)} takım";
-            SheetInfo.Text = $"{result.LengthsMm.Length} pafta   ·   {Number(WidthMm)} mm en   ·   PDF ve PLT 1:1";
+            SheetInfo.Text = index == 0
+                ? $"{result.Materials.Length} pafta   ·   {Number(WidthMm)} mm en   ·   1:1"
+                : $"{Number(WidthMm)} × {result.LengthsMm[index-1]} mm";
+            SheetInfo.ToolTip = $"{PageChoice.SelectedItem}   ·   {SheetInfo.Text}   ·   Önizleme ölçeksizdir.";
             string prefix = series.Length > 1 ? $"{series.Length} beden hazır." : "Pastal hazır.";
             Report(prefix + (result.Model == "olcupantolon" ?
                 " Fermuar için giyenin solunu kumaş yüzünde kontrol edin. Yazıcıya gönderilmedi." :
@@ -376,17 +399,24 @@ public partial class PhotoMarkerWindow : Window
         if (Preview.Source is not BitmapSource source) return;
         var image = new Image { Source = source, Width = source.PixelWidth, Height = source.PixelHeight };
         var canvas = new ScrollViewer { Content = image, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
-        var popup = new Window { Owner = this, Title = $"{Summary.Text}    ·    Ctrl + fare tekerleği ile büyüt    ·    Esc ile kapat",
+        var popup = new Window { Title = $"{PageChoice.SelectedItem}   ·   {Summary.Text}    ·    Ctrl + fare tekerleği ile büyüt    ·    Esc ile kapat",
             Background = Background, Content = canvas, WindowState = WindowState.Maximized };
         popup.PreviewMouseWheel += (_, args) =>
         {
-            if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) return;
+            if (!ActiveModifiers.HasFlag(ModifierKeys.Control)) return;
             double w = Math.Clamp(image.Width * (args.Delta > 0 ? 1.20 : 1 / 1.20), 450, source.PixelWidth * 4);
             image.Height *= w / image.Width;
             image.Width = w;
             args.Handled = true;
         };
         popup.PreviewKeyDown += (_, args) => { if (args.Key == Key.Escape) popup.Close(); };
+        if (studio.PhotoMarkerVerification)
+        {
+            PreviewForVerification = popup;
+            popup.Closed += (_, _) => PreviewForVerification = null;
+            return;
+        }
+        popup.Owner = this;
         popup.ShowDialog();
     }
 

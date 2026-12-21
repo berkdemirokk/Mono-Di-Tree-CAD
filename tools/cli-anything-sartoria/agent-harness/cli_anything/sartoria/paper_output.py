@@ -361,4 +361,11 @@ def _preview(fitz,folder,job):
                 page.draw_polyline(head,color=edge,width=2.5*k,lineJoin=1)
                 inside.append(head)
                 piece_label(page,piece,cut,inside,26*k)
+        # Render each cell from its vectors, preserving detail when the operator zooms in.
+        for i, (block, (x,y,w,h,_,_)) in enumerate(zip(job["layouts"], cells), 1):
+            ratio = min(6.0, 1760/max(w,h))
+            dest = folder / f"pafta-{i:02d}.png"
+            page.get_pixmap(matrix=fitz.Matrix(ratio,ratio),
+                            clip=fitz.Rect(x,y,x+w,y+h)).save(dest)
+            block["previewSha256"] = digest(dest)
         page.get_pixmap().save(folder/"pastal.png")

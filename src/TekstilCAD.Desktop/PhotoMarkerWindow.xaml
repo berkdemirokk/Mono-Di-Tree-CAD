@@ -157,7 +157,7 @@
      <ComboBox DockPanel.Dock="Right" x:Name="ResultSize" Width="78" Margin="6,6,0,0" VerticalAlignment="Top" Height="36"
                Visibility="Collapsed" ToolTip="Pastalı gösterilecek EUR bedeni" AutomationProperties.Name="Sonuç bedeni"/>
      <StackPanel>
-      <TextBlock FontSize="23" FontWeight="SemiBold" Text="Pastal önizlemesi"/>
+      <TextBlock FontSize="23" FontWeight="SemiBold" Text="Pastal önizlemesi" ToolTip="Önizleme ölçeksizdir. Kesim ölçüsü için 1:1 PDF kullanın."/>
       <TextBlock x:Name="Summary" Style="{StaticResource Hint}" Margin="0,5,0,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
      </StackPanel>
     </DockPanel>
@@ -200,7 +200,9 @@
              Padding="10,3" MinHeight="30" ToolTip="Telefonda incelemek için ölçeksiz PDF. Kesim için 1:1 PDF kullanın."/>
      <Button x:Name="Quality" Style="{StaticResource Soft}" DockPanel.Dock="Right" Visibility="Collapsed" Content="13 kontrol" MinHeight="30"
              Padding="10,3" Click="OpenQuality" VerticalAlignment="Center" Margin="8,0,0,0"/>
-     <TextBlock DockPanel.Dock="Right" Text="Ölçeksiz önizleme" Style="{StaticResource Hint}" Margin="12,0,0,0"/>
+     <ComboBox DockPanel.Dock="Right" x:Name="PageChoice" Visibility="Collapsed" MinWidth="122" MaxWidth="168" Height="31"
+                VerticalAlignment="Center" Margin="8,0,0,0" AutomationProperties.Name="Malzeme ve pafta"
+                ToolTip="Ölçeksiz önizleme için malzeme seçin. Çıkış dosyaları tüm paftaları içerir."/>
      <TextBlock x:Name="SheetInfo" Style="{StaticResource Hint}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
     </DockPanel>
     <Grid Grid.Row="3">

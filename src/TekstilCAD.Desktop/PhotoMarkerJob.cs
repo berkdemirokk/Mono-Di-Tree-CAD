@@ -24,6 +24,8 @@ internal sealed class PhotoMarkerJob
     public required Dictionary<string, string> Files { get; init; }
     public required string[] PlotFiles { get; init; }
     public required int[] LengthsMm { get; init; }
+    public required string[] Materials { get; init; }
+    public static string PageImage(int n) => FormattableString.Invariant($"pafta-{n:00}.png");
 
     private sealed record Response(bool Ok, string? Command = null, bool? ProductionApproved = null,
         JsonElement Error = default, JsonElement Data = default);
@@ -37,7 +39,7 @@ internal sealed class PhotoMarkerJob
         Dictionary<string, string> Sources, Layout[] Layouts);
     private sealed record Review(string Status, bool ProductionApproved, string Model, int Size, int Templates,
         int Quantity, string ReviewSha256, Dictionary<string, string> Sha256);
-    private sealed record Layout(string Plt, string PltSha256, int WidthMm, int LengthMm, JsonElement Pieces);
+    private sealed record Layout(string Plt, string PltSha256, int WidthMm, int LengthMm, JsonElement Pieces, string Material, string PreviewSha256);
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -350,6 +352,12 @@ internal sealed class PhotoMarkerJob
             if (page == null || page.Plt != name || page.WidthMm != data.WidthMm || page.LengthMm is < 1 or > 4990 ||
                 page.LengthMm != data.LengthsMm[i] || page.Pieces.ValueKind != JsonValueKind.Array || page.Pieces.GetArrayLength() == 0)
                 throw new InvalidDataException(InvalidResult);
+            if (string.IsNullOrWhiteSpace(page.Material) || page.Material.Length > 120 || page.Material.Any(char.IsControl)
+                || string.IsNullOrWhiteSpace(page.PreviewSha256))
+                throw new InvalidDataException(InvalidResult);
+            var preview = PageImage(i + 1);
+            await VerifyHashAsync(CheckFile(folder, preview), page.PreviewSha256, token).ConfigureAwait(false);
+            digests[preview] = page.PreviewSha256;
             quantity += page.Pieces.GetArrayLength();
             digests[name] = page.PltSha256;
             plots[i] = CheckFile(folder, name);
@@ -361,7 +369,8 @@ internal sealed class PhotoMarkerJob
         {
             Size = data.Size, Templates = data.Templates, Quantity = data.Quantity, Model = data.Model, InputMode = data.Mode,
             Input = input, InputDigest = report.PhotoSha256, Digests = digests, PreviewDigest = report.PreviewSha256,
-            ReviewDigest = review.ReviewSha256, Folder = folder, Files = files, PlotFiles = plots, LengthsMm = data.LengthsMm
+            ReviewDigest = review.ReviewSha256, Folder = folder, Files = files, PlotFiles = plots, LengthsMm = data.LengthsMm,
+            Materials = report.Layouts.Select(page => page.Material).ToArray()
         };
     }
 
