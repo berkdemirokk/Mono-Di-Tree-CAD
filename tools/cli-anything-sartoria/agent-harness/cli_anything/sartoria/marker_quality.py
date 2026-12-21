@@ -595,7 +595,7 @@ def _shape_key(pts):
     return min(seq[i:]+seq[:i] for seq in (points,points[::-1]) for i,v in enumerate(seq) if v==first)
 
 
-def _series_geometry(pattern, review, document, size):
+def _series_geometry(pattern, review, document, size, dart_paths):
     """Compare each CAD template and its actual NET helper in the source frame."""
     cad = document[1]["Pieces"]
     by_id = {p["Id"]:p for p in cad}
@@ -607,12 +607,15 @@ def _series_geometry(pattern, review, document, size):
     listed = Counter(key for r in rows for key in (r["tcadId"], *r["helperIds"]))
     _check(Counter(p["Id"] for p in cad) == listed,
            f"EUR {size} CAD dosyasında kayıt dışı, eksik veya yinelenen yol var.")
-    if pattern["kind"] == "duzetek":
+    dart_role = {"duzetek": "sewn_dart", "olcupantolon": "dart"}.get(pattern["kind"])
+    if dart_role:
         from .review import _project
         # Rebuild the expected IDs and mark records from the bound pattern.
         # Listing an extra CAD path in the review must not make it legitimate.
-        _, expected_rows = _project(pattern, review["sha256"]["json"])
-        _check(rows == expected_rows, f"EUR {size} etek CAD işaret kaydı kaynak kalıpla farklı.")
+        projected, expected_rows = _project(pattern, review["sha256"]["json"])
+        _check(rows == expected_rows, f"EUR {size} CAD işaret kaydı kaynak kalıpla farklı.")
+        _check(all(by_id[p["Id"]].get("Notches", []) == p.get("Notches", [])
+                   for p in projected[1]["Pieces"]), f"EUR {size} CAD çıtları CUT noktalarıyla farklı.")
     geometry = {"net":{}, "cut":{}}
     for row in rows:
         piece = pieces[row["sourceIndex"]]
@@ -620,17 +623,19 @@ def _series_geometry(pattern, review, document, size):
         lines = [by_id[key] for key in row["helperIds"] if by_id[key]["Name"] == piece["id"]+" · NET"]
         _check(len(lines) == 1, "Her şablonda bir NET hattı gerekli.")
         dx,dy = row["translationMm"]
-        if pattern["kind"] == "duzetek":
-            marks = {f"{piece['id']} · {i} · sewn_dart": m["points"]
-                     for i, m in enumerate(piece["marks"], 1) if m["role"] == "sewn_dart"}
-            paths = [by_id[k] for k in row["helperIds"] if by_id[k]["Name"].endswith(" · sewn_dart")]
+        if dart_role:
+            marks = {f"{piece['id']} · {i} · {dart_role}": m
+                     for i, m in enumerate(piece["marks"], 1) if m["role"] == dart_role}
+            paths = [by_id[k] for k in row["helperIds"] if by_id[k]["Name"].endswith(" · "+dart_role)]
             _check(Counter(p["Name"] for p in paths) == Counter(marks.keys()),
                    f"EUR {size} / {piece['id']} CAD pens işaretleri eksik veya yinelenmiş.")
             for path in paths:
                 pts = [(p["X"]-dx, p["Y"]-dy) for p in path["Points"]]
+                mark = marks[path["Name"]]
                 _check(path["Metadata"]["Size"] == str(size) and path["Metadata"]["Role"] == "Yardımcı"
-                       and path["Closed"] is False and len(pts) == 3 and _same(pts, marks[path["Name"]]),
+                       and path["Closed"] is False and len(pts) == 3 and _same(pts, mark["points"]),
                        f"EUR {size} / {piece['id']} CAD pens ayakları veya ucu farklı.")
+                dart_paths[piece["id"], mark["id"]] = pts
         for key,path in (("net",lines[0]),("cut",by_id[row["tcadId"]])):
             _check(path["Metadata"]["Size"] == str(size) and path["Closed"] is (key == "cut"),
                    f"EUR {size} CAD beden veya hat türü farklı.")
@@ -694,22 +699,33 @@ def _grade_walk(sources):
     return dict(steps=steps, allControlPointsVerified=False, frame="source-net-mm")
 
 
-def _skirt_grade_row(pattern, grade, source_hash):
-    """Measure the three sewn darts independently of the vertex count in other sizes."""
+def _dart_grade_row(pattern, grade, source_hash, dart_paths):
+    """Measure each sewn dart independently of the vertex count in other sizes."""
     body, closed_waist, hip, _ = grade
     size = body["eur"]
-    _skirt_fold(pattern)  # includes the centre fold, the actual CUT lips and their link to NET feet
+    trousers = pattern["kind"] == "olcupantolon"
     targets = {}
-    for region, measured, criterion in (("waist", closed_waist, "Dört kapalı bel ve kemer"),
-                                         ("hip", hip, "Tam basen")):
+    for region, measured, field, criterion in (
+            ("waist", closed_waist, "closedWaistMm" if trousers else "waistMm",
+             "Kapalı bel" if trousers else "Dört kapalı bel ve kemer"),
+            ("hip", hip, "hipLevelMm" if trousers else "hipMm", "Basen" if trousers else "Tam basen")):
         target = body[region+"Cm"]*10 + pattern["params"][region+"EaseMm"]
-        _check(abs(target-pattern["finished"][region+"Mm"]) <= 1e-6 and
+        _check(abs(target-pattern["finished"][field]) <= 1e-6 and
                abs(target-measured) <= _tolerance(pattern, criterion),
-               f"EUR {size} etek serisinde vücut, bolluk ve NET çevresi farklı.")
+               f"EUR {size} serisinde vücut, bolluk ve NET çevresi farklı.")
         targets[region] = target
+    pieces = {p["id"]: p for p in pattern["pieces"]}
+    if trousers:
+        from .trouser_fold import measure_grade
+        _check(set(dart_paths) == {("M01", "BEL-PENS"), ("M02", "BEL-PENS")},
+               f"EUR {size} pantolon CAD pens kimlikleri farklı.")
+        _seams(pattern, {})  # actual side, inseam and waistband notches, separate from dart feet
+        darts = [measure_grade(pieces[code], targets["waist"], targets["hip"], dart_paths[code, "BEL-PENS"])
+                 for code in ("M01", "M02")]
+        return dict(size=size, sourceSha256=source_hash, darts=darts)
+    _skirt_fold(pattern)  # includes the centre fold, the actual CUT lips and their link to NET feet
     difference = (targets["hip"]-targets["waist"])/2
     _check(difference > 0, "Etek pensleri için pozitif yarım basen–bel farkı gerekli.")
-    pieces = {p["id"]: p for p in pattern["pieces"]}
     # duzetek.waistline / solve_width: centre-to-side axis fraction, share of
     # the half-circumference difference, depth and waist ordinate in source mm.
     plan = (("D01", "F1", .48, .145, 90, -2),
@@ -757,17 +773,28 @@ def _skirt_grade_row(pattern, grade, source_hash):
     return dict(size=size, sourceSha256=source_hash, differenceMm=difference, darts=darts)
 
 
-def _skirt_grade(rows, rule_digest):
+def _dart_grade(rows, rules):
     rows.sort(key=lambda row: row["size"])
+    trousers = "olcupantolon.py" in rules
     steps = []
     for before, after in zip(rows, rows[1:]):
-        deltas = [dict(piece=a["piece"], id=a["id"], mouthDeltaMm=b["mouthMm"]-a["mouthMm"],
-                       axisDeltaMm=b["axisXmm"]-a["axisXmm"], lengthDeltaMm=b["lengthMm"]-a["lengthMm"])
-                  for a, b in zip(before["darts"], after["darts"], strict=True)]
+        deltas = []
+        for a, b in zip(before["darts"], after["darts"], strict=True):
+            _check((a["piece"], a["id"]) == (b["piece"], b["id"]), "Seride pens kimliği değişti.")
+            delta = dict(piece=a["piece"], id=a["id"], mouthDeltaMm=b["mouthMm"]-a["mouthMm"],
+                         lengthDeltaMm=b["lengthMm"]-a["lengthMm"])
+            if trousers:
+                delta["pointDeltasMm"] = [[x2-x1, y2-y1] for (x1,y1),(x2,y2) in
+                                          zip(a["pointsMm"], b["pointsMm"], strict=True)]
+            else:
+                delta["axisDeltaMm"] = b["axisXmm"]-a["axisXmm"]
+            deltas.append(delta)
         steps.append(dict(fromSize=before["size"], toSize=after["size"], darts=deltas))
     measured = [d for row in rows for d in row["darts"]]
-    return dict(rows=rows, steps=steps, dartCount=len(measured), ruleSource="duzetek.py:39-59,68-78",
-                ruleSha256=rule_digest, maxResidualMm=max(d["maxResidualMm"] for d in measured),
+    rule_source = "olcupantolon.py:87-98,132-169 / pantolon.py:112-178" if trousers else "duzetek.py:39-59,68-78"
+    return dict(rows=rows, steps=steps, dartCount=len(measured), ruleSource=rule_source,
+                ruleSha256=rules["olcupantolon.py" if trousers else "duzetek.py"], ruleHashes=rules,
+                maxResidualMm=max(d["maxResidualMm"] for d in measured),
                 gradeToleranceMm=None, allControlPointsVerified=False, physicalFitVerified=False,
                 productionApproved=False)
 
@@ -787,10 +814,11 @@ def series_evidence(jobs):
                standard["measurementKind"] == "full-body-circumferences", "EUR tablosu tanınmadı.")
         rows = []
         grades = {}
-        skirt_rows = []
-        if jobs[0]["model"] == "duzetek":
-            rule = settings.WORKSPACE / "tools/kalip_atolye/duzetek.py"
-            rule_digest = hashlib.sha256(rule.read_bytes()).hexdigest()
+        dart_rows = []
+        model = jobs[0]["model"]
+        rule_names = {"duzetek": ("duzetek.py",), "olcupantolon": ("olcupantolon.py", "pantolon.py")}
+        rules = {name: hashlib.sha256((settings.WORKSPACE/"tools/kalip_atolye"/name).read_bytes()).hexdigest()
+                 for name in rule_names.get(model, ())}
         for item in jobs:
             folder = Path(item["folder"]).resolve(strict=True)
             size = item["size"]
@@ -821,13 +849,15 @@ def series_evidence(jobs):
                    review["sha256"]["json"] == sources["kalip.json"] and review["sha256"]["dxf"] == sources["kalip.dxf"],
                    "Seride CAD kaynağı değişti.")
             cad = json.loads(_read(folder,"review.tcad",review["reviewSha256"]))
-            geometry = _series_geometry(pattern,review,cad,size)
+            dart_paths = {}
+            geometry = _series_geometry(pattern,review,cad,size,dart_paths)
             grades[size] = _grade_source(pattern)
-            if pattern["kind"] == "duzetek":
-                rules = [v for k, v in record["dependencies"].items()
-                         if k.replace(chr(92), "/").split("/")[-1] == rule.name]
-                _check(rules == [rule_digest], f"EUR {size} etek kuruluş kaynağı değişti.")
-                skirt_rows.append(_skirt_grade_row(pattern, grades[size], sources["kalip.json"]))
+            for name, digest in rules.items():
+                matches = [v for k, v in record["dependencies"].items()
+                           if k.replace(chr(92), "/").split("/")[-1] == name]
+                _check(matches == [digest], f"EUR {size} kuruluş kaynağı değişti: {name}")
+            if rules:
+                dart_rows.append(_dart_grade_row(pattern, grades[size], sources["kalip.json"], dart_paths))
             rows.append(dict(size=size, body=pattern["body"], templates=len(pattern["pieces"]),
                              tcadSha256=review["reviewSha256"], geometry=geometry))
         for key in ("net","cut"):
@@ -835,8 +865,8 @@ def series_evidence(jobs):
                    f"Seride farklı bedenlere aynı {key.upper()} geometrisi verilmiş.")
         evidence = dict(schema=1,sizes=sizes,independentRows=len(rows),uniqueGeometry=len(rows),rows=rows,
                         tableSha256=table_digest,gradeWalk=_grade_walk(grades),productionApproved=False)
-        if skirt_rows:
-            evidence["skirtDartGrade"] = _skirt_grade(skirt_rows, rule_digest)
+        if dart_rows:
+            evidence["trouserDartGrade" if model == "olcupantolon" else "skirtDartGrade"] = _dart_grade(dart_rows, rules)
         return evidence
     except _Issue as exc:
         raise ValueError(str(exc)) from exc

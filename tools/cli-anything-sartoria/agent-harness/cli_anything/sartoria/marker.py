@@ -233,15 +233,18 @@ def run_series(photo, sizes, length_mm, width_mm, sets, out):
                          gradeStepCount=len(steps), allControlPointsVerified=False),
                          message=f"{len(sizes)} beden ve {len(steps)} geçişte NET kenarları ölçüldü. "
                                  "Tüm seri noktaları doğrulanmadı.")
-            if grade := evidence.get("skirtDartGrade"):
+            grade_key = "trouserDartGrade" if row["model"] == "olcupantolon" else "skirtDartGrade"
+            if grade := evidence.get(grade_key):
                 measured = next(r for r in grade["rows"] if r["size"] == row["size"])
-                check["evidence"]["skirtDartGrade"] = dict(
+                check["evidence"][grade_key] = dict(
                     measured, dartCount=grade["dartCount"], stepCount=len(grade["steps"]),
                     maxResidualMm=grade["maxResidualMm"], gradeToleranceMm=None,
                     physicalFitVerified=False, productionApproved=False)
-                mouth = f"{measured['darts'][0]['mouthMm']:.3f}".rstrip("0").rstrip(".").replace(".", ",")
+                mouths = [f"{d['mouthMm']:.3f}".rstrip("0").rstrip(".").replace(".", ",") for d in measured["darts"]]
+                detail = (f"ön pens ağzı {mouths[0]} mm, arka {mouths[1]} mm" if grade_key == "trouserDartGrade"
+                          else f"ön pens ağzı {mouths[0]} mm")
                 check["message"] = (f"{len(sizes)} bedende {grade['dartCount']} pens ölçüldü. "
-                                    f"EUR {row['size']} ön pens ağzı {mouth} mm. Diğer seri noktaları açık.")
+                                    f"EUR {row['size']} {detail}. Diğer seri noktaları açık.")
             quality["counts"][check["status"]] += 1
             job["mobileSha256"] = core.digest(make_mobile_pdf(job, directory))
             _write(marker,job)

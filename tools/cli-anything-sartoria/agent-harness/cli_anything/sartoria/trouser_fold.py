@@ -1,5 +1,6 @@
 """Closed NET measurements for the shaped waist darts on the M01 and M02 panels."""
 import cmath
+from math import fsum, isfinite
 
 from .skirt_fold import point, reflect, require, segment_distance, unique_index, unit
 
@@ -90,3 +91,59 @@ def measure_panel(piece):
                 legResidualMm=leg, tangentAt10Mm=tangent, netToleranceMm=0.001,
                 centreSamples=n+1, sideSamples=len(roof)-n,
                 cutObservation=_cut_observation(piece, apex, a, roof[n], b, rotation))
+
+
+def measure_grade(piece, finished_waist, finished_hip, cad):
+    """Both feet lie on the directed NET waist. These panels have no dart-mouth V notches."""
+    measure_panel(piece)  # mark identity, press direction, ordered feet and closed NET wings
+    code = piece["id"]
+    back = code == "M02"
+    dart, = piece["darts"]
+    mark, = [m for m in piece["marks"] if m.get("id") == dart["id"]]
+    require(mark["type"] == "line", f"{code} pensi çizgi olarak aktarılmalı.")
+    expected_notches = {"side": {"YAN-BASEN", "YAN-UYLUK", "YAN-DIZ"},
+                        "inseam": {"IC-UYLUK", "IC-DIZ"}}
+    require(len(piece["notches"]) == 5 and
+            all({n["id"] for n in piece["notches"] if n["edge"] == edge} == labels
+                for edge, labels in expected_notches.items()), f"{code} pantolon çıtları farklı.")
+    path = [point(p) for p in piece["net"][:len(piece["edges"][0]["points"])]]
+    first, apex, last = map(point, dart["points"])
+    i, j = unique_index(path, first), unique_index(path, last)
+    require(1 < i < j < len(path)-1, f"{code} yönlü bel üzerinde pens ayakları eksik.")
+    a, b = path[i], path[j]
+    stations = [fsum(abs(path[n+1]-path[n]) for n in range(k)) for k in (i, j)]
+    mouth = abs(b-a)
+    length = abs(apex-(a+b)/2)
+
+    # olcupantolon.upper sets the nominal intake and depth. Recover the solved
+    # half-intake h from the start of the straight 18 mm wing in the waist frame.
+    # pantolon.contoured_waist samples its quadratic at t=1/2: both the actual
+    # half-mouth and depth grow by the factor 1 + 9*h/(depth²+h²).
+    target = finished_waist/4 + (3 if back else -3)
+    intake = (finished_hip-finished_waist)/4 * (.40 if back else .215)
+    depth = 115 if back else 85
+    wing = 18
+    side = path[-1].real
+    u = unit(path[1]-path[0])
+    require(u.real > 0, f"{code} bel hattı ortadan yana yürümüyor.")
+    x = side-(target+intake)*(.48 if back else .47)
+    origin = complex(x, (x-side+20)*u.imag/u.real)
+    support = (origin-path[1])/u
+    h = support.real-wing
+    require(3 <= h <= 16, f"{code} pens çözümü kaynak aralığının dışında.")
+    factor = 1 + (wing/2)*h/(depth*depth+h*h)
+    mid = origin + 1j*u*depth*(1-factor)
+    expected = [mid-u*h*factor, origin+1j*u*depth, mid+u*h*factor]
+    measured = [a, apex, b]
+    proof = piece["waistStudy"]
+    cad_error = max(abs(q-point(v)) for q, v in zip(measured, cad, strict=True))
+    errors = [cad_error, abs(support.imag), abs(proof["originalMouthMm"]-intake),
+              abs(proof["originalClosedMm"]-target), abs(proof["solvedMouthMm"]-mouth),
+              abs(proof["wingMm"]-wing), max(abs(v-w) for v, w in zip(measured, expected))]
+    # Coordinate identity only. There is no independent grading tolerance.
+    require(all(isfinite(e) and e <= 1e-6 for e in errors),
+            f"{code} pens ölçüsü, CAD veya kaynak kuruluşuyla uyuşmuyor.")
+    return dict(piece=code, id=dart["id"], pressTo=dart["pressTo"],
+                pointsMm=[[p.real, p.imag] for p in measured], footStationsMm=stations,
+                mouthMm=mouth, lengthMm=length, originalIntakeMm=intake, targetClosedWaistMm=target,
+                cadResidualMm=cad_error, maxResidualMm=max(errors))
