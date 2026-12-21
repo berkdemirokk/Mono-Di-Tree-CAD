@@ -16,6 +16,7 @@ public partial class PhotoMarkerWindow : Window
 {
     private readonly MainWindow studio;
     private CancellationTokenSource? pending;
+    private CancellationTokenSource? pageWork;
     private PhotoMarkerJob? job;
     private PhotoMarkerJob[] series = [];
     private int revision;
@@ -55,7 +56,7 @@ public partial class PhotoMarkerWindow : Window
             InvalidateResult();
         };
         PhotoPath.TextChanged += (_, _) => UpdatePhoto();
-        Closed += (_, _) => { closed = true; pending?.Cancel(); ReleaseTemporaryPhoto(); };
+        Closed += (_, _) => { closed = true; pending?.Cancel(); pageWork?.Cancel(); ReleaseTemporaryPhoto(); };
         InvalidateResult();
     }
 
@@ -85,6 +86,8 @@ public partial class PhotoMarkerWindow : Window
     private void SetActions(bool enabled)
     {
         foreach (var b in new[] { OpenPdf, OpenMobile, OpenPlt, OpenDxf, OpenTcad, OpenFolder, Zoom }) b.IsEnabled = enabled;
+        OpenPageCad.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        OpenPageCad.IsEnabled = enabled && pageWork == null && PageChoice.SelectedIndex > 0;
         Preview.Cursor = enabled ? Cursors.Hand : Cursors.Arrow;
         Frame.Visibility = Blank.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -92,6 +95,7 @@ public partial class PhotoMarkerWindow : Window
     private void InvalidateResult()
     {
         revision++;
+        pageWork?.Cancel();
         job = null;
         series = [];
         ReferenceActions.Children.Clear();
@@ -430,6 +434,7 @@ public partial class PhotoMarkerWindow : Window
 
     private void ShowPage()
     {
+        pageWork?.Cancel();
         int index = PageChoice.SelectedIndex;
         if (index < 0 || job is not { } result || index > result.Materials.Length) return;
         try
@@ -495,7 +500,7 @@ public partial class PhotoMarkerWindow : Window
 
     private async Task<bool> CurrentIsValidAsync()
     {
-        if (job == null || rechecking || closed) return false;
+        if (job == null || rechecking || pageWork != null || closed) return false;
         var selected = job;
         int request = revision;
         rechecking = true;
@@ -516,6 +521,52 @@ public partial class PhotoMarkerWindow : Window
         finally { rechecking = false; RetryCleanup(); }
     }
 
+    private async Task OpenEditableCopyAsync(string path, string digest)
+    {
+        bool opened = false;
+        if (!studio.PhotoMarkerVerification) Hide();
+        try { opened = await studio.OpenMarkerCopyAsync(path, digest); }
+        finally
+        {
+            if (!opened && !studio.PhotoMarkerVerification && !closed && !studio.WindowIsClosingForMarker)
+                Show();
+        }
+    }
+
+    private async void OpenSelectedPageCad(object sender, RoutedEventArgs e)
+    {
+        int page = PageChoice.SelectedIndex;
+        if (closed || rechecking || pageWork != null || page <= 0 || job is not { } selected) return;
+        int request = revision;
+        using var cancellation = pageWork = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        bool IsCurrent() => !closed && job == selected && revision == request && PageChoice.SelectedIndex == page;
+        OpenPageCad.IsEnabled = false;
+        try
+        {
+            await selected.RecheckAsync();
+            cancellation.Token.ThrowIfCancellationRequested();
+            var drawing = await selected.ReadPageDrawingAsync(page, cancellation.Token);
+            await selected.RecheckAsync();
+            cancellation.Token.ThrowIfCancellationRequested();
+            if (IsCurrent()) await OpenEditableCopyAsync(drawing.Tcad, drawing.Sha256);
+        }
+        catch (OperationCanceledException)
+        {
+            if (IsCurrent()) Report("Pafta açılamadı. Aynı paftayı yeniden seçip deneyin.", true);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or
+            InvalidOperationException or System.Text.Json.JsonException or System.ComponentModel.Win32Exception)
+        {
+            if (IsCurrent()) Report("Pafta CAD’de açılamadı. " + ex.Message, true);
+        }
+        finally
+        {
+            pageWork = null;
+            if (!closed) OpenPageCad.IsEnabled = job != null && PageChoice.SelectedIndex > 0;
+            RetryCleanup();
+        }
+    }
+
     private async void OpenOutput(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: string key } || !await CurrentIsValidAsync() || job == null) return;
@@ -527,18 +578,7 @@ public partial class PhotoMarkerWindow : Window
             switch (key)
             {
                 case "tcad":
-                    // The editor owns all unsaved-work and project-conflict decisions.
-                    bool opened = false;
-                    if (!studio.PhotoMarkerVerification) Hide();
-                    try { opened = await studio.OpenMarkerCopyAsync(file, job.ReviewDigest); }
-                    finally
-                    {
-                        if (!studio.PhotoMarkerVerification && !closed && !studio.WindowIsClosingForMarker)
-                        {
-                            // The owner keeps the entire result set available through Ctrl+Alt+P.
-                            if (!opened) Show();
-                        }
-                    }
+                    await OpenEditableCopyAsync(file, job.ReviewDigest);
                     break;
                 case "plt":
                     ShowPlotPages(job);

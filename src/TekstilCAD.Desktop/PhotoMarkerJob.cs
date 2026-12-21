@@ -23,6 +23,8 @@ internal sealed class PhotoMarkerJob
     public required string Folder { get; init; }
     public required Dictionary<string, string> Files { get; init; }
     public required string[] PlotFiles { get; init; }
+    public required int WidthMm { get; init; }
+    public required int[] PageQuantities { get; init; }
     public required int[] LengthsMm { get; init; }
     public required string[] Materials { get; init; }
     public static string PageImage(int n) => FormattableString.Invariant($"pafta-{n:00}.png");
@@ -206,8 +208,52 @@ internal sealed class PhotoMarkerJob
         return batch.Jobs;
     }
 
-    private static async Task<JsonElement> InvokeAsync(string input, string folder, int[] sizes, int length, int width, int sets,
+    private static Task<JsonElement> InvokeAsync(string input, string folder, int[] sizes, int length, int width, int sets,
         CancellationToken token, bool reference = false, string? component = null)
+    {
+        static string Number(int n) => n.ToString(CultureInfo.InvariantCulture);
+        string command = reference ? "photo-review" : sizes.Length == 1 ? "photo-marker" : "photo-series";
+        var args = new List<string> { input, sizes.Length == 1 ? "--size" : "--sizes",
+            string.Join(",", sizes.Select(Number)), "--out", folder };
+        if (component != null) args.AddRange(["--component", component]);
+        if (!reference) args.AddRange(["--length-mm", Number(length), "--width-mm", Number(width), "--sets", Number(sets)]);
+        return InvokeEngineAsync(command, args, token);
+    }
+
+    internal sealed record PageDrawing(string Tcad, string Sha256, string SourceMarkerSha256, int Page,
+        string Model, int Size, string Material, int WidthMm, int LengthMm, int Quantity,
+        bool? ProductionApproved, bool? DeviceSent);
+
+    private readonly Dictionary<int, PageDrawing> pageDrawings = new();
+
+    internal async Task<PageDrawing> ReadPageDrawingAsync(int page, CancellationToken token)
+    {
+        if (page < 1 || page > Materials.Length) throw new InvalidDataException(InvalidResult);
+        if (pageDrawings.TryGetValue(page, out var saved) && File.Exists(saved.Tcad))
+        {
+            await VerifyHashAsync(saved.Tcad, saved.Sha256, token);
+            return saved;
+        }
+        string folder = NewFolder(Size);
+        var payload = await InvokeEngineAsync("marker-page-cad",
+            [Folder, "--page", page.ToString(CultureInfo.InvariantCulture), "--out", folder], token);
+        var drawing = payload.Deserialize<PageDrawing>(Json);
+        CheckFolder(folder);
+        string path = CheckFile(folder, "pafta.tcad");
+        if (drawing is not { ProductionApproved: false, DeviceSent: false } ||
+            !string.Equals(drawing.Tcad, path, PathComparison) ||
+            !string.Equals(drawing.SourceMarkerSha256, Digests["marker.json"], StringComparison.OrdinalIgnoreCase) ||
+            drawing.Page != page || drawing.Model != Model || drawing.Size != Size ||
+            drawing.WidthMm != WidthMm || drawing.LengthMm != LengthsMm[page - 1] ||
+            drawing.Material != Materials[page - 1] || drawing.Quantity != PageQuantities[page - 1])
+            throw new InvalidDataException(InvalidResult);
+        await VerifyHashAsync(path, drawing.Sha256, token);
+        pageDrawings[page] = drawing;
+        return drawing;
+    }
+
+    private static async Task<JsonElement> InvokeEngineAsync(string command,
+        IReadOnlyList<string> arguments, CancellationToken token)
     {
         string? root = Environment.GetEnvironmentVariable("SARTORIA_TOOL_ROOT");
         if (string.IsNullOrWhiteSpace(root)) root = Path.Combine(AppContext.BaseDirectory, "Sartoria");
@@ -227,21 +273,9 @@ internal sealed class PhotoMarkerJob
         start.Environment["PYTHONPATH"] = harness;
         start.Environment["PYTHONNOUSERSITE"] = "1";
         start.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
-        static string Number(int n) => n.ToString(CultureInfo.InvariantCulture);
-        string command = reference ? "photo-review" : sizes.Length == 1 ? "photo-marker" : "photo-series";
-        foreach (string arg in new[] { "-P", "-B", "-X", "utf8", "-m", "cli_anything.sartoria", "--json", command,
-            input, sizes.Length == 1 ? "--size" : "--sizes", string.Join(",", sizes.Select(Number)), "--out", folder })
+        foreach (string arg in new[] { "-P", "-B", "-X", "utf8", "-m", "cli_anything.sartoria", "--json", command })
             start.ArgumentList.Add(arg);
-        if (component != null)
-        {
-            start.ArgumentList.Add("--component");
-            start.ArgumentList.Add(component);
-        }
-        if (!reference)
-        {
-            foreach (string arg in new[] { "--length-mm", Number(length), "--width-mm", Number(width), "--sets", Number(sets) })
-                start.ArgumentList.Add(arg);
-        }
+        foreach (string arg in arguments) start.ArgumentList.Add(arg);
 
         token.ThrowIfCancellationRequested();
         using var process = Process.Start(start) ?? throw new IOException("Yerel kalıp motoru başlatılamadı.");
@@ -377,6 +411,7 @@ internal sealed class PhotoMarkerJob
             Size = data.Size, Templates = data.Templates, Quantity = data.Quantity, Model = data.Model, InputMode = data.Mode,
             Input = input, InputDigest = report.PhotoSha256, Digests = digests, PreviewDigest = report.PreviewSha256,
             ReviewDigest = review.ReviewSha256, Folder = folder, Files = files, PlotFiles = plots, LengthsMm = data.LengthsMm,
+            WidthMm = data.WidthMm, PageQuantities = report.Layouts.Select(page => page.Pieces.GetArrayLength()).ToArray(),
             Materials = report.Layouts.Select(page => page.Material).ToArray()
         };
     }

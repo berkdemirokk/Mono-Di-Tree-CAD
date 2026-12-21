@@ -203,6 +203,10 @@
      <Button x:Name="OpenMobile" Style="{StaticResource Soft}" Tag="mobile" DockPanel.Dock="Right" Click="OpenOutput"
              AutomationProperties.Name="Telefon PDF" Content="Telefon PDF" Margin="8,0,0,0" VerticalAlignment="Center"
              Padding="10,3" MinHeight="30" ToolTip="Telefonda incelemek için ölçeksiz PDF. Kesim için 1:1 PDF kullanın."/>
+     <Button x:Name="OpenPageCad" Style="{StaticResource Soft}" DockPanel.Dock="Right" Click="OpenSelectedPageCad"
+             AutomationProperties.Name="Paftayı CAD’de aç" AutomationProperties.AutomationId="photo-open-page-cad"
+             Content="Paftayı CAD’de aç" Padding="8,3" MinHeight="30" Margin="6,0,0,0" VerticalAlignment="Center"
+             ToolTipService.ShowOnDisabled="True" ToolTip="Kesim kopyalarını gerçek yerleşimleriyle açmak için bir pafta seçin."/>
      <Button x:Name="Quality" Style="{StaticResource Soft}" DockPanel.Dock="Right" Visibility="Collapsed" Content="13 kontrol" MinHeight="30"
              Padding="10,3" Click="OpenQuality" VerticalAlignment="Center" Margin="8,0,0,0"/>
      <ComboBox DockPanel.Dock="Right" x:Name="PageChoice" Visibility="Collapsed" MinWidth="122" MaxWidth="168" Height="31"
