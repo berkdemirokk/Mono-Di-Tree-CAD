@@ -352,6 +352,77 @@ def _closure_report(pattern, evidence):
     return "pass", f"Üç etek pensi ortaya kapatıldı. Katlanan çatılar ve pens bacaklarında en büyük fark {folded['maxResidualMm']:.4f} mm."
 
 
+def _skirt_assembly(pattern, pieces):
+    """Walk the four closed waist quarters and the hem-to-waist back opening in mm."""
+    from .skirt_fold import reflect
+
+    front, back, band = (pieces[k] for k in ("D01", "D02", "D03"))
+    edges = {p["id"]: {e["id"]: e["points"] for e in p["edges"]} for p in (front, back, band)}
+
+    def close_enough(error, name):
+        _check(abs(error) <= _tolerance(pattern, name), f"{name} kaynak geometrisiyle uyuşmuyor.")
+
+    def closed_waist(piece):
+        path = edges[piece["id"]]["bel"]
+        length = _path_length(path)
+        for dart in piece["darts"]:
+            first, _, last = dart["points"]
+            length -= abs(_station(path, last) - _station(path, first))
+        return length
+
+    def v_notch(piece, edge, label):
+        matches = [n for n in piece["notches"] if n["id"] == label and n["edge"] == edge]
+        _check(len(matches) == 1, f"{label} için tek bir {edge} çıtı gerekli.")
+        mark = matches[0]
+        route = edges[piece["id"]][edge]
+        station = _station(route, mark["netXY"])
+        _check(abs(station - mark["netStationMm"]) <= 1e-5, f"{label} NET istasyonu farklı.")
+        ring = piece["cut"][:-1]
+        indices = [i for i, v in enumerate(ring) if math.dist(v, mark["tip"]) < 1e-6]
+        _check(len(indices) == 1, f"{label} gerçek kesim ucunda bulunamadı.")
+        i = indices[0]
+        midpoint = (complex(*ring[i-1]) + complex(*ring[(i+1) % len(ring)])) / 2
+        net = complex(*mark["netXY"])
+        close_enough(abs(midpoint-complex(*mark["center"])), f"{piece['id']} {edge} {label} ağız merkez farkı")
+        _check(abs(complex(*ring[i])-net) < abs(midpoint-net), f"{label} çıt ucu içeri yönelmiyor.")
+        return station, net, midpoint
+
+    F, B = closed_waist(front), closed_waist(back)
+    outer, inner = (edges["D03"][key] for key in ("dış", "iç"))
+    total = _path_length(outer)
+    close_enough(total - 2*(F+B), "Kemer dışı")
+    close_enough(_path_length(inner) - 2*(F+B), "Kemer içi")
+    folds = [m["points"] for m in band["marks"] if m["role"] == "fold"]
+    _check(len(folds) == 1 and len(folds[0]) == 2, "Tek kemer kat çizgisi gerekli.")
+    axis = [complex(*pt) for pt in folds[0]]
+    _check(abs(axis[1]-axis[0]) > 0, "Kemer kat izi uçları çakışıyor.")
+    for fold_end, a, b in zip(axis, (outer[0], outer[-1]), (inner[-1], inner[0])):
+        close_enough(abs(fold_end - (complex(*a)+complex(*b))/2), "Kemer kat izi uçları")
+    stations = [0.]
+    for name, quarter in zip(("YAN_1", "ÖN_ORTA", "YAN_2"), (B, F, F)):
+        s, outer_net, outer_mouth = v_notch(band, "dış", name)
+        t, inner_net, inner_mouth = v_notch(band, "iç", name)
+        close_enough(abs(reflect(*axis, inner_net) - outer_net), name+" katlı kemer dikiş çıtı")
+        close_enough(abs(reflect(*axis, inner_mouth) - outer_mouth), name+" katlı kemer kesim çıtı")
+        close_enough(s - stations[-1] - quarter, name+" kapalı bel aralığı")
+        close_enough(s + t - total, name+" katlı kemer dikiş çıtı")
+        stations.append(s)
+    close_enough(total-stations[-1]-B, "Son arka bel ve kemer")
+    stations.append(total)
+    f = pattern["finished"]
+    hem_to_slit, _, _ = v_notch(back, "orta", "YIRTMAC")
+    hem_to_zip, _, _ = v_notch(back, "orta", "FERMUAR")
+    zip_section = _path_length(edges["D02"]["orta"]) - hem_to_zip
+    band_height = _path_length(edges["D03"]["sol"]) / 2
+    close_enough(band_height-f["bandMm"], "Bitmiş kemer eni")
+    close_enough(zip_section + band_height - f["zipMm"], "Fermuar ve kemer")
+    close_enough(hem_to_slit - f["slitMm"], "Yırtmaç açıklığı")
+    _check(hem_to_zip > hem_to_slit > 0 and zip_section > 0, "Arka orta dikim sırası farklı.")
+    return dict(bandStationsMm=stations, quarterRoles=["back", "front", "front", "back"], foldedNotchPairs=3,
+                backCenterMm=dict(vent=hem_to_slit, sewnMiddle=hem_to_zip-hem_to_slit, zipBelowWaist=zip_section),
+                physicalFitVerified=False)
+
+
 def _seams(pattern, evidence):
     """Walk each side/inseam interval independently. Inseams start at the crotch."""
     trousers = pattern["kind"] == "olcupantolon"
@@ -403,6 +474,9 @@ def _seams(pattern, evidence):
             count += 1
     evidence.update(segments=count, pairedNotches=paired, maxResidualMm=worst)
     _need(count == (7 if trousers else 2), "Dikiş aralıkları eksik.")
+    if not trousers:
+        evidence["skirtAssembly"] = _skirt_assembly(pattern, pieces)
+        return "blocked", "Yan dikiş, kemerin dört bel aralığı, üç katlı çıt çifti ve arka orta eşleşti. Dikim provası açık."
     return "blocked", f"{count} NET aralığı ve {paired} çıt çifti uyumlu. Tam montaj açık."
 
 def _allowance_support(pieces, evidence):
