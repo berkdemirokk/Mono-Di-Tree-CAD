@@ -51,8 +51,18 @@ def _left_zip(layout):
 def _free_bands(cut,obstacles,y,pad):
     """Intervals inside CUT, clear throughout the full height of the label."""
     hits=sorted(x+(y-a)*(u-x)/(b-a) for (x,a),(u,b) in zip(cut,cut[1:]) if min(a,b)<=y<max(a,b))
-    occupied=sorted((min(x,u),max(x,u)) for poly in [cut]+obstacles
-                    for (x,a),(u,b) in zip(poly,poly[1:]) if min(a,b)<=y+pad and max(a,b)>=y-pad)
+    occupied = []
+    for poly in [cut] + obstacles:
+        for (x,a),(u,b) in zip(poly,poly[1:]):
+            if max(a,b) < y-pad or min(a,b) > y+pad:
+                continue
+            # Only the part crossing the text's height can cover its width.
+            # A bias strip may have a long diagonal edge beside the label.
+            if a != b:
+                t0,t1 = sorted(((y-pad-a)/(b-a), (y+pad-a)/(b-a)))
+                x,u = x+(u-x)*max(0,t0), x+(u-x)*min(1,t1)
+            occupied.append((min(x,u),max(x,u)))
+    occupied.sort()
     for left,right in zip(hits[::2],hits[1::2]):
         for a,b in occupied+[(right,right)]:
             if a>left:
@@ -188,6 +198,17 @@ def verify_pdf(raw, job):
         for i,(page,layout) in enumerate(zip(doc,job["layouts"]),1):
             delta=max(abs(page.rect.width/MM-layout["widthMm"]),abs(page.rect.height/MM-layout["lengthMm"]))
             for d,(role,poly) in zip(page.get_drawings(),paths(job,layout,i),strict=True):
+                items = d["items"]
+                if role == "cut" and len(items) == 1 and items[0][0] in ("qu","re"):
+                    require(len(poly) == 5 and poly[0] == poly[-1], "PDF dörtgeni kesim çevresinden farklı.")
+                    shape = items[0][1]
+                    corners = [(pt.x/MM,pt.y/MM) for pt in (shape.ul,shape.ur,shape.lr,shape.ll)]
+                    # PDF readers may canonicalize a closed four-line path.
+                    # Compare cyclic edges, allowing a different start or traversal.
+                    difference = min(max(math.dist(q, ring[(i+j)%4]) for j,q in enumerate(poly[:4]))
+                                     for ring in (corners,corners[::-1]) for i in range(4))
+                    delta = max(delta,difference)
+                    continue
                 require(len(d["items"])==len(poly)-1,f"PDF çizgi sayısı değişti. {role} {len(poly)} {len(d['items'])} {str(d['items'][0])[:90]}")
                 for (op,a,b),q,r in zip(d["items"],poly,poly[1:]):
                     require(op=="l","PDF çizgi türü değişti.")
