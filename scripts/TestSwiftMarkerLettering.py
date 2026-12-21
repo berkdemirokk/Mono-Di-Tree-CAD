@@ -14,6 +14,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
@@ -24,9 +25,11 @@ sys.path.insert(0, str(SCRIPTS))
 from TestSwiftPaperMarker import APP, SOURCES, MODELS, compare_points, digest, require, run_command
 
 VIEW = "MarkerPaperPreview.swift"
+REVIEW = "MarkerReview.swift"
 R27 = {
     "PaperMarker.swift": "473cffd673b771d8832ce18598f3406b0f6ac047f7fff10f7d53d6315684a398",
     VIEW: "b4ed9b03a289b6336ef56a25b701d08e2d2d30fa2820e5b0e197bd822b42200d",
+    REVIEW: "ad00f4b4e1e9cf2502973c23a01300b79a3c270150d65db0da504e115c8a5391",
 }
 
 
@@ -41,7 +44,7 @@ def inputs(handoff, geometry, folder):
         require(digest(handoff / name) == receipt["packagesAndIndex"][name], f"Archive changed: {name}")
     hashes = {}
     with ZipFile(handoff / "iPhone-kaynak.zip") as source:
-        for name in (*SOURCES, VIEW):
+        for name in (*SOURCES, VIEW, REVIEW):
             published = source.read("Apple/TekstilCADViewer/" + name).replace(b"\r\n", b"\n")
             current = (APP / name).read_bytes().replace(b"\r\n", b"\n")
             original = hashlib.sha256(published).hexdigest()
@@ -65,6 +68,22 @@ def inputs(handoff, geometry, folder):
     return jobs, hashes
 
 
+def row_value():
+    source = (APP / REVIEW).read_text(encoding="utf-8")
+    require(r'\(document.displayName) · EUR \(document.size)' in source, "Missing model/size heading")
+    row = source.split(r"ForEach(sheet.pieces, id: \.copyId) { piece in", 1)[1].split("\n            }", 1)[0]
+    require(".accessibilityElement(children: .combine)" in row and ".accessibilityLabel(" not in row
+            and ".accessibilityHidden(" not in row, "Piece row must keep its combined content label")
+    for token in ("piece.cutLabel ?? piece.code", "piece.name", "piece.set", "piece.copy", "piece.notches",
+                  "piece.wearerSide", "piece.mirror", "sheet.fold", "Aynalı", "Kumaş katında"):
+        require(token in row, f"Missing existing piece row information: {token}")
+    # Bind the recorder to the value on the combined production row. On the old
+    # UI the value is empty and the original marked sleeves must fail the check.
+    binding = re.search(r"\.accessibilityElement\(children:\s*\.combine\)\s*"
+                        r"\.accessibilityValue\(Text\(verbatim:\s*(piece\.\w+)\)\)", row)
+    return binding[1] if binding else '""'
+
+
 def driver(folder):
     source = (APP / VIEW).read_text(encoding="utf-8")
     opening = "Canvas { context, size in"
@@ -73,7 +92,8 @@ def driver(folder):
     require(end and not tail.strip(), "Canvas shape changed, inspect the recorder binding")
     template = (SCRIPTS / "swift-lettering" / "main.swift").read_text(encoding="utf-8")
     file = folder / "main.swift"
-    file.write_text(template.replace("// INSERT_UNMODIFIED_CANVAS_BODY", body), encoding="utf-8")
+    file.write_text(template.replace("// INSERT_UNMODIFIED_CANVAS_BODY", body)
+                    .replace("ROW_ACCESSIBILITY_VALUE", row_value()), encoding="utf-8")
     return file
 
 
@@ -86,8 +106,8 @@ def add_cases(jobs, folder):
     marks = sleeve["marks"]
     letter = next(m for m in marks if m.get("text") == "ÖN")
     for i, fields in enumerate((
-        {}, {"text": ""}, {"text": "ARKA"}, {"text": "ÖN", "plot": False},
-        {"text": "ÖN", "copyScope": "wearer-left-only"},
+        {}, {"text": ""}, {"text": "ARKA"}, {"role": "GİZLİ", "text": "GİZLİ", "plot": False},
+        {"role": "SOLDA", "text": "SOLDA", "copyScope": "wearer-left-only"},
         {"role": "left-copy-zip-stop", "text": "left-copy-zip-stop"},
         {"text": "ÖN", "plot": True},
     ), 1):
@@ -116,12 +136,13 @@ def compare_sheet(sheet, result, label, original, counts, sleeves):
         recovered = [[(a - x) / sx, (b - y) / sy] for a, b in cmd["points"]]
         compare_points(recovered, path, where)
 
-    metadata = []
+    metadata, accessible = [], []
     for piece in sheet["pieces"]:
         pid = f"{label}/{piece['code']}#{piece['copy']}"
         cut = take(pid)
         require(cut["closed"], f"{pid}: open outline")
         check_path(cut, piece["cut"], pid + "/cut")
+        lettering_on_piece = []
         for index, mark in enumerate(piece["marks"]):
             where = f"{pid}/marks[{index}] {mark['role']}"
             visible = (mark.get("plot") is not False and mark.get("copyScope") is None
@@ -139,12 +160,15 @@ def compare_sheet(sheet, result, label, original, counts, sleeves):
             check_path(stroke, mark["path"], where)
             dash = stroke["dash"]
             if lettering:
+                if text not in lettering_on_piece:
+                    lettering_on_piece.append(text)
                 require(not dash, f"{where}: lettering must be continuous, got dash {dash}")
                 require(text == "ÖN", f"{where}: unexpected released lettering")
                 sleeves[(piece["code"], piece["copy"], piece["mirror"])] += 1
             else:
                 require(len(dash) >= 2 and all(d > 0 for d in dash), f"{where}: guide must be dashed")
             counts[kind] += 1
+        accessible.append({"id": piece["copyId"].lower(), "value": ", ".join(lettering_on_piece)})
         if piece["fold"]:
             check_path(take(pid), piece["fold"], pid + "/fold")
         grain = take(pid)
@@ -152,6 +176,8 @@ def compare_sheet(sheet, result, label, original, counts, sleeves):
     require(next(commands, None) is None, f"{label}: extra command or hidden path drawn")
     if not original:
         require(result["marks"] == metadata, f"{label}: Swift Mark.text, visibility or paperStroke mismatch")
+        require(result["accessibilityValues"] == accessible,
+                f"{label}: expected one visible inscription per copy in its accessibility value: {accessible}")
 
 
 def verify(handoff, geometry, swiftc, folder):
@@ -184,6 +210,7 @@ def verify(handoff, geometry, swiftc, folder):
     require(pages == 79 and counts == dict(lettering=72, guide=432, hidden=68), f"Wrong coverage: {counts}")
     return dict(status="PASS", swift=version, jobs=len(jobs) - 1, pages=pages, **counts, syntheticCases=7,
                 geometrySha256=digest(geometry), sourceHashes=hashes, canvasCommandsRecorded=True,
+                accessibilityValuesCompared=True, labeledSleeveCopies=len(sleeves), voiceOverTested=False,
                 swiftUITested=False, pixelsTested=False, realIPhoneTested=False, productionApproved=False)
 
 

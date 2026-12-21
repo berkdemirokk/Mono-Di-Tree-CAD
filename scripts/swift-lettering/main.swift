@@ -90,6 +90,9 @@ private func review(_ path: String) throws -> [[String: Any]] {
             }
         }
         snapshot["marks"] = marks
+        snapshot["accessibilityValues"] = sheet.pieces.map { piece in
+            ["id": piece.copyId.uuidString.lowercased(), "value": ROW_ACCESSIBILITY_VALUE]
+        }
         #endif
         return snapshot
     }
