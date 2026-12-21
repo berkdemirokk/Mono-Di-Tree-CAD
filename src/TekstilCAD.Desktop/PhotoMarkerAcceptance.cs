@@ -49,6 +49,18 @@ internal static partial class PhotoMarkerAcceptance
             _ = new WindowInteropHelper(studio).EnsureHandle();
             studio.LoadDocument(new TekstilCAD.Core.ProjectDocument());
             Layout(studio, 1440, 900);
+            if (Environment.GetEnvironmentVariable("SARTORIA_TEST_EDITED_OUTPUT_ONLY") == "1")
+            {
+                Click(Find<Button>(studio, "PhotoMarkerEntry"));
+                window = studio.CurrentPhotoMarker ?? throw new InvalidOperationException("Pastal ekranı açılmadı.");
+                _ = new WindowInteropHelper(window).EnsureHandle();
+                Layout(window, 1200, 800);
+                status = Find<TextBlock>(window, "Status");
+                CheckEditedOutput(studio, window, photo!, output, directory);
+                checks.Add("edited-cad-generates-separate-output");
+                report["ok"] = true;
+                return 0;
+            }
             if (Environment.GetEnvironmentVariable("SARTORIA_TEST_EDITED_CAD_ONLY") == "1")
             {
                 Click(Find<Button>(studio, "PhotoMarkerEntry"));
