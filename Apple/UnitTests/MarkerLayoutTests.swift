@@ -101,6 +101,35 @@ final class PaperMarkerQualityTests: XCTestCase {
         XCTAssertNotNil(try readMarker(quality: audit).document.quality)
     }
 
+    private func assertRejectedPhysicalPass(_ id: String, replacing state: String) throws {
+        let original = try readMarker(quality: audit).document
+        XCTAssertEqual(original.status, "paper_review")
+        XCTAssertFalse(original.physicalFit)
+        XCTAssertFalse(original.deviceSent)
+        let index = try XCTUnwrap(ids.firstIndex(of: id))
+        let quality = try XCTUnwrap(original.quality)
+        XCTAssertEqual(quality.checks[index].status.rawValue, state)
+
+        // Reconcile the counts so only the unsupported physical claim differs.
+        var rows = checks
+        rows[index]["status"] = "pass"
+        var tally = counts
+        tally[state, default: 0] -= 1
+        tally["pass", default: 0] += 1
+        var changed = audit
+        changed["checks"] = rows
+        changed["counts"] = tally
+        XCTAssertThrowsError(try readMarker(quality: changed), "Unverified physical result for \(id)")
+    }
+
+    func testPaperReviewRejectsFitPassWithoutPhysicalFitEvenWithMatchingCounts() throws {
+        try assertRejectedPhysicalPass("fit", replacing: "not_run")
+    }
+
+    func testPaperReviewRejectsPlotterPassWithoutDeviceEvidenceEvenWithMatchingCounts() throws {
+        try assertRejectedPhysicalPass("plotter", replacing: "blocked")
+    }
+
     func testRejectsMalformedOrApprovedQualityEvenWithAValidTopLevelMarker() {
         for invalid in [JSON(), [JSON](), "pass"] as [Any] {
             XCTAssertThrowsError(try readMarker(quality: invalid))
