@@ -11,6 +11,12 @@ public partial class MainWindow
     internal bool PhotoMarkerVerification { get; set; }
     internal PhotoMarkerWindow? CurrentPhotoMarker { get; private set; }
 
+    private static bool HasPackagedWorkshop => System.IO.File.Exists(System.IO.Path.Combine(
+        AppContext.BaseDirectory, "Sartoria", "runtime", "workspace.txt"));
+
+    internal static bool WantsPhotoMarkerOnStartup(string[] args) =>
+        args is ["--atolye"] || (args.Length == 0 && HasPackagedWorkshop);
+
     private Button BuildPhotoMarkerEntry()
     {
         Button entry = new()
@@ -21,6 +27,13 @@ public partial class MainWindow
         };
         AutomationProperties.SetName(entry, "Fotoğraftan pastal");
         AutomationProperties.SetAcceleratorKey(entry, "Ctrl+Alt+P");
+        if (!HasPackagedWorkshop && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SARTORIA_TOOL_ROOT")))
+        {
+            entry.IsEnabled = false;
+            entry.ToolTip = "Fotoğraf için Kalıp Atölyesi yerel paketini açın.";
+            ToolTipService.SetShowOnDisabled(entry, true);
+            return entry;
+        }
         entry.Click += (_, _) => OpenPhotoMarker();
         var command = new RoutedCommand();
         CommandBindings.Add(new CommandBinding(command, (_, _) => OpenPhotoMarker()));

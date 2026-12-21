@@ -47,6 +47,6 @@ public partial class App : Application
         window.LoadDocument(new TekstilCAD.Core.ProjectDocument());
         if (preferences.View == TekstilCAD.Core.Theme.UiPreferences.SimpleView) window.TrySetSimpleView(true, out _);
         window.Show();
-        if (e.Args is ["--atolye"]) window.OpenPhotoMarker();
+        if (MainWindow.WantsPhotoMarkerOnStartup(e.Args)) window.OpenPhotoMarker();
     }
 }
