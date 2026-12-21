@@ -53,16 +53,58 @@ struct PaperMarker: Decodable, Sendable {
         let pieces: [Piece]
     }
 
+    /// These are the Windows results attached to the inspected bytes. Opening
+    /// a file on the phone does not run the checks or approve production.
+    struct Quality: Decodable, Sendable {
+        enum Status: String, Decodable, CaseIterable, Sendable {
+            case passed = "pass"
+            case blocked
+            case failed
+            case notRun = "not_run"
+        }
+
+        struct Check: Identifiable, Decodable, Sendable {
+            let id, name, message: String
+            let status: Status
+        }
+
+        private static let orderedIDs = [
+            "design", "body", "fabric-ease", "closure", "seams-notches", "fold",
+            "allowance", "all-sizes", "inventory", "labels", "export", "plotter", "fit"
+        ]
+
+        let schema: Int
+        let productionApproved: Bool
+        let checks: [Check]
+        private let counts: [String: Int]
+
+        func count(_ status: Status) -> Int {
+            checks.filter { $0.status == status }.count
+        }
+
+        fileprivate func validate(textIsValid: (String) -> Bool) throws {
+            guard schema == 1, !productionApproved,
+                  checks.map(\.id) == Self.orderedIDs,
+                  checks.allSatisfy({ textIsValid($0.name) && textIsValid($0.message) }),
+                  counts.count == Status.allCases.count,
+                  Status.allCases.allSatisfy({ counts[$0.rawValue] == count($0) }) else {
+                throw Problem.quality
+            }
+        }
+    }
+
     let schema, size, lengthMm, widthMm, sets, templates, quantity: Int
     let model, status, inputMode: String
     let productionApproved, physicalFit, deviceSent: Bool
     let layouts: [Sheet]
+    let quality: Quality?
 
     enum Problem: String, Error {
         case file = "Dosya okunamadı. Dosyalar’dan erişebildiğiniz bir marker.json dosyası seçin."
         case large = "Pastal bu cihazda görüntülenemeyecek kadar büyük. Daha az takımla yeniden oluşturun."
         case format = "Pastal bilgileri eksik veya biçimi desteklenmiyor. Windows’ta oluşturulan marker.json dosyasını seçin."
         case status = "Yalnızca prova, üretim onayı ve makineye gönderim kaydı olmayan kâğıt incelemeleri açılabilir."
+        case quality = "Denetim kaydının sürümü, onay durumu, kontrol sırası veya sonuç sayıları geçersiz."
         case inventory = "Paftalardaki şablonlar, takımlar veya kesim adetleri dosya özetiyle uyuşmuyor."
         case geometry = "Paftada açık bir kesim çizgisi, geçersiz işaret veya kâğıt sınırını aşan bir nokta var."
     }
@@ -114,6 +156,7 @@ struct PaperMarker: Decodable, Sendable {
         guard status == "paper_review", !productionApproved, !physicalFit, !deviceSent else {
             throw Problem.status
         }
+        try quality?.validate(textIsValid: validText)
 
         var pointCount = 0
         var copies = Set<UUID>()

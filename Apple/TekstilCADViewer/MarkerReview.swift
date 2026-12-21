@@ -179,6 +179,7 @@ private struct MarkerReader: View {
 private struct MarkerPages: View {
     let snapshot: PaperMarker.Snapshot
     @State private var pageIndex = 0
+    @State private var showingChecks = false
     private var document: PaperMarker { snapshot.document }
 
     private var summary: Text {
@@ -224,12 +225,56 @@ private struct MarkerPages: View {
             }
             .font(.subheadline.weight(.medium))
             .foregroundStyle(AppTheme.warning)
+            if let quality = document.quality {
+                checksButton(quality)
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: "doc.questionmark").accessibilityHidden(true)
+                    Text("Kontrol belgesi yok")
+                        .accessibilityIdentifier("marker-quality-missing")
+                }
+                .font(.subheadline)
+                .foregroundStyle(AppTheme.muted)
+            }
             if document.layouts.count > 1 { materialBar }
             MarkerPaperPreview(sheet: sheet)
                 .id(pageIndex)
             pieces(on: sheet)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func checksButton(_ quality: PaperMarker.Quality) -> some View {
+        let failures = quality.count(.failed)
+        let passed = quality.count(.passed)
+        let summary = "\(passed) / \(quality.checks.count) geçti" + (failures > 0 ? " · \(failures) hata" : "")
+        return Button {
+            showingChecks = true
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "checklist")
+                    .font(.title3)
+                    .foregroundStyle(AppTheme.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Denetimler").font(.headline).foregroundStyle(AppTheme.ink)
+                    Text(verbatim: summary)
+                        .font(.subheadline)
+                        .foregroundStyle(failures > 0 ? AppTheme.danger : AppTheme.muted)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").foregroundStyle(AppTheme.accent)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(AppTheme.card, in: RoundedRectangle(cornerRadius: AppTheme.radius))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Denetimler")
+        .accessibilityValue(Text(verbatim: summary))
+        .sheet(isPresented: $showingChecks) {
+            MarkerChecksPanel(quality: quality, size: document.size)
+        }
     }
 
     private var materialBar: some View {
@@ -280,5 +325,114 @@ private struct MarkerPages: View {
             }
         }
         .appCard()
+    }
+}
+
+private extension PaperMarker.Quality.Status {
+    var title: String {
+        switch self {
+        case .passed: return "Geçti"
+        case .blocked: return "Kanıt eksik"
+        case .failed: return "Hata"
+        case .notRun: return "Yapılmadı"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .passed: return "checkmark.circle.fill"
+        case .blocked: return "exclamationmark.triangle.fill"
+        case .failed: return "xmark.octagon.fill"
+        case .notRun: return "minus.circle"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .passed: return AppTheme.accent
+        case .blocked: return AppTheme.warning
+        case .failed: return AppTheme.danger
+        case .notRun: return AppTheme.muted
+        }
+    }
+}
+
+/// A separate sheet keeps the material selection and zoom in the parent view.
+private struct MarkerChecksPanel: View {
+    let quality: PaperMarker.Quality
+    let size: Int
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    totals
+                    ForEach(quality.checks) { row in
+                        checkRow(row)
+                    }
+                }
+                .frame(maxWidth: 680, alignment: .leading)
+                .frame(maxWidth: .infinity)
+                .padding()
+            }
+            .background(AppTheme.page.ignoresSafeArea())
+            .navigationTitle("Denetimler")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Kapat") { dismiss() }
+                        .accessibilityLabel("Denetimleri kapat")
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 440, idealWidth: 600, minHeight: 460, idealHeight: 740)
+        #endif
+    }
+
+    private var totals: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(verbatim: "EUR \(size) · \(quality.checks.count) denetim")
+                .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), alignment: .leading)], spacing: 12) {
+                ForEach(PaperMarker.Quality.Status.allCases, id: \.rawValue) { state in
+                    Label {
+                        Text(verbatim: "\(quality.count(state)) · \(state.title)")
+                    } icon: {
+                        Image(systemName: state.symbol)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(state.tint)
+                }
+            }
+            Text("Sonuçlar Windows’taki pastal kaydından gelir. Üretim onayı yok.")
+                .font(.subheadline)
+                .foregroundStyle(AppTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func checkRow(_ row: PaperMarker.Quality.Check) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Label(row.status.title, systemImage: row.status.symbol)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(row.status.tint)
+            Text(verbatim: row.name)
+                .font(.headline)
+                .foregroundStyle(AppTheme.ink)
+            Text(verbatim: row.message)
+                .font(.body)
+                .foregroundStyle(AppTheme.muted)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .appCard()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: "\(row.name), \(row.status.title), \(row.message)"))
+        .accessibilityIdentifier("marker-check-\(row.id)")
     }
 }
