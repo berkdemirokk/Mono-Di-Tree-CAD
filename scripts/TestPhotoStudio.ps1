@@ -6,7 +6,8 @@ param(
     [Parameter(Mandatory)][string]$Photo,
     [Parameter(Mandatory)][string]$ReportDirectory,
     [string]$ReferencePhoto,
-    [string]$DressPhoto
+    [string]$DressPhoto,
+    [string]$SuitPhoto
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -109,6 +110,11 @@ if ($DressPhoto) {
     $dressHash = (Get-FileHash -LiteralPath $DressPhoto -Algorithm SHA256).Hash
     Assert-StudioEvidence ($dressHash -eq '08b9af54d835f332fbafd1232eb1edb8d2f5259bb901b67b1519f3869ba6b1a5') 'Expected the registered one-shoulder photograph.'
 }
+if ($SuitPhoto) {
+    $start.EnvironmentVariables['SARTORIA_TEST_SUIT_PHOTO'] = (Resolve-Path -LiteralPath $SuitPhoto).Path
+    $suitHash = (Get-FileHash -LiteralPath $SuitPhoto -Algorithm SHA256).Hash
+    Assert-StudioEvidence ($suitHash -eq 'fc6104ebd27192993804a580e9b1fd1fb5b988bcbfa49d00fb169d4eb381880a') 'Expected the registered lace jacket and trousers photograph.'
+}
 $process = [Diagnostics.Process]::Start($start)
 try {
     if (-not $process.WaitForExit(900000)) {
@@ -153,6 +159,15 @@ if ($DressPhoto) {
         'registered-dress-generate-two-materials-and-13-checks', 'dress-photo-zoom-control-wheel-escape',
         'dress-photo-ctrl-enter-reopens-selected-page', 'dress-photo-layout-pages-and-overview',
         'ctrl-s-protects-review-36', 'reenter-marker-after-cad-36', 'registered-dress-marker-opens-in-cad'
+    )
+}
+if ($SuitPhoto) {
+    $required += @(
+        'suit-reject-missing-component', 'suit-reject-ceket-length', 'suit-reject-pantolon-length',
+        'ceket-photo-zoom-control-wheel-escape', 'ceket-photo-ctrl-enter-reopens-selected-page',
+        'ceket-photo-layout-pages-and-overview', 'ctrl-s-protects-review-36', 'reenter-marker-after-cad-36',
+        'suit-ceket-generate-13-checks-open-save-cad', 'ctrl-s-protects-review-36', 'reenter-marker-after-cad-36',
+        'suit-pantolon-generate-13-checks-open-save-cad', 'suit-switch-clears-results-preserves-cad'
     )
 }
 Assert-StudioEvidence ($result.checks -is [array] -and $result.checks.Count -eq $required.Count) "Expected $($required.Count) packaged verification steps"
@@ -280,6 +295,70 @@ if ($DressPhoto) {
             $pair[1].mirror -eq $true) "Wrong dress back pair $code"
     }
     $markerJobs++
+}
+if ($SuitPhoto) {
+    Assert-StudioEvidence ((Get-FileHash -LiteralPath $SuitPhoto -Algorithm SHA256).Hash -eq $suitHash) 'The suit input photograph changed.'
+    $used = @($result.folder, $result.seriesFolder)
+    if ($ReferencePhoto) { $used += @($result.referenceFolder, $result.blouseFolder) }
+    if ($DressPhoto) { $used += $result.dressFolder }
+    foreach ($spec in @(
+        @{ name='ceket'; mm=620; templates=12; copies=21; ids=37; notches=66 },
+        @{ name='pantolon'; mm=1120; templates=3; copies=5; ids=19; notches=28 }
+    )) {
+        $name = $spec.name
+        $folderKey = $name + 'Folder'
+        $folder = (Get-Item -LiteralPath $result.$folderKey).FullName
+        Assert-StudioEvidence ((Get-Item -LiteralPath $folder).Parent.FullName -eq $jobs -and $folder -notin $used) "$name job was not isolated."
+        $used += $folder
+        $job = Read-StudioJson (Join-Path $folder 'marker.json')
+        $record = Read-StudioJson (Join-Path $folder 'fotograf.json')
+        Assert-StudioEvidence ($job.component -ceq $name -and $job.model -ceq $name -and
+            $job.photoSha256 -eq $suitHash -and $job.inputMode -ceq 'saved' -and $job.status -ceq 'paper_review' -and
+            $job.size -eq 36 -and $job.lengthMm -eq $spec.mm -and $job.widthMm -eq 1500 -and $job.sets -eq 1 -and
+            $job.templates -eq $spec.templates -and $job.quantity -eq $spec.copies -and
+            $job.productionApproved -eq $false -and $job.physicalFit -eq $false -and $job.deviceSent -eq $false -and
+            $record.component -ceq $name -and $record.photoSha256 -eq $suitHash -and $record.match -ceq 'exact_sha256' -and
+            $record.decision.kind -ceq $name -and $record.decision.inputs.lengthMm -eq $spec.mm
+        ) "Wrong $name reference, measurements or approval flags."
+        Assert-RegisteredPaper $name $folder $job $spec.templates $spec.ids
+        foreach ($entry in 'kalip.json', 'kalip.dxf', 'kayit.json', 'fotograf.json') {
+            $null = Get-StudioPreviewHash (Join-Path $folder $entry) $job.sources.$entry
+        }
+        $null = Get-StudioPreviewHash (Join-Path $folder 'review.json') $job.reviewMetadataSha256
+        $review = Read-StudioJson (Join-Path $folder 'review.json')
+        $null = Get-StudioPreviewHash (Join-Path $folder 'review.tcad') $review.reviewSha256
+        $savedKey = $name + 'SavedCad'
+        $saved = Get-Item -LiteralPath $result.$savedKey
+        Assert-StudioEvidence ($saved.DirectoryName -eq $target -and $saved.Name -ceq "$name.tcad" -and
+            $saved.Length -gt 0 -and -not ($saved.Attributes -band [IO.FileAttributes]::ReparsePoint)
+        ) "Missing independent $name CAD file."
+        $copies = @($job.layouts | ForEach-Object { $_.pieces })
+        Assert-StudioEvidence ($copies.Count -eq $spec.copies -and
+            @($copies.copyId | Sort-Object -Unique).Count -eq $spec.copies -and
+            ($copies | Measure-Object -Property notches -Sum).Sum -eq $spec.notches
+        ) "Wrong $name copy inventory or notch count."
+        if ($name -ceq 'ceket') {
+            $jacket = $job
+            $folds = @($job.layouts | Where-Object { $_.fold } | ForEach-Object { $_.pieces } | ForEach-Object { $_.code })
+            Assert-StudioEvidence (@($copies | Where-Object { $_.material -ceq 'Ana dokuma' }).Count -eq 14 -and
+                @($copies | Where-Object { $_.material -ceq 'Desenli dantel' }).Count -eq 2 -and
+                @($copies | Where-Object { $_.material -ceq 'İnce dokuma tela' }).Count -eq 5 -and
+                (($folds | Sort-Object) -join ',') -ceq 'J03,J09,J11') 'Wrong jacket materials or fold pieces.'
+        } else {
+            Assert-StudioEvidence ($job.sources.'kayit.json' -ne $jacket.sources.'kayit.json' -and
+                $job.reviewMetadataSha256 -ne $jacket.reviewMetadataSha256 -and
+                @($copies | Where-Object { $_.material -ceq 'ana kumaş' }).Count -eq 5 -and
+                @($job.layouts | Where-Object { $_.fold }).Count -eq 0) 'Reused jacket data or wrong trousers fabric.'
+            $legs = @($copies | Where-Object { $_.code -cin @('T01','T02') })
+            Assert-StudioEvidence ((($legs.code | Sort-Object) -join ',') -ceq 'T01,T01,T02,T02') 'Missing front or back trousers pair.'
+            foreach ($piece in $legs) {
+                $stops = @($piece.marks | Where-Object { $_.role -ceq 'left-copy-zip-stop' })
+                Assert-StudioEvidence ($stops.Count -eq 1 -and $stops[0].copyScope -ceq 'wearer-left-only' -and
+                    $stops[0].plot -eq $false) 'Left zipper instruction lost or plotted on both sides.'
+            }
+        }
+        $markerJobs++
+    }
 }
 Assert-StudioEvidence ((Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash -eq $photoHash) 'The input photograph changed.'
 $summary = [ordered]@{

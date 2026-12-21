@@ -226,6 +226,8 @@ internal static class PhotoMarkerAcceptance
                     "olcupantolon" => (3, 14),
                     "bluz" => (7, 10),
                     "elbise" => (14, 78),
+                    "ceket" => (12, 25),
+                    "pantolon" => (3, 16),
                     _ => throw new InvalidOperationException("Bilinmeyen kabul modeli.")
                 };
                 Require(review.RootElement.GetProperty("model").GetString() == model &&
@@ -692,6 +694,147 @@ internal static class PhotoMarkerAcceptance
                     "Elbise CAD kopyasında 16 kesim, 90 şablon çıtı veya 14 NET hattı eksik.");
                 Require(Equals(beforePhoto, ProjectStorage.CaptureVersion(source)), "Elbise fotoğrafı üretimde değişti.");
                 checks.Add("registered-dress-marker-opens-in-cad");
+            }
+            string? suitPhoto = Environment.GetEnvironmentVariable("SARTORIA_TEST_SUIT_PHOTO");
+            if (!string.IsNullOrWhiteSpace(suitPhoto))
+            {
+                var source = Path.GetFullPath(suitPhoto);
+                var beforePhoto = ProjectStorage.CaptureVersion(source);
+                Require(string.Equals(beforePhoto.Sha256,
+                    "fc6104ebd27192993804a580e9b1fd1fb5b988bcbfa49d00fb169d4eb381880a",
+                    StringComparison.OrdinalIgnoreCase), "Kayıtlı dantel kollu takım fotoğrafı gerekli.");
+                var options = Find<FrameworkElement>(window, "SuitOptions");
+                var component = Find<ComboBox>(window, "SuitComponent");
+                var choice = Find<ComboBox>(window, "PageChoice");
+                var quality = Find<Button>(window, "Quality");
+                Require(options.Visibility == Visibility.Collapsed, "Takım seçimi başka fotoğrafta görünüyor.");
+                var completed = Directory.GetFileSystemEntries(output).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var protectedFiles = new List<ProjectFileVersion>();
+                window.ImportPhotoFile(source);
+                sizes.SelectedItem = "36";
+                extra.Clear();
+                width.Text = "1500";
+                sets.Text = "1";
+                Layout(window, 1200, 800);
+                Require(input.Text == source && phoneImage.Source is BitmapSource &&
+                        options.Visibility == Visibility.Visible && component.IsEnabled && component.ActualWidth > 0 &&
+                        component.SelectedIndex == -1 && component.Items.Cast<object>()
+                            .Select(i => (i is ComboBoxItem item ? item.Content : i)?.ToString())
+                            .SequenceEqual(new[] { "Ceket", "Pantolon" }),
+                    "Takım fotoğrafı iki bileşenden birini açıkça seçmeyi gerektirmeli.");
+
+                void NoSuitResult()
+                {
+                    CheckActions(false);
+                    Require(resultSize.Items.Count == 0 && choice.Visibility != Visibility.Visible &&
+                            quality.Visibility != Visibility.Visible && !Find<Button>(window, "Zoom").IsEnabled &&
+                            !summary.Text.Contains("21 parça") && !summary.Text.Contains("5 parça") &&
+                            completed.SetEquals(Directory.GetFileSystemEntries(output)),
+                        "Takım seçimi değişince eski pastal kaldı veya kendiliğinden yeni iş açıldı.");
+                }
+                void RejectSuit(string reason)
+                {
+                    NoSuitResult();
+                    var original = studio.Document.Clone();
+                    if (generate.IsEnabled) Generate();
+                    NoSuitResult();
+                    Require(!string.IsNullOrWhiteSpace(status.Text) &&
+                            TekstilCAD.Core.DocumentSession.ContentEquals(original, studio.Document),
+                        "Geçersiz takım girdisi açık CAD dosyasını değiştirdi veya açıklamasız reddedildi.");
+                    checks.Add($"suit-reject-{reason}");
+                }
+                // A matching length alone must never choose a component, nor can changing
+                // the length silently change the selected garment.
+                length.Text = "620";
+                RejectSuit("missing-component");
+                Require(component.SelectedIndex == -1, "Boydan otomatik ceket seçildi.");
+                void SuitJob(int index, string model, int mm, int templates, int quantity, int notches)
+                {
+                    component.SelectedIndex = index;
+                    Layout(window, 1200, 800);
+                    NoSuitResult();
+                    Require(length.Text == mm.ToString() && input.Text == source && sizes.SelectedItem as string == "36",
+                        $"{model} seçimine kayıtlı boy bağlanmadı.");
+                    length.Text = index == 0 ? "1120" : "620";
+                    RejectSuit($"{model}-length");
+                    Require(component.SelectedIndex == index, "Boy değişikliği takım seçimini değiştirdi.");
+                    length.Text = mm.ToString();
+                    Generate();
+                    CheckActions(true);
+                    var folder = Directory.GetDirectories(output).Single(path => !completed.Contains(path));
+                    completed.Add(folder);
+                    report[model + "Folder"] = folder;
+                    report[model + "MobileSha256"] = CheckMobilePdf(folder);
+                    report[model + "Screenshot"] = Snapshot(window, directory, model + ".png");
+                    Require(component.SelectedIndex == index && length.Text == mm.ToString() &&
+                            preview.Source is BitmapSource { PixelWidth: > 1, PixelHeight: > 1 } &&
+                            resultSize.Items.Count == 1 && resultSize.SelectedItem as string == "36" &&
+                            summary.Text.Contains("EUR 36") && summary.Text.Contains($"{templates} şablon") &&
+                            summary.Text.Contains($"{quantity} parça") && quality is { Visibility: Visibility.Visible, IsEnabled: true },
+                        $"{model} pastal özeti, önizlemesi veya kontrol düğmesi yanlış.");
+                    using var marker = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "marker.json")));
+                    var job = marker.RootElement;
+                    Require(job.GetProperty("model").GetString() == model && job.GetProperty("component").GetString() == model &&
+                            job.GetProperty("lengthMm").GetInt32() == mm && job.GetProperty("widthMm").GetInt32() == 1500 &&
+                            job.GetProperty("sets").GetInt32() == 1 && job.GetProperty("size").GetInt32() == 36 &&
+                            job.GetProperty("templates").GetInt32() == templates && job.GetProperty("quantity").GetInt32() == quantity &&
+                            job.GetProperty("status").GetString() == "paper_review" &&
+                            !job.GetProperty("productionApproved").GetBoolean() && !job.GetProperty("deviceSent").GetBoolean() &&
+                            !job.GetProperty("physicalFit").GetBoolean() &&
+                            string.Equals(job.GetProperty("photoSha256").GetString(), beforePhoto.Sha256, StringComparison.OrdinalIgnoreCase),
+                        $"{model} pastalı başka fotoğrafa, bileşene veya ölçüye ait.");
+                    CheckRegisteredPaper(folder, job);
+                    var pageDirectory = Directory.CreateDirectory(Path.Combine(directory, model + "-pages")).FullName;
+                    if (model == "ceket")
+                    {
+                        var pages = new List<string>();
+                        PhotoPageAcceptance.Check(window, folder, pageDirectory, pages);
+                        checks.AddRange(pages.Select(step => model + "-" + step));
+                    }
+                    else
+                    {
+                        // The trouser reference has just one fabric, unlike the jacket.
+                        var layouts = job.GetProperty("layouts").EnumerateArray().ToArray();
+                        Require(layouts.Length > 0 && choice.Items.Count == layouts.Length + 1 && choice.SelectedIndex == 0 &&
+                                choice.Visibility == Visibility.Visible && choice.IsEnabled, "Pantolon pafta listesi eksik.");
+                        for (int i = 1; i <= layouts.Length; i++)
+                        {
+                            choice.SelectedIndex = i;
+                            Snapshot(window, pageDirectory, $"page-{i:00}.png");
+                            Require(choice.SelectedIndex == i && choice.SelectedItem?.ToString()?.Contains("ana kumaş") == true &&
+                                    preview.Source is BitmapSource { PixelWidth: > 1, PixelHeight: > 1 },
+                                "Pantolon kumaş paftası açılmadı.");
+                        }
+                        choice.SelectedIndex = 0;
+                    }
+                    report[model + "PieceIds"] = OpenReview(folder, 36, model: model);
+                    var cuts = studio.Document.Pieces.Where(p => p.Closed).ToArray();
+                    Require(cuts.Sum(p => p.Metadata?.Quantity ?? 0) == quantity &&
+                            cuts.Sum(p => p.Notches?.Count ?? 0) == notches &&
+                            studio.Document.Pieces.Count(p => !p.Closed && p.Name.EndsWith(" · NET", StringComparison.Ordinal)) == templates,
+                        $"{model} CAD kopyasında adet, çıt veya NET hatları eksik.");
+                    string copy = Path.Combine(directory, model + ".tcad");
+                    protectedFiles.Add(ProjectStorage.CaptureVersion(Path.Combine(folder, "review.tcad")));
+                    protectedFiles.Add(ProjectStorage.CaptureVersion(Path.Combine(folder, "marker.json")));
+                    var expected = studio.CaptureSaveAsDestination(copy, true);
+                    Require(expected.Sha256 == null, "Takımın farklı kaydet hedefi zaten var.");
+                    studio.SaveAsTo(copy, expected, true);
+                    Require(TekstilCAD.Core.DocumentSession.ContentEquals(studio.Document, ProjectStorage.Load(copy)) &&
+                            !Application.Current.Windows.Cast<Window>().Any(w => w.IsVisible),
+                        $"{model} CAD kopyası gizli doğrulamada kaydedilip yeniden okunamadı.");
+                    protectedFiles.Add(ProjectStorage.CaptureVersion(copy));
+                    report[model + "SavedCad"] = copy;
+                    checks.Add($"suit-{model}-generate-13-checks-open-save-cad");
+                }
+                SuitJob(0, "ceket", 620, 12, 21, 35);
+                SuitJob(1, "pantolon", 1120, 3, 5, 18);
+                window.ImportPhotoFile(Path.GetFullPath(photo!));
+                Layout(window, 1200, 800);
+                NoSuitResult();
+                Require(options.Visibility == Visibility.Collapsed && Equals(beforePhoto, ProjectStorage.CaptureVersion(source)) &&
+                        protectedFiles.All(version => Equals(version, ProjectStorage.CaptureVersion(version.FullPath))),
+                    "Başka fotoğrafa geçerken takım seçimi kaldı veya önceki dosyalardan biri değişti.");
+                checks.Add("suit-switch-clears-results-preserves-cad");
             }
             report["ok"] = true;
         }
