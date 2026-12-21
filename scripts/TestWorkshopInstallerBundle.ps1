@@ -87,16 +87,34 @@ try {
     $cmd = Read-EntryText $zip.GetEntry('Kur.cmd')
     Assert-Bundle ($cmd -notmatch '(?i)executionpolicy|bypass|runas|elevat|start-process|encodedcommand') 'Unexpected policy override or elevation in launcher.'
     $lines = @($cmd -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-    $invoke = '^"(?<shell>[a-z]:\\[^"%!&|<>]+\\(?:pwsh|powershell)\.exe)"\s+(?:(?:-NoLogo|-NoProfile|-NonInteractive)\s+)*-File\s+"%~dp0InstallWorkshop\.ps1"\s+-KitDirectory\s+"%~dp0\."\s+-OpenStudio$'
-    $launchLines = @($lines | Where-Object { $_ -match $invoke })
-    Assert-Bundle ($launchLines.Count -eq 1) 'Expected one normal PowerShell -File invocation of the bundled installer.'
-    $null = $launchLines[0] -match $invoke
-    $shell = $Matches.shell
-    $installed = @(Get-Command pwsh.exe,powershell.exe -CommandType Application -All -ErrorAction SilentlyContinue |
-        ForEach-Object { $_.Source })
-    $installed += (Get-Process -Id $PID).Path
-    Assert-Bundle ($installed -contains $shell) 'Launcher must use a local installed PowerShell executable.'
-    $sequence = @('@echo off', 'setlocal', $launchLines[0], 'set "rc=%errorlevel%"', 'if not "%rc%"=="0" pause', 'exit /b %rc%')
-    Assert-Bundle (($lines -join "`n") -eq ($sequence -join "`n")) 'Unexpected launcher command or exit handling.'
+    # Keep the allowlist exact. A bare pwsh.exe would search the extracted folder before PATH.
+    $sequence = @(
+        '@echo off'
+        'setlocal EnableExtensions DisableDelayedExpansion'
+        'set "errorlevel="'
+        'set "workshopShell="'
+        'if defined ProgramW6432 if "%ProgramW6432:~1,2%"==":\" if exist "%ProgramW6432%\PowerShell\7\pwsh.exe" set workshopShell="%ProgramW6432%\PowerShell\7\pwsh.exe"'
+        'if not defined workshopShell if defined ProgramFiles if "%ProgramFiles:~1,2%"==":\" if exist "%ProgramFiles%\PowerShell\7\pwsh.exe" set workshopShell="%ProgramFiles%\PowerShell\7\pwsh.exe"'
+    )
+    if ($lines.Count -gt $sequence.Count -and $lines[$sequence.Count] -cmatch '^if not defined workshopShell if exist "(?<shell>[a-zA-Z]:\\[^"%!&|<>^*?]+\\pwsh\.exe)" set workshopShell="\k<shell>"$') {
+        $shell = $Matches.shell
+        $trusted = [Environment]::GetFolderPath('ProgramFiles') + '\'
+        Assert-Bundle ($shell.StartsWith($trusted,[StringComparison]::OrdinalIgnoreCase) -and
+            [IO.Path]::GetFullPath($shell) -ceq $shell -and [IO.File]::Exists($shell) -and
+            [Diagnostics.FileVersionInfo]::GetVersionInfo($shell).ProductMajorPart -eq 7) 'Expected an installed PowerShell 7 fallback under Program Files.'
+        $sequence += $lines[$sequence.Count]
+    }
+    $sequence += @(
+        'if defined workshopShell goto install'
+        'echo PowerShell 7 eksik. PowerShell 7 paketini standart konuma kurun ve Kur.cmd ile tekrar deneyin.'
+        'pause'
+        'exit /b 2'
+        ':install'
+        '%workshopShell% -NoLogo -NoProfile -File "%~dp0InstallWorkshop.ps1" -KitDirectory "%~dp0." -OpenStudio'
+        'set "rc=%errorlevel%"'
+        'if not "%rc%"=="0" pause'
+        'exit /b %rc%'
+    )
+    Assert-Bundle (($lines -join "`n") -ceq ($sequence -join "`n")) 'Unexpected launcher search order, command or exit handling.'
     Write-Output "PASS installer bundle ($($meta.commit), SHA256 $realHash)"
 } finally { $zip.Dispose() }
