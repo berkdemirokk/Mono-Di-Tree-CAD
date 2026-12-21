@@ -45,6 +45,8 @@ def _copy(p, row, set_no, instance):
         # Reflection describes geometry, not which face is up on the table.
         # Keep both transformed locations for review, never plot either one.
         if scope == "wearer-left-only" or role == "left-copy-zip-stop":
+            require(code in ("M01", "M02") and role == "left-copy-zip-stop"
+                    and scope in (None, "wearer-left-only"), "Yalnız pantolon fermuarı tek kopyaya ayrılabilir.")
             mark.update(copyScope="wearer-left-only",plot=False)
         else:
             require(scope is None, f"{code} işaretinin kopya yönü bilinmiyor.")

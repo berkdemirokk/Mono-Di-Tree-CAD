@@ -294,6 +294,45 @@ def _closure(pattern, evidence):
     return "blocked", f"{darts} pens ve {closed:.1f} mm bel ölçüldü. Katlı CUT dönüşü açık."
 
 
+def _skirt_fold(pattern):
+    """Close each marked waist dart in the flat pattern's native millimetre frame."""
+    from .skirt_fold import measure_fold
+
+    _need(pattern["kind"] == "duzetek" and pattern["units"] == "mm", "Ölçülü etek kaynağı gerekli.")
+    expected = {"D01": {"F1"}, "D02": {"B1", "B2"}, "D03": set()}
+    _check(len(pattern["pieces"]) == len(expected) and {p["id"] for p in pattern["pieces"]} == expected.keys(),
+           "Etek parçaları eksik veya yinelenmiş.")
+    measured = []
+    for piece in pattern["pieces"]:
+        _bind_edges(piece)
+        darts = piece.get("darts", [])
+        marks = [m for m in piece["marks"] if m.get("role") == "sewn_dart"]
+        wanted = expected[piece["id"]]
+        _check(len(marks) == len(darts) == len(wanted) and
+               {d["id"] for d in darts} == {m["id"] for m in marks} == wanted,
+               "Dikilecek etek pensleri uyuşmuyor.")
+        for dart in darts:
+            mark = next(m for m in marks if m["id"] == dart["id"])
+            _check(mark.get("copyScope") is None and mark.get("plot", True) is True,
+                   "Dikilecek etek pensi her kopyada çizilmelidir.")
+            _check(dart["points"] == mark["points"] and dart["turn"] == "centre",
+                   "Etek pens işareti veya katlama yönü farklı.")
+            try:
+                measured.append(measure_fold(piece, dart))
+            except ValueError as exc:
+                raise _Issue("failed", str(exc)) from exc
+    return dict(darts=measured, maxResidualMm=max(d["maxResidualMm"] for d in measured))
+
+
+def _closure_report(pattern, evidence):
+    state, message = _closure(pattern, evidence)
+    if pattern["kind"] != "duzetek":
+        return state, message
+    folded = _skirt_fold(pattern)
+    evidence["foldedWaist"] = folded
+    return "pass", f"Üç etek pensi ortaya kapatıldı. Katlanan çatılar ve pens bacaklarında en büyük fark {folded['maxResidualMm']:.4f} mm."
+
+
 def _seams(pattern, evidence):
     """Walk each side/inseam interval independently. Inseams start at the crotch."""
     trousers = pattern["kind"] == "olcupantolon"
@@ -659,7 +698,9 @@ def build_report(job, folder):
                        _same(mark["path"],_transfer(p,src,ref["points"])), f"{p['code']} işaret aktarımı değişmiş.")
                 count += 1
                 if ref.get("copyScope") == "wearer-left-only" or ref["role"] == "left-copy-zip-stop":
-                    _check(mark.get("copyScope") == "wearer-left-only" and mark.get("plot") is False,
+                    _check(pattern["kind"] == "olcupantolon" and ref["role"] == "left-copy-zip-stop"
+                           and ref.get("copyScope") in (None, "wearer-left-only")
+                           and mark.get("copyScope") == "wearer-left-only" and mark.get("plot") is False,
                            "Sol fermuar için kumaş yüzü belirlenmeden işaret etkinleştirilmiş.")
                     line = _units(mark["path"],page)
                     _check(line not in plot(page) and line[::-1] not in plot(page),
@@ -823,7 +864,7 @@ def build_report(job, folder):
     inspect("design","Fotoğraf ve tasarım ayrıntıları",design)
     inspect("body","Onaylı vücut ölçüleri",body)
     inspect("fabric-ease","Kumaş ve bolluk",fabric)
-    inspect("closure","Kapalı pens ve drape ölçüleri",lambda p,i,e: _closure(p,e))
+    inspect("closure","Kapalı pens ve drape ölçüleri",lambda p,i,e: _closure_report(p,e))
     inspect("seams-notches","Karşılıklı dikiş ve çıtlar",lambda p,i,e: _seams(p,e))
     inspect("fold","Arka orta, pervaz ve kumaş katı",folds)
     inspect("allowance","Kenar payı tekrarı",allowance)
