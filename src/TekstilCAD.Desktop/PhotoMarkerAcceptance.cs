@@ -13,7 +13,7 @@ namespace TekstilCAD.Desktop;
 
 // Exercise the actual studio entry, its window and the packaged CLI on the startup STA.
 // Only Show is suppressed. The TCAD action stays inside the studio.
-internal static class PhotoMarkerAcceptance
+internal static partial class PhotoMarkerAcceptance
 {
     public static int Run(string reportPath)
     {
@@ -91,6 +91,10 @@ internal static class PhotoMarkerAcceptance
             {
                 foreach (var button in actions)
                     Require(button.IsEnabled == enabled, $"Dosya eyleminin durumu yanlış {button.Name}");
+                var page = Find<Button>(window, "OpenPageCad");
+                var pageIndex = Find<ComboBox>(window, "PageChoice").SelectedIndex;
+                Require(page.IsEnabled == (enabled && pageIndex > 0),
+                    "Pafta CAD eylemi yalnız tamamlanmış seçili paftada kullanılmalı.");
                 if (!enabled) Require(preview.Source == null, "Eski pastal önizlemesi kaldı.");
             }
             void CheckPdfLabels()
@@ -276,8 +280,14 @@ internal static class PhotoMarkerAcceptance
             report["loadedPieceIds"] = OpenReview(jobs[0], 36, cancelFirst: true);
             checks.Add("open-generated-tcad-in-studio");
 
+            CheckPlacedCad(studio, window, jobs[0], 1, cancelFirst: true);
+            var retainedPage = studio.Document.Clone();
+            checks.Add("page-cad-cancel-and-open-mirrored-trousers");
             sets.Text = "2";
             CheckActions(false);
+            Require(TekstilCAD.Core.DocumentSession.ContentEquals(retainedPage, studio.Document),
+                "Pastal girdisi değiştiğinde açık pafta CAD belgesi değişti.");
+            checks.Add("changed-input-disables-page-cad-preserves-document");
             Require(summary.Text != (string)report["summary"], "Eski adetler ekranda kaldı.");
             checks.Add("changed-input-clears-result");
             length.Clear();
@@ -451,6 +461,8 @@ internal static class PhotoMarkerAcceptance
             Require(CheckSize(38) != first, "38 seçildiğinde 36 pastalı ekranda kaldı.");
             report["seriesScreenshot"] = Snapshot(window, directory, "series-38.png");
             report["series38PieceIds"] = OpenReview(Path.Combine(series[0], "EUR-38"), 38, cancelFirst: true);
+            CheckPlacedCad(studio, window, Path.Combine(series[0], "EUR-38"), 2);
+            checks.Add("page-cad-second-sheet-selected-size-38");
             resultSize.SelectedItem = "36";
             Require(CheckSize(36) == first, "36 seçildiğinde ilk pastala dönülmedi.");
             report["series36PieceIds"] = OpenReview(Path.Combine(series[0], "EUR-36"), 36);
@@ -790,6 +802,11 @@ internal static class PhotoMarkerAcceptance
                         var pages = new List<string>();
                         PhotoPageAcceptance.Check(window, folder, pageDirectory, pages);
                         checks.AddRange(pages.Select(step => model + "-" + step));
+                        var sheets = job.GetProperty("layouts").EnumerateArray().ToArray();
+                        int foldedPage = Array.FindIndex(sheets, sheet => sheet.GetProperty("fold").GetBoolean()) + 1;
+                        Require(foldedPage > 0, "Ceket kabulünde kumaş katı olan pafta bekleniyordu.");
+                        CheckPlacedCad(studio, window, folder, foldedPage);
+                        checks.Add("page-cad-selected-jacket-fold");
                     }
                     else
                     {

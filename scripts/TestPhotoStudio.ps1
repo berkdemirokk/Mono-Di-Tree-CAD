@@ -137,6 +137,8 @@ $required = @(
     'mobile-proof-and-full-scale-labels-in-both-themes', 'new-job-preview-export-actions',
     'cancel-tcad-preserves-document-and-marker-36', 'ctrl-s-protects-review-36',
     'open-generated-tcad-in-studio', 'changed-input-clears-result', 'empty-length-not-reused',
+    'page-cad-cancel-and-open-mirrored-trousers', 'changed-input-disables-page-cad-preserves-document',
+    'page-cad-second-sheet-selected-size-38',
     'phone-request-reject-sha256', 'phone-request-reject-sets', 'phone-request-reject-numeric-string',
     'phone-request-reject-command', 'phone-request-reject-path', 'phone-request-reject-marker',
     'phone-request-retries-locked-copy-cleanup', 'phone-request-replaced-jpeg-no-output',
@@ -166,6 +168,7 @@ if ($SuitPhoto) {
         'suit-reject-missing-component', 'suit-reject-ceket-length', 'suit-reject-pantolon-length',
         'ceket-photo-zoom-control-wheel-escape', 'ceket-photo-ctrl-enter-reopens-selected-page',
         'ceket-photo-layout-pages-and-overview', 'ctrl-s-protects-review-36', 'reenter-marker-after-cad-36',
+        'page-cad-selected-jacket-fold',
         'suit-ceket-generate-13-checks-open-save-cad', 'ctrl-s-protects-review-36', 'reenter-marker-after-cad-36',
         'suit-pantolon-generate-13-checks-open-save-cad', 'suit-switch-clears-results-preserves-cad',
         'registered-phone-request-import-reject-and-generate'
