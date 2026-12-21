@@ -272,7 +272,7 @@ def write_index(output, archive, photos, commit, totals, panels, rows, registere
         scope += ", kloş etek için EUR 36 ve 38 hazır"
     circle_note = ("<p><strong>Kloş etek</strong> · Kemer dâhil boy 68 cm. Fotoğraftan önerilen 142° açılımı "
                    "kâğıt provada kontrol edin. Ön ortayı kumaş katına yerleştirin. Basen oturuşu kumaş provası bekliyor. "
-                   "Etek ucu biye ile temizlenir. Aşağıdaki kıvırma raporu yalnız düz etek ve temel pantolonu kapsar.</p>"
+                   "Etek ucu biye ile temizlenir. Aşağıdaki kıvırma raporu yalnız temel etek ve pantolon serilerini kapsar.</p>"
                    if circle else "")
     if verify_installer(archive, commit):
         installer_link = f'<a href="{rel(archive)}/KalipAtolyesi-Kurulum.zip">Windows kurulumu</a>'
