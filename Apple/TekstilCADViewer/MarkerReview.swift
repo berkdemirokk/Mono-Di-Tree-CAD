@@ -1,5 +1,15 @@
+import CoreTransferable
 import SwiftUI
 import UniformTypeIdentifiers
+
+extension PaperMarker.Snapshot: Transferable {
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .json) { (snapshot: Self) in
+            snapshot.bytes
+        }
+        .suggestedFileName("marker.json")
+    }
+}
 
 /// Keep this route separate from importing editable .tcad projects. A review
 /// never archives a draft, writes a local project or offers a device action.
@@ -26,7 +36,7 @@ private struct MarkerSelection: Identifiable, Sendable {
     let id = UUID()
     let source: Source
 
-    func read() throws -> PaperMarker {
+    func read() throws -> PaperMarker.Snapshot {
         switch source {
         case .file(let url): return try PaperMarker.read(url)
         case .unavailable: throw PaperMarker.Problem.file
@@ -127,7 +137,7 @@ private struct MarkerReviewSheet: View {
 
 private struct MarkerReader: View {
     let selection: MarkerSelection
-    @State private var result: Result<PaperMarker, Error>?
+    @State private var result: Result<PaperMarker.Snapshot, Error>?
 
     var body: some View {
         ScrollView {
@@ -135,8 +145,8 @@ private struct MarkerReader: View {
                 switch result {
                 case .none:
                     ProgressView("Pastal okunuyor…").padding(.top, 40)
-                case .some(.success(let document)):
-                    MarkerPages(document: document)
+                case .some(.success(let snapshot)):
+                    MarkerPages(snapshot: snapshot)
                 case .some(.failure(let error)):
                     VStack(alignment: .leading, spacing: 12) {
                         Label("Pastal açılamadı", systemImage: "exclamationmark.triangle")
@@ -167,8 +177,9 @@ private struct MarkerReader: View {
 }
 
 private struct MarkerPages: View {
-    let document: PaperMarker
+    let snapshot: PaperMarker.Snapshot
     @State private var pageIndex = 0
+    private var document: PaperMarker { snapshot.document }
 
     private var summary: Text {
         let model = ["olcupantolon": "Ölçülü pantolon", "duzetek": "Düz etek"][document.model] ?? document.model
@@ -195,7 +206,21 @@ private struct MarkerPages: View {
             HStack(spacing: 6) {
                 Image(systemName: "lock").accessibilityHidden(true)
                 Text("Kâğıt önizlemesi • üretim onayı yok")
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("marker-notice")
+                Spacer(minLength: 0)
+                ShareLink(item: snapshot, preview: SharePreview("marker.json")) {
+                    Label("Pastalı paylaş", systemImage: "square.and.arrow.up")
+                        .labelStyle(.iconOnly)
+                        .font(.title3)
+                        .foregroundStyle(AppTheme.accent)
+                        .frame(width: 44, height: 44)
+                        .background(AppTheme.accentSoft, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Pastalı paylaş")
+                .accessibilityHint("İncelediğiniz tüm paftaları tek bir marker.json dosyası olarak paylaşır.")
+                .accessibilityIdentifier("marker-share")
             }
             .font(.subheadline.weight(.medium))
             .foregroundStyle(AppTheme.warning)

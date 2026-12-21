@@ -98,7 +98,7 @@ final class MarkerReviewUITests: XCTestCase {
         let message = app.staticTexts["marker-error"]
         XCTAssertTrue(message.waitForExistence(timeout: 10))
         XCTAssertFalse(message.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        for id in ["marker-summary", "marker-preview"] {
+        for id in ["marker-summary", "marker-preview", "marker-share"] {
             let removed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
                                                      object: app.descendants(matching: .any)[id])
             XCTAssertEqual(XCTWaiter.wait(for: [removed], timeout: 5), .completed, "Stale \(id)")
@@ -111,6 +111,9 @@ final class MarkerReviewUITests: XCTestCase {
             "Elbise", "EUR 36", "1080 mm", "1500 mm", "3 şablon", "5 parça", "1 takım"
         ])
         expectLabel(app.staticTexts["marker-notice"], contains: ["üretim onayı yok"])
+        let share = app.buttons["marker-share"]
+        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        XCTAssertTrue(share.isEnabled)
         let preview = app.descendants(matching: .any)["marker-preview"]
         expectLabel(preview, contains: ["Ana kumaş", "3 parça", "1342 mm"])
         record(app, "Ana kumaş")

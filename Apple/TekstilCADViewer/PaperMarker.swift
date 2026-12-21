@@ -67,7 +67,19 @@ struct PaperMarker: Decodable, Sendable {
         case geometry = "Paftada açık bir kesim çizgisi, geçersiz işaret veya kâğıt sınırını aşan bir nokta var."
     }
 
-    static func read(_ url: URL) throws -> Self {
+    /// The exact validated bytes travel with the preview. The picked URL may
+    /// be replaced, revoked or deleted as soon as the read finishes.
+    struct Snapshot: Sendable {
+        let document: PaperMarker
+        let bytes: Data
+
+        fileprivate init(document: PaperMarker, bytes: Data) {
+            self.document = document
+            self.bytes = bytes
+        }
+    }
+
+    static func read(_ url: URL) throws -> Snapshot {
         guard url.pathExtension.lowercased() == "json" else { throw Problem.format }
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
@@ -77,14 +89,17 @@ struct PaperMarker: Decodable, Sendable {
         guard (info.fileSize ?? 0) <= limit else { throw Problem.large }
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
-        let bytes = try file.read(upToCount: limit + 1) ?? Data()
-        guard bytes.count <= limit else { throw Problem.large }
+        var bytes = Data()
+        while let chunk = try file.read(upToCount: min(256 * 1024, limit + 1 - bytes.count)), !chunk.isEmpty {
+            guard chunk.count <= limit - bytes.count else { throw Problem.large }
+            bytes.append(chunk)
+        }
         let document: Self
         do { document = try JSONDecoder().decode(Self.self, from: bytes) }
         catch let reason as Problem { throw reason }
         catch { throw Problem.format }
         try document.validate()
-        return document
+        return Snapshot(document: document, bytes: bytes)
     }
 
     /// Validate all pages before exposing even the first. A code can recur
