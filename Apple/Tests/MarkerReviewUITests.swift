@@ -7,7 +7,8 @@ final class MarkerReviewUITests: XCTestCase {
 
     // A small synthetic schema-1 job. The two material sheets differ in length,
     // template population and geometry, so changing just the title cannot pass.
-    private func marker(openCut: Bool = false, approved: Bool = false, quality: JSON? = nil) throws -> Data {
+    private func marker(openCut: Bool = false, approved: Bool = false, quality: JSON? = nil,
+                        model: String = "Elbise", length: Int = 1080) throws -> Data {
         let hash = String(repeating: "a", count: 64)
         let outer = "Ana kumaş"
         let lining = "Astar"
@@ -43,8 +44,8 @@ final class MarkerReviewUITests: XCTestCase {
             layout(lining, 1242, 2, [piece(3, "Astar", 1, 12), piece(3, "Astar", 2, 350)])
         ]
         var job: JSON = [
-            "schema": 1, "status": "paper_review", "model": "Elbise", "size": 36,
-            "lengthMm": 1080, "widthMm": 1500, "templates": 3, "quantity": 5, "sets": 1,
+            "schema": 1, "status": "paper_review", "model": model, "size": 36,
+            "lengthMm": length, "widthMm": 1500, "templates": 3, "quantity": 5, "sets": 1,
             "productionApproved": approved, "physicalFit": false, "deviceSent": false,
             "photoSha256": hash, "pdfSha256": hash, "inputMode": "saved", "sourceLength": "örnek",
             "sources": ["kalip.json": hash, "kalip.dxf": hash, "kayit.json": hash, "fotograf.json": hash],
@@ -187,6 +188,14 @@ final class MarkerReviewUITests: XCTestCase {
 
     func testMalformedFirstFileCannotBecomeAReview() {
         expectRejected(launch(Data("{".utf8)))
+    }
+
+    func testRegisteredTrouserSummaryAndFitToScreenScaleWarning() throws {
+        let app = launch(try marker(model: "pantolon", length: 1120))
+        expectLabel(app.staticTexts["marker-summary"], contains: ["Kloş pantolon · EUR 36", "1120 mm"])
+        let preview = app.descendants(matching: .any)["marker-preview"]
+        expectLabel(preview, contains: ["Ana kumaş", "1342 mm", "1:1 değildir"])
+        XCTAssertTrue(app.buttons["marker-share"].isEnabled)
     }
 
     func testPaperReviewCannotClaimProductionApproval() throws {

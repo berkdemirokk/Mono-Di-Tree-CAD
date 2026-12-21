@@ -44,6 +44,9 @@ final class PaperMarkerFaceTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url) }
         let snapshot = try PaperMarker.read(url)
         XCTAssertEqual(snapshot.bytes, bytes)
+        let exported = try XCTUnwrap(JSONSerialization.jsonObject(with: snapshot.bytes) as? JSON)
+        XCTAssertEqual(snapshot.document.model, job["model"] as? String)
+        XCTAssertEqual(exported["model"] as? String, job["model"] as? String)
         return snapshot.document
     }
 
@@ -95,7 +98,7 @@ final class PaperMarkerFaceTests: XCTestCase {
         XCTAssertThrowsError(try dress { _, pieces in pieces[6]["cutLabel"] = "P06-L" })
     }
 
-    func testExistingSkirtWithoutFaceFieldsRemainsReadableButCannotClaimVerification() throws {
+    private func simpleJob() -> JSON {
         let piece: JSON = [
             "code": "M01", "name": "Ön", "material": "Dokuma", "method": "tam",
             "sourceId": UUID().uuidString, "copyId": UUID().uuidString, "set": 1, "copy": 1,
@@ -105,11 +108,35 @@ final class PaperMarkerFaceTests: XCTestCase {
         ]
         let page: JSON = ["material": "Dokuma", "widthMm": 1500, "lengthMm": 842,
                           "fold": false, "pieces": [piece]]
-        var job: JSON = [
+        return [
             "schema": 1, "status": "paper_review", "model": "duzetek", "inputMode": "generated",
             "size": 36, "lengthMm": 650, "widthMm": 1500, "sets": 1, "templates": 1, "quantity": 1,
             "productionApproved": false, "deviceSent": false, "physicalFit": false, "layouts": [page]
         ]
+    }
+
+    func testModelDisplayNamesPreserveOriginalIDsAndSnapshotBytes() throws {
+        for (id, mode, length, title) in [
+            ("bluz", "saved", 700, "Dantel detaylı bluz"),
+            ("ceket", "saved", 620, "Dantel kollu ceket"),
+            ("pantolon", "saved", 1120, "Kloş pantolon"),
+            ("duzetek", "generated", 650, "Düz etek"),
+            ("olcupantolon", "generated", 1080, "Ölçülü pantolon")
+        ] {
+            var job = simpleJob()
+            job["model"] = id
+            job["inputMode"] = mode
+            job["lengthMm"] = length
+            let marker = try read(job)
+            XCTAssertEqual(marker.displayName, title, id)
+        }
+        // The registered dress must use its own complete 14-template fixture.
+        let registeredDress = try dress()
+        XCTAssertEqual(registeredDress.displayName, "Tek omuz drapeli elbise")
+    }
+
+    func testExistingSkirtWithoutFaceFieldsRemainsReadableButCannotClaimVerification() throws {
+        var job = simpleJob()
         let marker = try read(job)
         XCTAssertNil(marker.physicalFaceVerified)
         let first = try XCTUnwrap(marker.layouts.first)
