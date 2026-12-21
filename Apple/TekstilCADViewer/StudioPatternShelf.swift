@@ -95,15 +95,22 @@ struct StudioPatternShelf: View {
     private enum Dimension: Hashable { case width, length }
     let open: (DraftProject) -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private func millimetres(_ cm: String, in range: ClosedRange<Double>) -> Double? {
+        let decimal = cm.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: ".")
+        guard let value = Double(decimal), range.contains(value * 10) else { return nil }
+        return value * 10
+    }
+
+    private var widthMM: Double? { millimetres(widthCM, in: StudioPattern.apronWidthMM) }
+    private var lengthMM: Double? { millimetres(lengthCM, in: StudioPattern.apronLengthMM) }
+
     private var selectedProject: DraftProject? {
         guard selected == .apron else { return selected.makeProject() }
-        func millimetres(_ cm: String) -> Double? {
-            let decimal = cm.trimmingCharacters(in: .whitespacesAndNewlines)
-                .replacingOccurrences(of: ",", with: ".")
-            return Double(decimal).map { $0 * 10 }
-        }
-        guard let width = millimetres(widthCM), let length = millimetres(lengthCM) else { return nil }
-        return StudioPattern.makeApron(width: width, length: length)
+        guard let widthMM, let lengthMM else { return nil }
+        return StudioPattern.makeApron(width: widthMM, length: lengthMM)
     }
 
     private func dimensionField(_ label: String, text: Binding<String>, dimension: Dimension,
@@ -116,6 +123,10 @@ struct StudioPatternShelf: View {
                 .keyboardType(.decimalPad)
                 #endif
                 .focused($sizeField, equals: dimension)
+                .onAppear {
+                    if dimension == .width && widthMM == nil { sizeField = .width }
+                    if dimension == .length && widthMM != nil && lengthMM == nil { sizeField = .length }
+                }
                 .onSubmit { sizeField = nil }
                 .accessibilityLabel(label)
                 .accessibilityIdentifier(id)
@@ -128,8 +139,21 @@ struct StudioPatternShelf: View {
                 editingSize.toggle()
                 if !editingSize { sizeField = nil }
             } label: {
-                Label("Bitmiş önlük ölçüleri", systemImage: "ruler")
-                    .frame(minHeight: 44)
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Label("Bitmiş önlük ölçüleri", systemImage: "ruler")
+                        if !editingSize, let widthMM, let lengthMM {
+                            Text("\((widthMM / 10).formatted()) × \((lengthMM / 10).formatted()) cm")
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    Image(systemName: editingSize ? "chevron.up" : "chevron.down")
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .accessibilityIdentifier("studio-apron-measurements")
             .accessibilityValue(editingSize ? "Açık" : "Kapalı")
@@ -157,17 +181,32 @@ struct StudioPatternShelf: View {
         let project = selectedProject
         VStack(alignment: .leading, spacing: 12) {
             Text("Hazır modeller").font(.title3.bold()).accessibilityAddTraits(.isHeader)
-            Picker("Model", selection: $selected) {
+            let picker = Picker("Model", selection: $selected) {
                 ForEach(StudioPattern.allCases) { model in Text(model.rawValue).tag(model) }
             }
-            .pickerStyle(.segmented)
+            if typeSize.isAccessibilitySize {
+                picker.pickerStyle(.menu).frame(minHeight: 44)
+            } else {
+                picker.pickerStyle(.segmented)
+            }
             if selected == .apron { measurements }
             if let project {
                 modelCard(project)
             } else {
-                Text("En için 30–120 cm, boy için 35–150 cm arasında bir ölçü girin.")
-                    .font(.callout)
-                    .foregroundStyle(AppTheme.warning)
+                Button {
+                    if editingSize {
+                        sizeField = widthMM == nil ? .width : .length
+                    } else {
+                        editingSize = true
+                    }
+                } label: {
+                    Label(widthMM == nil ? "Eni düzelt (30–120 cm)" : "Boyu düzelt (35–150 cm)",
+                          systemImage: "exclamationmark.triangle")
+                        .font(.callout.bold())
+                        .frame(minHeight: 44)
+                        .foregroundStyle(AppTheme.warning)
+                }
+                .accessibilityIdentifier("studio-apron-correct")
             }
         }
         .sheet(isPresented: $showingPreview) {
