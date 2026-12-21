@@ -1,5 +1,6 @@
 """Produce an offline operator index and two allowlisted, read-back-checked sample archives."""
 import argparse
+import ast
 from collections import Counter
 import hashlib
 from html import escape as h
@@ -20,6 +21,19 @@ CIRCLE_PHOTO = "31cbc7bac108ade9c4d9c7bbb2823db93bdda4afba50c2d32bf592daaeafe1d2
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def circle_cut_version(engine):
+    """Read the packaged capability without importing or running the kit."""
+    module = ast.parse((engine / "circle_skirt.py").read_text(encoding="utf-8-sig"))
+    definitions = [node.value for node in module.body if isinstance(node, ast.Assign)
+                   and any(isinstance(t, ast.Name) and t.id == "CUT_EVIDENCE_VERSION" for t in node.targets)]
+    if not definitions:
+        return 0
+    need(len(definitions) == 1 and isinstance(definitions[0], ast.Constant)
+         and type(definitions[0].value) is int and definitions[0].value == 1,
+         "Kloş etek CUT kanıt sürümü desteklenmiyor.")
+    return 1
 
 
 def need(condition, text):
@@ -370,12 +384,14 @@ def main():
             for script in ("WorkshopReceipt.py", "TestHandoffReceipt.py"):
                 subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name(script)),
                                 *receipt_args], check=True)
-            # Earlier kits can still rebuild their original handoffs. Full handoffs
-            # from newer kits carry measured CUT evidence for the two base series.
-            final_cut_module = child(args.kit) / "KalipAtolyesi/Sartoria/agent-harness/cli_anything/sartoria/final_cut.py"
-            if args.circle_series and final_cut_module.is_file():
+            engine = child(args.kit) / "KalipAtolyesi/Sartoria/agent-harness/cli_anything/sartoria"
+            version = circle_cut_version(engine) if args.circle_series else 0
+            has_base_proof = (engine / "final_cut.py").is_file()
+            need(not version or has_base_proof, "Kitte nihai CUT ölçüm modülü eksik.")
+            if args.circle_series and has_base_proof:
+                scope = ["--geometry", str(child(args.geometry))] if version else ["--legacy-circle"]
                 subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("TestFinalCutHandoff.py")),
-                                str(stage)], check=True)
+                                str(stage), *scope], check=True)
         stage.rename(out)
     print(out/"BASLA.html")
 

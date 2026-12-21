@@ -33,6 +33,7 @@ function Assert-StudioFinalCut($Marker, [string]$Folder) {
     $ids = switch -CaseSensitive ($Marker.model) {
         'duzetek' { 'D01','D02','D03' }
         'olcupantolon' { 'M01','M02','M03' }
+        'etek' { 'E01','E02','E03' }
         default { throw "No final CUT acceptance for $($Marker.model)" }
     }
     Assert-StudioEvidence ($row.status -ceq 'pass' -and $source.kind -ceq $Marker.model -and
@@ -41,9 +42,12 @@ function Assert-StudioFinalCut($Marker, [string]$Folder) {
         $final.productionApproved -is [bool] -and -not $final.productionApproved -and
         $final.physicalFitVerified -is [bool] -and -not $final.physicalFitVerified -and
         $eps -is [double] -and $eps -gt 0 -and $eps -le 1e-5 -and
-        $final.pieces.Count -eq $ids.Count -and $source.pieces.Count -eq $ids.Count -and
-        $e.waistbandFold.piece -ceq $ids[-1] -and $e.waistbandFold.physicalFitVerified -is [bool] -and
-        -not $e.waistbandFold.physicalFitVerified) "Missing or unbound digital CUT proof in $Folder"
+        $final.model -ceq $Marker.model -and $final.size -eq $Marker.size -and
+        $final.pieces.Count -eq $ids.Count -and $source.pieces.Count -eq $ids.Count) "Missing or unbound digital CUT proof in $Folder"
+    if ($Marker.model -cne 'etek') {
+        Assert-StudioEvidence ($e.waistbandFold.piece -ceq $ids[-1] -and $e.waistbandFold.physicalFitVerified -is [bool] -and
+            -not $e.waistbandFold.physicalFitVerified) "Missing waistband fold proof in $Folder"
+    }
     $total = 0
     foreach ($id in $ids) {
         $pieces = @($source.pieces | Where-Object { $_.id -ceq $id })
@@ -52,6 +56,15 @@ function Assert-StudioFinalCut($Marker, [string]$Folder) {
         $p = $pieces[0]
         $proof = $proofs[0]
         $counts = @{ netSegments=$p.net.Count-1; cutSegments=$p.cut.Count-1; corners=$p.corners.Count; notches=$p.notches.Count }
+        if ($Marker.model -ceq 'etek') {
+            $wantedNotches = @{ E01=2; E02=3; E03=7 }
+            $copies = @($Marker.layouts.pieces | Where-Object { $_.code -ceq $id })
+            Assert-StudioEvidence ($p.notches.Count -eq $wantedNotches[$id] -and
+                $copies.Count -eq $p.quantity -and $copies.Count -eq (1 + [int]($id -ceq 'E02'))) "Incorrect circle CUT copies or V count on $id"
+            foreach ($copy in $copies) {
+                Assert-StudioEvidence ($copy.notches -eq $p.notches.Count -and $copy.cut.Count -eq $p.cut.Count) "Incomplete placed $id CUT in $Folder"
+            }
+        }
         foreach ($key in $counts.Keys) {
             $n = $proof.$key
             Assert-StudioEvidence (($n -is [int] -or $n -is [long]) -and $n -gt 0 -and $n -eq $counts[$key]) "Wrong $id $key in $Folder"
@@ -196,11 +209,10 @@ if ($circleOnly) {
     foreach ($size in 36,38) {
         $folder = Join-Path $result.seriesFolder "EUR-$size"
         $job = Read-StudioJson (Join-Path $folder 'marker.json')
-        $allowance = @($job.quality.checks | Where-Object { $_.id -ceq 'allowance' })
-        Assert-StudioEvidence ($allowance.Count -eq 1 -and $allowance[0].status -ceq 'blocked') "Unsupported circle CUT approval in $folder"
         Assert-StudioEvidence ($job.size -eq $size -and $job.model -ceq 'etek' -and $job.lengthMm -eq 680 -and
             $job.photoSha256 -eq $photoHash -and $job.quality.checks.Count -eq 13 -and $job.quantity -eq 4 -and
             $job.physicalFit -eq $false -and $job.deviceSent -eq $false -and $job.productionApproved -eq $false) "Invalid circle-skirt job EUR $size."
+        Assert-StudioFinalCut $job $folder
     }
     Assert-StudioEvidence ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -eq $photoHash) 'Original circle-skirt photo changed.'
     Write-Output "PASS circle-skirt WPF series (EUR 36, 38): $report"

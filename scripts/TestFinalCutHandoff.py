@@ -1,6 +1,7 @@
-"""Read-only R32 acceptance. Run after the receipt has been written.
+"""Read-only final CUT acceptance. Run after the receipt has been written.
 
-    python -I -B scripts/TestFinalCutHandoff.py STAGING
+    python -I -B scripts/TestFinalCutHandoff.py STAGING --geometry GEOMETRY.json
+    python -I -B scripts/TestFinalCutHandoff.py HISTORIC_STAGING --legacy-circle
 
 The archives contain review.tcad, not kalip.json. Cross-check the independent
 hem ledger's source digest, then count and map actual CAD contours to both ZIPs.
@@ -32,9 +33,14 @@ RECIPES = {
     "M01": dict(waist=10, side=10, hem=30, inseam=10, rise=10),
     "M02": dict(waist=10, side=10, hem=30, inseam=10, rise=10),
     "M03": dict(attachOuter=10, frontEnd=10, attachInner=10, backEnd=10),
+    "E01": dict(waist=10, side=10, hem=0, centre=0),
+    "E02": dict(waist=10, side=10, hem=0, centre=15),
+    "E03": dict(attach=10, zipA=15, inside=10, zipB=15),
 }
 QUANTITIES = {"duzetek": {"D01": 1, "D02": 2, "D03": 1},
-              "olcupantolon": {"M01": 2, "M02": 2, "M03": 1}}
+              "olcupantolon": {"M01": 2, "M02": 2, "M03": 1},
+              "etek": {"E01": 1, "E02": 2, "E03": 1}}
+CIRCLE_NOTCHES = {"E01": 2, "E02": 3, "E03": 7}
 
 
 def require(ok, why):
@@ -136,7 +142,18 @@ def vertices(cad):
         require(type(i) is int and 0 <= i < len(pts) and i not in indices
                 and abs(pts[i] - xy(notch["Position"])) < 1e-6, "CAD çıt ucu")
         indices.add(i)
-        turns.update({(i-1) % len(pts), i, (i+1) % len(pts)})
+        turns.add(i)
+        for step in (-1, 1):
+            j = (i + step) % len(pts)
+            while True:
+                k = (j + step) % len(pts)
+                a, b = pts[j] - pts[i], pts[k] - pts[j]
+                dot = a.conjugate() * b
+                # Collinear forward samples along a V leg are not additional corners.
+                if dot.real <= 0 or abs(dot.imag) > 1e-10 * abs(a + b):
+                    break
+                j = k
+            turns.add(j)
     return pts, len(turns)
 
 
@@ -158,6 +175,10 @@ def match_copy(placed, cad, pts, eps):
         require(abs(expected - target) <= eps, f'{placed["code"]} CAD ve pafta kesim noktası')
 
 
+def copy_ids(rows):
+    return Counter((p["code"], p["set"], p["copy"]) for p in rows)
+
+
 def final_cut(job, key, tcad, source, check):
     qty = QUANTITIES[key[0]]
     total = sum(qty.values())
@@ -169,9 +190,11 @@ def final_cut(job, key, tcad, source, check):
     require(final["sourceSha256"] == source == job["sources"]["kalip.json"]
             and re.fullmatch("[0-9a-f]{64}", source), f"{key} kalip.json bağı")
     eps = final["arithmeticEpsilonMm"]
-    require(type(eps) in (float, int) and 0 < eps <= 1e-5 and final["productionApproved"] is False
-            and final["physicalFitVerified"] is False and evidence["waistbandFold"]["physicalFitVerified"] is False,
+    require((final["model"], final["size"]) == key and type(eps) in (float, int)
+            and 0 < eps <= 1e-5 and final["productionApproved"] is False and final["physicalFitVerified"] is False,
             f"{key} aritmetik sınır veya prova")
+    if key not in CIRCLE:
+        require(evidence["waistbandFold"]["physicalFitVerified"] is False, f"{key} kemer prova kapsamı")
     pieces = decode(tcad)[1]["Pieces"]
     cuts = unique((p["Name"].split()[0], p) for p in pieces if p["Closed"])
     nets = unique((p["Name"].split()[0], p) for p in pieces if p["Name"].endswith(" · NET"))
@@ -199,6 +222,8 @@ def final_cut(job, key, tcad, source, check):
                 and row["cutSegments"] == len(pts) and row["corners"] == turns
                 and row["notches"] == len(cad["Notches"]) > 0
                 and type(residual) in (int, float) and 0 <= residual <= eps, f"{label} son CUT ölçüleri")
+        if key in CIRCLE:
+            require(len(cad["Notches"]) == CIRCLE_NOTCHES[code], f"{label} V çıt sayısı")
         measured = 0
         for edge, allowance in RECIPES[code].items():
             e = edges[code, edge]
@@ -227,7 +252,7 @@ def check_index(index, key, raw, checks):
                 f'{key} sayfada farklı karar {c["id"]}')
 
 
-def validate(folder):
+def validate(folder, geometry_file, legacy_circle):
     receipt = decode((folder/"kayit.json").read_bytes())
     require(receipt["physicalPlotter"] is False and receipt["productionApproved"] is False,
             "Teslim kaydında fiziksel onay")
@@ -240,6 +265,16 @@ def validate(folder):
     hems = decode((folder/"kivirma-kontrol.json").read_bytes())["jobs"]
     sources = unique(((r["model"], r["size"]), r["sourceSha256"]) for r in hems)
     require(sources.keys() == BASE.keys() and len(set(sources.values())) == 32, "32 özgün kaynak")
+    sources.update({key: receipt["circleSeries"]["sources"][str(key[1])] for key in CIRCLE})
+    require(len(set(sources.values())) == len(sources), "Birden çok bedende aynı kaynak")
+    if not legacy_circle:
+        raw_geometry = geometry_file.read_bytes()
+        require(digest(raw_geometry) == receipt["geometry"]["reportSha256"], "Geometri raporu değişti")
+        geometry = decode(raw_geometry)
+        require(geometry["ok"] is True and geometry["productionApproved"] is False and
+                geometry["physicalFitVerified"] is False, "Geometri raporunun kapsamı farklı")
+        circle_geometry = unique(((r["model"], r["size"]), r) for r in geometry["jobs"] if r["model"] == "etek")
+        require(circle_geometry.keys() == CIRCLE.keys(), "Kloş etek geometri bedenleri")
     ledger = decode((folder/"telefon-konum.json").read_bytes())["jobs"]
     pdfs = unique(((r["model"], r["size"]), r) for r in ledger)
     require(pdfs.keys() == (BASE | CIRCLE | REGISTERED).keys(), "Telefon kayıtları")
@@ -261,7 +296,7 @@ def validate(folder):
             require(led["folder"] == name and led["archive"] == Path(mobile.filename).name
                     and digest(mobile.read(path+"telefon.pdf")) == led["pdfSha256"] == job["mobileSha256"],
                     f"{name} telefon dosyası")
-            if key not in BASE:
+            if key in REGISTERED or (key in CIRCLE and legacy_circle):
                 allow = checks["allowance"]
                 require(allow["status"] == "blocked" and "finalCut" not in allow["evidence"],
                         f"{name} temel seri kanıtı farklı modele aktarılmış")
@@ -278,6 +313,17 @@ def validate(folder):
                         f"{name} {plt}")
             final_cut(job, key, tcad, sources[key], checks["allowance"])
             check_index(index, key, tcad, checks)
+            if key in CIRCLE:
+                g = circle_geometry[key]
+                require(g["ok"] is True and g["templates"] == 3 and g["quantity"] == 4
+                        and g["markerSha256"] == digest(raw) and g["patternSha256"] == sources[key]
+                        and g["dxfSha256"] == job["sources"]["kalip.dxf"] and g["dxf"]["pairs"] == 3,
+                        f"{key} bağımsız geometri ve teslim bağı")
+                require(len(g["pages"]) == len(job["layouts"]), f"{key} bağımsız pafta sayısı")
+                for page, sheet in zip(g["pages"], job["layouts"], strict=True):
+                    require(page["file"] == sheet["plt"] and page["sha256"] == sheet["pltSha256"]
+                            and copy_ids(page["copies"]) == copy_ids(sheet["pieces"]),
+                            f"{key} bağımsız PLT ve kopya bağı")
     notes = " ".join(" ".join(index.notes).lower().split())
     require(not re.search(r"\b(?:tüm|bütün) (?:dikiş )?paylar[^.!?]{0,150}"
                           r"(?:eksik|açık|kanıt yok|doğrulanmadı|geçti|doğrulandı|onaylandı)", notes),
@@ -287,8 +333,14 @@ def validate(folder):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("staging", type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--geometry", type=Path, help="Güncel 34 işin denetimi için bağımsız geometri raporu")
+    mode.add_argument("--legacy-circle", action="store_true", help="Tarihî kitin özgün 32 iş kapsamı")
+    args = parser.parse_args()
     try:
-        validate(parser.parse_args().staging)
+        validate(args.staging, args.geometry, args.legacy_circle)
     except (OSError, BadZipFile, ValueError, KeyError, TypeError, IndexError, ArithmeticError) as exc:
         sys.exit(f"Son CUT teslimi doğrulanamadı. {exc}")
-    print("32 iş, 96 şablon ve 144 kesim kopyası doğrulandı. 6 diğer model kaydı kapsam dışında. Fiziksel prova açık.")
+    summary = ("Tarihî kapsamda 32 iş, 96 şablon ve 144 kesim kopyası" if args.legacy_circle
+               else "34 iş, 102 şablon ve 152 kesim kopyası")
+    print(summary + " doğrulandı. Fiziksel prova açık.")
