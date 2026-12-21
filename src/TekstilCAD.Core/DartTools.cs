@@ -34,31 +34,39 @@ public static class DartTools
             throw new ArgumentException("Bu kenarda zaten bir pens var.", nameof(edgeIndex));
 
         Geometry.ValidateContour(points, cancellationToken);
-        var area = Geometry.SignedArea(points, cancellationToken);
-        if (area == 0) throw new ArgumentException("Konturun alanı sıfırdır.", nameof(piece));
-        var a = points[edgeIndex]; var b = points[(edgeIndex + 1) % points.Count];
-        var edge = b - a; var length = Geometry.Distance(a, b);
-        if (length <= Geometry.Epsilon) throw new ArgumentException("Seçilen kenar çok kısa.", nameof(edgeIndex));
-        var mouthStart = a + edge * startFraction; var mouthEnd = a + edge * endFraction;
-        var inward = new Point2(-edge.Y / length, edge.X / length) * Math.Sign(area);
-        var apex = a + edge * ((startFraction + endFraction) / 2) + inward * depthMm;
-        Geometry.Validate(mouthStart); Geometry.Validate(mouthEnd); Geometry.Validate(apex);
-        if (!Geometry.PointInPolygon(apex, points)) throw new ArgumentException("Pens ucu konturun içinde değil.", nameof(depthMm));
-        for (var i = 1; i < 16; i++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var t = i / 16d;
-            if (!Geometry.PointInPolygon(mouthStart + (apex - mouthStart) * t, points) ||
-                !Geometry.PointInPolygon(apex + (mouthEnd - apex) * t, points))
-                throw new ArgumentException("Pens kolu kontur dışına çıkıyor; işlem uygulanmadı.", nameof(depthMm));
-        }
+        var dart = new DartMark { EdgeIndex = edgeIndex, StartFraction = startFraction,
+                                  EndFraction = endFraction, DepthMm = depthMm };
+        ValidateLegs(piece, dart, cancellationToken);
 
         var result = piece.Clone();
         result.Points = [.. piece.Points];
         result.Darts ??= [];
-        result.Darts.Add(new DartMark { EdgeIndex = edgeIndex, StartFraction = startFraction, EndFraction = endFraction, DepthMm = depthMm });
+        result.Darts.Add(dart);
         cancellationToken.ThrowIfCancellationRequested();
         return result;
+    }
+
+    /// <summary>Only the dart mouth may touch the outer boundary. Check both entire legs.</summary>
+    public static void ValidateLegs(PatternPiece piece, DartMark dart, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var (start, apex, end) = GetLegs(piece, dart);
+        var points = piece.Points;
+        var count = points.Count > 3 && points[0] == points[^1] ? points.Count - 1 : points.Count;
+        if (!Geometry.PointInPolygon(apex, points))
+            throw new ArgumentException("Pens ucu konturun içinde değil.", nameof(dart));
+
+        // Both legs begin on the mouth edge. A crossing between two samples
+        // can be arbitrarily narrow, so test the other edges directly.
+        for (var i = 0; i < count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (i == dart.EdgeIndex) continue;
+            var a = points[i];
+            var b = points[(i + 1) % count];
+            if (Geometry.SegmentsIntersect(start, apex, a, b) || Geometry.SegmentsIntersect(end, apex, a, b))
+                throw new ArgumentException("Pens kolu kontura değiyor veya dışına çıkıyor.", nameof(dart));
+        }
     }
 
     /// <summary>Returns the two internal sewing legs of a dart from its current piece contour.</summary>

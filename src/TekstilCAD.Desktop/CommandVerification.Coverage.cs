@@ -280,6 +280,43 @@ internal static partial class CommandVerification
         Check(RefusedByDesign.Keys.All(key => !reached.Contains(key)), "No command is both executed and on the refused list", checks);
         VerifyParametricCurveEdit(checks, reportPath);
 
+        // K14: use the main window's command box with the same source for both intakes.
+        Scenario(window =>
+        {
+            var piece = new PatternPiece
+            {
+                Name = "Dar girintili ön beden",
+                Points = [new(0, 0), new(100, 0), new(100, 100), new(0, 100),
+                          new(0, 44), new(48, 44), new(48, 43), new(0, 43)]
+            };
+            window.LoadDocument(new ProjectDocument { Pieces = [piece] });
+            window.Select(piece.Id);
+            var probe = new SeamProbe();
+            var view = SeamBox(window, probe);
+            Check(view is not null, "K14: Ctrl+K opens the main window command box", checks);
+            if (view is null) return;
+            var session = SessionOf(window);
+            var before = window.Document.Clone();
+            var undo = session.UndoCount;
+            Type(view, "1 kenara 20 mm ağızlı 80 mm derinlikte pens ekle");
+            Enter(view);
+            var refused = view.State == CommandBarState.Refusal && view.ShownPlan is null
+                && view.RowText.Contains("pens", StringComparison.OrdinalIgnoreCase);
+            Enter(view);
+            Check(refused && probe.Handoffs == 0 && session.UndoCount == undo && window.Selected?.Id == piece.Id
+                && DocumentSession.ContentEquals(before, window.Document),
+                "K14: a dart crossing the 1 mm recess is refused without a preview, edit or undo entry", checks);
+            Type(view, "1 kenara 4 mm ağızlı 80 mm derinlikte pens ekle");
+            Enter(view);
+            var preview = view.State == CommandBarState.Preview && view.ShownPlan?.Kind == PlanKind.AddDart
+                && DocumentSession.ContentEquals(before, window.Document);
+            Enter(view);
+            Check(preview && view.State == CommandBarState.Result && session.UndoCount == undo + 1
+                && window.Document.Pieces.Single().Darts is [{ EdgeIndex: 0, StartFraction: .48, EndFraction: .52, DepthMm: 80 }]
+                && window.Document.Pieces[0].Points.SequenceEqual(before.Pieces[0].Points),
+                "K14: the narrower dart clears the same recess and applies once without changing the outline", checks);
+        });
+
         // Stage 3.4: acceptance-first for non-rectangular, unmarked closed polygons.
         // Open the window's own command box, not a detached test control.
         Scenario(window =>

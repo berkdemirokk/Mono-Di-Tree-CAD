@@ -632,13 +632,8 @@ public static class ProjectStorage
                        !double.IsFinite(dart.EndFraction) || dart.EndFraction<=dart.StartFraction || dart.EndFraction>=1 ||
                        !double.IsFinite(dart.DepthMm) || dart.DepthMm<=0 || dart.DepthMm>100_000 || area==0)
                         throw new InvalidDataException("Pens ölçüleri veya kenar indeksi geçersiz.");
-                    var a=piece.Points[dart.EdgeIndex]; var b=piece.Points[(dart.EdgeIndex+1)%vertices];
-                    var edge=b-a; var length=Geometry.Distance(a,b);
-                    if(length<=Geometry.Epsilon)throw new InvalidDataException("Pens kenarı çok kısa.");
-                    var apex=a+edge*((dart.StartFraction+dart.EndFraction)/2)+new Point2(-edge.Y/length,edge.X/length)*(Math.Sign(area)*dart.DepthMm);
-                    try { Geometry.Validate(apex); }
-                    catch(ArgumentOutOfRangeException ex) { throw new InvalidDataException("Pens ucu çalışma sınırları dışında.",ex); }
-                    if(!Geometry.PointInPolygon(apex,piece.Points))throw new InvalidDataException("Pens ucu konturun dışında.");
+                    try { DartTools.ValidateLegs(piece, dart, token); }
+                    catch (ArgumentException ex) { throw new InvalidDataException("Pens geometrisi geçersiz. " + ex.Message, ex); }
                 }
             }
             if (piece.Id == Guid.Empty || !ids.Add(piece.Id)) throw new InvalidDataException("Parça kimlikleri benzersiz ve dolu olmalıdır.");

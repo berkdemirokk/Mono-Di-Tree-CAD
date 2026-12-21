@@ -242,7 +242,16 @@ public static class GradingEngine
             }
         }
         cancellationToken.ThrowIfCancellationRequested();
-        return new PatternPiece { Id = Guid.NewGuid(), Name = $"{basePiece.Name} · {sizeName.Trim()}", Points = result, Closed = basePiece.Closed, Grainline = grainline, Notches = resultMarks, Darts = basePiece.Darts?.Select(dart=>dart.Clone()).ToList() };
+        var graded = new PatternPiece { Id = Guid.NewGuid(), Name = $"{basePiece.Name} · {sizeName.Trim()}", Points = result, Closed = basePiece.Closed, Grainline = grainline, Notches = resultMarks, Darts = basePiece.Darts?.Select(dart=>dart.Clone()).ToList() };
+        if (graded.Darts is not null)
+        {
+            foreach (var dart in graded.Darts)
+            {
+                try { DartTools.ValidateLegs(graded, dart, cancellationToken); }
+                catch (ArgumentException ex) { throw new InvalidDataException("Serilenen pens geçersiz. " + ex.Message, ex); }
+            }
+        }
+        return graded;
     }
 
     private static double GradeCoordinate(double source, double increment, double steps, int index, string axis)
