@@ -13,7 +13,7 @@ Set-StrictMode -Version Latest
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-function Assert-WorkshopPath([string]$Path) {
+function Assert-WorkshopPath([string]$Path, [switch]$HydratedBook) {
     if ([string]::IsNullOrWhiteSpace($Path) -or $Path -match '^[\\/]{2}|^[^\\/]+::|^[A-Za-z]:[^\\/]') {
         throw "Yerel disk yolu gerekli. $Path"
     }
@@ -27,7 +27,13 @@ function Assert-WorkshopPath([string]$Path) {
     for ($part = $full; $part; $part = [IO.Path]::GetDirectoryName($part)) {
         try { $attributes = [IO.File]::GetAttributes($part) }
         catch [IO.DirectoryNotFoundException], [IO.FileNotFoundException] { continue }
-        if ($attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Bağlantılı yol kullanılamaz. $part" }
+        if ($HydratedBook -and ([int]$attributes -band 0x441000)) {
+            throw 'Kayıtlı kitap bu bilgisayarda çevrimdışı kullanıma hazır değil.'
+        }
+        if ($attributes -band [IO.FileAttributes]::ReparsePoint) {
+            if ($HydratedBook -and !(Get-Item -LiteralPath $part -Force).LinkType) { continue }
+            throw "Bağlantılı yol kullanılamaz. $part"
+        }
     }
     return $full
 }
@@ -68,6 +74,86 @@ function Get-WorkshopIndex([IO.Compression.ZipArchive]$Zip) {
     return $index
 }
 
+# Read only, no execution of Python or configuration from the selected workspace.
+# External PDFs may be hydrated cloud files. Only immutable, digest-bound book
+# entries are eligible. Never allow an offline fetch, symlink or junction.
+function Confirm-WorkshopInput {
+    param([string]$Path, [string]$Expected, [hashtable]$Seen, [switch]$Registry, [switch]$Book)
+    $file = [IO.Path]::GetFileName($Path)
+    if ($Expected -notmatch '^[0-9a-f]{64}\z' -or $Path -notmatch '^[A-Za-z]:[\\/]') {
+        throw "Atölye kaynağı kaydı geçersiz. $file"
+    }
+    $full = [IO.Path]::GetFullPath($Path)
+    if (!$Registry -and $Seen.ContainsKey($full)) {
+        if ($Seen[$full] -ne $Expected) { throw "Kaynak özetleri uyuşmuyor. $file" }
+        return
+    }
+    $full = Assert-WorkshopPath $full -HydratedBook:$Book
+    if (![IO.File]::Exists($full)) { throw "Yerel atölye kaynağı eksik. $file" }
+    $stream = [IO.File]::OpenRead($full)
+    try {
+        if ((Get-WorkshopDigest $stream) -ne $Expected) { throw "Yerel atölye kaynağı değişti. $file" }
+        $Seen[$full] = $Expected
+        if ($Registry) {
+            # Parse the exact bytes just checked before using any registered path.
+            $stream.Position = 0
+            $reader = [IO.StreamReader]::new($stream)
+            try { return ($reader.ReadToEnd() | ConvertFrom-Json) }
+            finally { $reader.Dispose() }
+        }
+    } finally { $stream.Dispose() }
+}
+
+function Confirm-WorkshopPhotoSources([string]$Workspace) {
+    # fotokalip.sources('duzetek' / 'olcupantolon') -> altgirdi.bind -> ciz.bind
+    # with band=False and motion=False, plus the two G.VISION model assets.
+    $seen = @{}
+    $work = Join-Path $Workspace 'work\kalip-ustalik'
+    $photo = Confirm-WorkshopInput (Join-Path $work 'duzfoto-kaynak\kanit.json') 'f3042cf3485920b739d7dc214a602a483c90259e3214d4dfb9d4a2095df4a2b0' $seen -Registry
+    $lower = Confirm-WorkshopInput (Join-Path $work 'alt-yay-kaynak\kanit.json') '3ca2a7d0768bd349f38c885944f96324bf73022e919a3a60f7c4125f347f33a0' $seen -Registry
+    $pins = @{
+        'work\kalip-ustalik\duzfoto-denetim\altgeri.py'='1f027378597a67c1189e13843dc95ce166efcbe68e03c0632902efbc31ac04fb'
+        'work\kalip-ustalik\alt-yay-denetim\altoku.py'='f7c24a9c0acaa1300b613c66655858affb551e0d608ce530346161ad8673b2d6'
+        'work\kalip-ustalik\birlesik-denetim\birlesikoku.py'='3e5de32b2b953358c437bcc624238185ebb55d1be9891fd7a98759e36d3b7e50'
+        'tools\kalip_atolye\altyay\pantolon_yay.py'='ac16221cf958d522962bd0631f94f76b2693c32c2f59ba10e5c7f98b74bfa7d1'
+        'work\kalip-ustalik\foto\vision\labels.json'='d661f0ddf759709aa2cfd601d31b74223528678de027abc6c58cba70c721feda'
+        'work\kalip-ustalik\foto\vision\vision_model_quantized.onnx'='f1009cfce0eedd409f601e8351eedab72e8529641105eee6517821a9a634a2f4'
+    }
+    foreach ($item in $pins.GetEnumerator()) {
+        Confirm-WorkshopInput (Join-Path $Workspace $item.Key) $item.Value $seen
+    }
+    foreach ($row in ($lower.policies + $lower.local)) {
+        Confirm-WorkshopInput (Join-Path $Workspace $row.path) $row.sha256 $seen
+    }
+    foreach ($row in $lower.evidence) {
+        Confirm-WorkshopInput (Join-Path $lower.evidenceBase $row.path) $row.sha256 $seen
+    }
+    foreach ($row in $lower.books) {
+        Confirm-WorkshopInput $row.pdf $row.sha256 $seen -Book
+    }
+    foreach ($property in $photo.records.PSObject.Properties) {
+        Confirm-WorkshopInput $property.Value.path $property.Value.sha256 $seen
+    }
+    foreach ($property in $photo.books.PSObject.Properties) {
+        Confirm-WorkshopInput $property.Value.sourcePdf $property.Value.pdfSha256 $seen -Book
+    }
+    foreach ($required in 'duzetek.py','olcupantolon.py','pantolon.py','atolye.py','gorsel.py',
+        'duzfoto\fotokalip.py','duzfoto\FotoKalip.cs','duzfoto\siluel.py','duzfoto\paca.py','duzfoto\fotokart.py',
+        'altyay\altgirdi.py','altyay\etek_yay.py','altyay\TekCizimAlt.cs','altyay\katalog.json',
+        'birlesik\ciz.py','birlesik\katalog.json','yaymotor\yayplan.py') {
+        $path = Assert-WorkshopPath (Join-Path $Workspace "tools\kalip_atolye\$required")
+        if (![IO.File]::Exists($path) -or [IO.FileInfo]::new($path).Length -eq 0) {
+            throw "Yerel atölye bileşeni eksik. $required"
+        }
+    }
+    foreach ($required in 'manset-denetim\denetle.py','yay-denetim\yayoku.py','foto-kaynak\baglar.json') {
+        $path = Assert-WorkshopPath (Join-Path $work $required)
+        if (![IO.File]::Exists($path) -or [IO.FileInfo]::new($path).Length -eq 0) {
+            throw "Yerel atölye kaynağı eksik. $required"
+        }
+    }
+}
+
 function Confirm-WorkshopRuntime([string]$App, [string]$Commit) {
     if ([IO.File]::ReadAllText((Join-Path $App 'COMMIT.txt')).Trim() -cne $Commit) {
         throw 'Paketin sürümü kit.json ile uyuşmuyor.'
@@ -77,11 +163,7 @@ function Confirm-WorkshopRuntime([string]$App, [string]$Commit) {
         if ($path -notmatch '^[A-Za-z]:[\\/]') { throw "Yerel çalışma yolu hatalı. $name" }
         $path = Assert-WorkshopPath $path
         if ($name -eq 'workspace') {
-            foreach ($file in 'tools\kalip_atolye\duzfoto\fotokalip.py','NEW_MODEL_BODY_STANDARD.json',
-                'work\kalip-ustalik\foto-kaynak\baglar.json') {
-                $source = Assert-WorkshopPath (Join-Path $path $file)
-                if (![IO.File]::Exists($source)) { throw "Yerel atölye kaynağı bulunamadı. $file" }
-            }
+            Confirm-WorkshopPhotoSources $path
         } elseif (![IO.File]::Exists($path) -or [IO.FileInfo]::new($path).Length -eq 0) {
             throw "Bu bilgisayarda gerekli çalışma ortamı bulunamadı. $name"
         }
