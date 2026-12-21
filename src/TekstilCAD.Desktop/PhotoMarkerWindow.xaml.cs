@@ -8,6 +8,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 using TekstilCAD.Core.Theme;
+using TekstilCAD.FileFormats;
 
 namespace TekstilCAD.Desktop;
 
@@ -20,6 +21,7 @@ public partial class PhotoMarkerWindow : Window
     private int revision;
     private bool dark;
     private bool closed;
+    private string? registeredIdentity;
     internal Window? PreviewForVerification { get; private set; }
     internal ModifierKeys? ModifiersForVerification { get; set; }
     private ModifierKeys ActiveModifiers => studio.PhotoMarkerVerification
@@ -46,8 +48,9 @@ public partial class PhotoMarkerWindow : Window
         SuitComponent.ItemsSource = new[] { "Ceket", "Pantolon" };
         SuitComponent.SelectionChanged += (_, _) =>
         {
-            if (SuitComponent.SelectedIndex >= 0)
-                LengthMm.Text = SuitComponent.SelectedIndex == 0 ? "620" : "1120";
+            if (registeredIdentity == RegisteredPhotoRequest.SuitPhoto && SuitComponent.SelectedItem is string selected)
+                LengthMm.Text = RegisteredPhotoRequest.ExpectedLength(registeredIdentity, selected.ToLowerInvariant())
+                    ?.ToString(CultureInfo.InvariantCulture) ?? "";
             InvalidateResult();
         };
         PhotoPath.TextChanged += (_, _) => UpdatePhoto();
@@ -159,7 +162,9 @@ public partial class PhotoMarkerWindow : Window
     {
         InvalidateResult();
         string file = PhotoPath.Text;
+        registeredIdentity = null;
         SuitOptions.Visibility = Visibility.Collapsed;
+        LengthHint.Text = "Kemer dahil yan boy: etek 560–850, pantolon 980–1190 mm.";
         SuitComponent.SelectedIndex = -1;
         Photo.Source = null;
         DropPrompt.Visibility = Visibility.Visible;
@@ -172,13 +177,25 @@ public partial class PhotoMarkerWindow : Window
         try
         {
             Photo.Source = ReadImage(file, 850);
-            // The reviewed two-component source requires a garment choice.
-            // The CLI independently verifies the complete photo and its study.
             using var source = File.OpenRead(file);
-            if (source.Length == 2224649 &&
-                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(source)).Equals(
-                    TekstilCAD.FileFormats.RegisteredPhotoRequest.SuitPhoto, StringComparison.OrdinalIgnoreCase))
-                SuitOptions.Visibility = Visibility.Visible;
+            registeredIdentity = RegisteredPhotoRequest.IdentifyPhoto(source);
+            if (registeredIdentity != null)
+            {
+                EurSize.SelectedItem = "36";
+                ExtraSizes.Clear();
+                if (registeredIdentity == RegisteredPhotoRequest.SuitPhoto)
+                {
+                    SuitOptions.Visibility = Visibility.Visible;
+                    LengthMm.Clear();
+                    LengthHint.Text = "EUR 36 takım. Parçayı seçince kayıtlı boy dolar.";
+                }
+                else
+                {
+                    var mm = RegisteredPhotoRequest.ExpectedLength(registeredIdentity, null)!.Value;
+                    LengthMm.Text = mm.ToString(CultureInfo.InvariantCulture);
+                    LengthHint.Text = $"EUR 36 · Kayıtlı bitmiş boy omuzdan {mm} mm.";
+                }
+            }
             DropPrompt.Visibility = Visibility.Collapsed;
         }
         catch (Exception ex) when (ex is IOException or NotSupportedException or FormatException or
@@ -314,6 +331,10 @@ public partial class PhotoMarkerWindow : Window
         string input = PhotoPath.Text;
         int length = Number(LengthMm), width = Number(WidthMm), sets = Number(Sets);
         if (!Local(input) || !File.Exists(input)) { Report("Etek, pantolon veya arşivdeki bluz, elbise ya da takım fotoğrafını seçin.", true); return; }
+        if (registeredIdentity == RegisteredPhotoRequest.SuitPhoto && SuitComponent.SelectedIndex < 0)
+        {
+            Report("Pastal için ceket veya pantolon seçin.", true); SuitComponent.Focus(); return;
+        }
         if (length is not (>= 560 and <= 850 or >= 980 and <= 1190))
         {
             Report("Etekte 560–850, pantolonda 980–1190 mm yan boy girin. Kayıtlı EUR 36 için omuzdan boy bluzda 700, elbisede 1100 mm.", true);
@@ -341,8 +362,7 @@ public partial class PhotoMarkerWindow : Window
         if (SuitOptions.Visibility == Visibility.Visible)
         {
             component = SuitComponent.SelectedIndex switch { 0 => "ceket", 1 => "pantolon", _ => null };
-            if (component == null) { Report("Pastal için ceket veya pantolon seçin.", true); SuitComponent.Focus(); return; }
-            int expected = component == "ceket" ? 620 : 1120;
+            int? expected = RegisteredPhotoRequest.ExpectedLength(RegisteredPhotoRequest.SuitPhoto, component);
             if (sizes.Count != 1 || size != 36 || length != expected)
             {
                 Report($"Kayıtlı {component} için EUR 36 ve {expected} mm bitmiş boy girin.", true);

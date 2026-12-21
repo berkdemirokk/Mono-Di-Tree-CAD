@@ -45,16 +45,26 @@ public sealed class RegisteredPhotoRequest
         string? component = hasComponent ? Text(choice) : null;
         int length = Number(root.GetProperty("lengthMm")), width = Number(root.GetProperty("widthMm"));
         int sets = Number(root.GetProperty("sets"));
-        int registeredLength = (hash, component) switch
-        {
-            (SuitPhoto, "ceket") => 620,
-            (SuitPhoto, "pantolon") => 1120,
-            (DressPhoto, null) => 1100,
-            (BlousePhoto, null) => 700,
-            _ => throw Invalid()
-        };
+        int? registeredLength = ExpectedLength(hash, component);
         if (registeredLength != length || width is < 300 or > 3200 || sets is < 1 or > 10) throw Invalid();
         return new(hash, component, length, width, sets);
+    }
+
+    public static int? ExpectedLength(string hash, string? component) => (hash, component) switch
+    {
+        (SuitPhoto, "ceket") => 620,
+        (SuitPhoto, "pantolon") => 1120,
+        (DressPhoto, null) => 1100,
+        (BlousePhoto, null) => 700,
+        _ => null
+    };
+
+    public static string? IdentifyPhoto(Stream input)
+    {
+        // Only original registered files can match. Avoid hashing other photographs on the UI thread.
+        if (input.Length is not (152173 or 1835692 or 2224649)) return null;
+        var hash = Convert.ToHexStringLower(SHA256.HashData(input));
+        return hash is BlousePhoto or DressPhoto or SuitPhoto ? hash : null;
     }
 
     public string ResolvePhoto(string workspace)

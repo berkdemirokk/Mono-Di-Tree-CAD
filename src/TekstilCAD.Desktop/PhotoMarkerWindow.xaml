@@ -145,7 +145,7 @@
        <TextBlock Grid.Column="2" Margin="11,0,0,0" IsHitTestVisible="False" Style="{StaticResource Hint}" Text="Örn. 38,40"
                   x:Name="SeriesTip"/>
       </Grid>
-      <TextBlock Style="{StaticResource Hint}" LineHeight="18" Margin="0,8,0,14" Text="Kemer dahil yan boy: etek 560–850, pantolon 980–1190 mm.&#x0a;Kayıtlı EUR 36: omuzdan bluz 700, elbise 1100 mm."/>
+      <TextBlock x:Name="LengthHint" Style="{StaticResource Hint}" LineHeight="18" Margin="0,8,0,14" Text="Kemer dahil yan boy: etek 560–850, pantolon 980–1190 mm."/>
      </StackPanel>
      <Button Grid.Row="4" x:Name="CancelJob" Visibility="Collapsed" Click="CancelWork" Style="{StaticResource Soft}" Content="İptal et (Esc)"/>
      <Button Grid.Row="4" x:Name="Generate" Click="GenerateNow" Style="{StaticResource KeyAction}" FontSize="15" IsDefault="True" AutomationProperties.Name="Pastal hazırla">
