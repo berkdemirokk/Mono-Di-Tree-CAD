@@ -1,4 +1,5 @@
 using System.IO;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Windows;
 using Microsoft.Win32;
@@ -13,7 +14,6 @@ public partial class PhotoMarkerWindow
     {
         profileWork?.Cancel();
         ProfileStatus.Text = ProfileLines.Text = "";
-        ProfileDetails.IsExpanded = false;
         ProfileDetails.Visibility = Visibility.Collapsed;
     }
 
@@ -40,9 +40,13 @@ public partial class PhotoMarkerWindow
         try
         {
             if (!Local(path)) throw new InvalidDataException("Bu bilgisayardaki JSON profilini seçin.");
+            using var input = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            string digest = Convert.ToHexString(await SHA256.HashDataAsync(input, cancellation.Token));
             if (!await CurrentIsValidAsync() || !Current()) return;
             Report("Paftalar seçilen profille karşılaştırılıyor…");
             var review = await selected.ReadPlotterProfileAsync(path, cancellation.Token);
+            if (!string.Equals(review.GetProperty("profileSha256").GetString(), digest, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Okunan dosyayla karşılaştırılan profil farklı.");
             if (!Current() || !await CurrentIsValidAsync() || !Current()) return;
             string outcome = review.GetProperty("status").GetString() switch
             {
@@ -81,7 +85,6 @@ public partial class PhotoMarkerWindow
             ProfileStatus.Text = $"EUR {selected.Size} · {outcome}";
             ProfileLines.Text = string.Join(Environment.NewLine, rows);
             ProfileDetails.Visibility = Visibility.Visible;
-            ProfileDetails.IsExpanded = true;
             Report($"{Path.GetFileName(path)} · {rows.Count} pafta karşılaştırıldı. Fiziksel ölçek ve cihaz kabulü açık.");
         }
         catch (OperationCanceledException)

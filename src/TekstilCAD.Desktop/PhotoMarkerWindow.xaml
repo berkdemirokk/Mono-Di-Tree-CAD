@@ -243,13 +243,12 @@
     <TextBlock x:Name="StatusIcon" Style="{StaticResource Glyph}" Text="&#xE946;" Foreground="{DynamicResource Studio.Accent}"/>
     <TextBlock x:Name="Status" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13" AutomationProperties.LiveSetting="Polite"/>
    </DockPanel>
-   <Expander x:Name="ProfileDetails" Visibility="Collapsed" Margin="0,5,0,0"
-             Foreground="{DynamicResource Studio.Text}" AutomationProperties.Name="Paftalara göre profil sonucu">
-    <Expander.Header><TextBlock x:Name="ProfileStatus" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></Expander.Header>
+   <StackPanel x:Name="ProfileDetails" Visibility="Collapsed" Margin="0,5,0,0">
+    <TextBlock x:Name="ProfileStatus" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
     <ScrollViewer MaxHeight="94" VerticalScrollBarVisibility="Auto">
      <TextBlock x:Name="ProfileLines" Margin="20,4,0,2" TextWrapping="Wrap" Style="{StaticResource Hint}"/>
     </ScrollViewer>
-   </Expander>
+   </StackPanel>
    </StackPanel>
   </Border>
  </Grid>
