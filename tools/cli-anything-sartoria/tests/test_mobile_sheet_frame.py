@@ -1,7 +1,6 @@
 """Measure the full paper sheet and CUT paths in an independently reopened phone PDF."""
 
 from pathlib import Path
-import math
 import sys
 import tempfile
 import unittest
@@ -20,7 +19,11 @@ def _vertices(drawing):
     items = drawing["items"]
     if not items:
         return []
-    if len(items) == 1 and items[0][0] in ("re", "qu"):
+    if len(items) == 1 and items[0][0] == "qu":
+        # Quad stores upper and lower rows. Walk the outline in perimeter order.
+        q = items[0][1]
+        return [q.ul, q.ur, q.lr, q.ll, q.ul]
+    if len(items) == 1 and items[0][0] == "re":
         r = items[0][1]
         return [r.tl, r.tr, r.br, r.bl, r.tl]
     if any(item[0] != "l" for item in items):
@@ -123,6 +126,19 @@ def check_mobile_pdf(pdf, marker):
 
 
 class MobileSheetFrameTests(unittest.TestCase):
+    def test_quad_uses_perimeter_order_without_boxing_or_crossing_diagonals(self):
+        lib = str(ROOT / "runtime" / "pdf-site")
+        if Path(lib).is_dir() and lib not in sys.path:
+            sys.path.insert(0, lib)
+            self.addCleanup(sys.path.remove, lib)
+        import pymupdf
+
+        ul, ur, ll, lr = (22, 16), (94, 20), (14, 89), (75, 77)
+        quad = pymupdf.Quad(ul, ur, ll, lr)
+        path = _vertices({"items": [("qu", quad)]})
+        self.assertEqual([tuple(p) for p in path], [ul, ur, lr, ll, ul])
+        self.assertFalse(_same_outline(path, [ul, ur, ll, lr, ul]))
+
     def test_asymmetric_piece_keeps_its_position_on_wide_and_tall_paper(self):
         harness = str(ROOT / "agent-harness")
         sys.path.insert(0, harness)
