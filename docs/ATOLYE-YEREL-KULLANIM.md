@@ -8,6 +8,12 @@
 4. Her bedeni ayrı seçerek paftaları ve 13 kontrolü inceleyin. Tasarım, kumaş yönü, kat, ayna, fermuar tarafı, adet ve gerçek kumaş kontrolü açık kalabilir. Eksik kontrol başarı sayılmaz.
 5. CAD’de aç seçeneği düzenlenebilir kalıbı yeni çalışma olarak getirir. Ctrl+S ile ayrı bir ad seçin. Belgeler klasörü buluta yönlendirilmişse yerel Projects klasörü önerilir. CAD’deki değişiklikler daha önce üretilmiş PDF, DXF, telefon ve PLT dosyalarını güncellemez.
 
+## Malzeme seçimi ve denetim
+
+Önizlemenin altındaki **Tüm paftalar** listesinden bir malzeme seçin. Seri hazırladıysanız üstteki beden seçicisiyle aynı işin diğer bedenlerine geçin. **Büyüt** veya Ctrl+Enter ile seçili paftayı açın. Ctrl ile fare tekerleği ölçeği değiştirir. Esc ile geri dönün. Önizlemede her pafta ekrana sığdırılır. Buradan cetvelle ölçü almayın.
+
+**13 kontrol** penceresi seçilen bedenin bulgularını açar. Kanıt eksikse veya kontrol yapılmadıysa fiziksel üretime geçmeyin. Otomatik etek ve pantolon yolu esnemeyen dokuma numunesi içindir. Malzemenin uzaması ve geri toplaması ölçülmedi. “Ana kumaş” ile “Pantolonluk dokuma” ayrı kaynak tanımlarıdır. Aynı kumaş olduklarını varsaymayın. Sol fermuarın yerini kumaş yüzü belirlendikten sonra işaretleyin.
+
 ## Kayıtlı kalıp
 
 Kayıtlı kalıp düğmesi yerel arşive bağlanmış üç özgün fotoğrafı tanır. EUR 36 seçin ve ek bedenleri boş bırakın. Özgün dosyayı seçip Kayıtlı kalıp düğmesine basın. Bu yolda ürünün kendi kayıtlı boyu kullanılır. Dosyayı yeniden kaydetmek, kırpmak veya mesajlaşma uygulamasında sıkıştırmak eşleşmeyi bozabilir.
@@ -20,6 +26,15 @@ Tek omuz drapeli elbise ve dantelli bluz tek çalışma olarak açılır. Takım
 - Telefon PDF düğmesi telefon.pdf dosyasını açar. iPhone Dosyalar uygulamasına güvenli bir yöntemle yalnız bu dosyayı aktarabilirsiniz. İnceleme, yakınlaştırma ve paylaşma içindir. Üretim veya ölçekli kesim için kullanmayın.
 - iPhone uygulamasının ilgili sürümü kuruluysa Klasör içindeki marker.json dosyasını açar. Bu Windows paketi iPhone uygulaması kurmaz.
 - Tüm iş klasörünü paylaşmayın. Kalıp kaydında yerel kaynak yolları, dosya adları ve çalışma verileri bulunabilir.
+
+## iPhone’dan gelen istek
+
+Bu özellik iOS uygulamasının yeni derlemesini gerektirir. Telefon PDF dosyası için uygulamayı kurmanız gerekmez.
+
+1. Telefonda **Fotoğraf isteği** ekranını açıp tek bir etek veya pantolon fotoğrafı seçin. Bedenleri, bitmiş boyu, kullanılabilir eni ve takım sayısını girin.
+2. **İsteği hazırla** ve **İsteği paylaş** ile photo-request.json dosyasını kendi cihazınıza aktarın. Dosyanın içinde fotoğraf ve ölçüler var. Özel dosya olarak saklayın.
+3. Windows’ta **Dosya seç** ile isteği açın. Fotoğraf ve ölçüleri kontrol edip **Pastal hazırla** ile başlatın. Bir değer değişirse önceki sonuç kapanır.
+4. Telefona geri göndermek için telefon.pdf veya marker.json kullanın. Dosyalar farklı amaçlara hizmet eder. İstek görüntüsü yeniden kodlandığı için arşivdeki özgün kayıtların birebir eşleştirmesinde kullanılamaz.
 
 ## Kapsam
 
