@@ -50,6 +50,17 @@ struct PaperMarker: Decodable, Sendable {
         let cut, grain, fold: [Point]
         let marks: [Mark]
 
+        var accessibilityMarkText: String {
+            var seen = Set<String>()
+            var labels = [String]()
+            for mark in marks where mark.paperStroke == .lettering {
+                if let text = mark.text, seen.insert(text).inserted {
+                    labels.append(text)
+                }
+            }
+            return labels.joined(separator: ", ")
+        }
+
         var copiesPerSet: Int {
             switch method {
             case "tam", "kat": return 1

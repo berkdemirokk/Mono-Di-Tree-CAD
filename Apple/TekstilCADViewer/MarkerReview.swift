@@ -321,6 +321,7 @@ private struct MarkerPages: View {
                         .font(.subheadline).foregroundStyle(AppTheme.muted)
                 }
                 .accessibilityElement(children: .combine)
+                .accessibilityValue(Text(verbatim: piece.accessibilityMarkText))
             }
             if sheet.pieces.contains(where: { $0.marks.contains { !$0.appearsOnPaper } }) {
                 Text(sheet.pieces.contains(where: { $0.marks.contains { $0.role == "left-copy-zip-stop" } })
