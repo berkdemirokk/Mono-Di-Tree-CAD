@@ -1,5 +1,7 @@
 # Mono Di Tree CAD · Kalıp Atölyesi
 
+Atölye bilgisayarında `KalipAtolyesi-Kurulum.zip` dosyasını **Tümünü ayıkla** ile çıkartın ve **Kur.cmd** dosyasını açın. Kurucu bu bilgisayardaki PowerShell’i kullanır. Uygulamayı kullanıcı hesabına kurar. Sonraki açılışlarda Başlat menüsündeki sürüm numaralı **Kalıp Atölyesi** kısayolunu seçin. Eski sürümün kısayolu kendi sürümünü açmaya devam eder.
+
 ## Windows’ta ilk pastal
 
 1. Bu bilgisayarda KalipAtolyesi klasöründeki TekstilCAD.Studio.exe dosyasını açın. Klasördeki dosyalar birlikte çalışır. CAD’e geçtikten sonra Ctrl+Alt+P ile aynı bedenlere dönebilirsiniz. Pencereyi kapatırsanız yeni bir oturum açılır.
