@@ -50,12 +50,21 @@ def _wings(ring, start, unit):
     split, hits = [], []
     for a, b in zip(ring, ring[1:]):
         ya, yb = _cross(unit, a-start), _cross(unit, b-start)
-        if abs(ya) <= EPS:
-            hits.append(len(split))
         split.append(a)
-        if (ya > EPS and yb < -EPS) or (ya < -EPS and yb > EPS):
-            hits.append(len(split))
-            split.append(a+(b-a)*(ya/(ya-yb)))
+        if ya == 0:
+            hits.append(len(split)-1)
+        elif (ya < 0 < yb) or (yb < 0 < ya):
+            # Use the crossing itself, even when two subdivisions straddle
+            # the axis within EPS. Do not split if interpolation rounds to
+            # either existing vertex, including the closing vertex.
+            crossing = a+(b-a)*(ya/(ya-yb))
+            if crossing == a:
+                hits.append(len(split)-1)
+            else:
+                hits.append(len(split))
+                if crossing != b:
+                    split.append(crossing)
+    hits = sorted({i % len(split) for i in hits})
     require(len(hits) == 2, "Kat doğrusu CUT çevresinin iki kısa ucunu kesmeli.")
     i, j = hits
     first = split[i:j+1]
