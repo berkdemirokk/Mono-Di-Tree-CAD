@@ -267,16 +267,25 @@ foreach ($check in $required) {
     Assert-StudioEvidence ($found -eq $expected) "Expected $expected occurrence(s) of verification step $check, found $found"
 }
 $corners = @('RGBY', 'RGBY', 'GRYB', 'YBGR', 'BYRG', 'RBGY', 'BRYG', 'YGBR', 'GYRB')
-Assert-StudioEvidence ($result.pngExifPreview.Count -eq 18) 'Missing PNG orientation evidence.'
-for ($i = 0; $i -lt 18; $i++) {
+$pngTags = @(0,1,2,3,4,5,6,7,8, 1,2,3,4,5,6,7,8, 6,6,2)
+Assert-StudioEvidence ($result.pngExifPreview.Count -eq $pngTags.Count) 'Missing PNG orientation evidence.'
+for ($i = 0; $i -lt $pngTags.Count; $i++) {
     $row = $result.pngExifPreview[$i]
-    $tag = if ($i -eq 17) { 6 } elseif ($i -gt 8) { $i - 8 } else { $i }
+    $tag = $pngTags[$i]
     $size = if ($tag -ge 5) { '96x160' } else { '160x96' }
     $file = Join-Path $target "exif/test-$i.png"
     if ($i -eq 17) {
         $data = [IO.File]::ReadAllBytes($file)
         Assert-StudioEvidence ($data.Length -lt 36MB -and [Text.Encoding]::ASCII.GetString($data, 37, 4) -ceq 'eXIf' -and
             [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($data, 33)) -eq (1MB + 38)) 'Missing large PNG eXIf chunk.'
+    }
+    if ($i -ge 18) {
+        $data = [IO.File]::ReadAllBytes($file)
+        $xmpSize = [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($data, 33))
+        $xml = [Text.Encoding]::UTF8.GetString($data, 37, 4 + $xmpSize)
+        $nextChunk = [Text.Encoding]::ASCII.GetString($data, 49 + $xmpSize, 4)
+        Assert-StudioEvidence ($xml.StartsWith('iTXtXML:com.adobe.xmp') -and $xml.Contains('tiff:Orientation="6"') -and
+            ($nextChunk -ceq 'eXIf') -eq ($i -eq 19)) "Missing PNG XMP precedence fixture $i"
     }
     Assert-StudioEvidence ($row.file -ceq "test-$i.png" -and $row.exif -eq $tag -and
         $row.observedCorners -ceq $corners[$tag] -and $row.observedSize -ceq $size -and

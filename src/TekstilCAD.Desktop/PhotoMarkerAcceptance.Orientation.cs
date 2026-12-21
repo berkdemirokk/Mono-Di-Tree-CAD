@@ -23,14 +23,25 @@ internal static partial class PhotoMarkerAcceptance
         byte[] sensor = OrientationSensor(png);
         // PNG cases 1–8 use little-endian eXIf after IHDR. Cases 9–16 repeat the same
         // transforms with a big-endian IFD after IDAT. Case 17 has >1 MiB of valid metadata.
-        for (int sample = 0; sample <= (png ? 17 : 8); sample++)
+        // 18 is XMP only. In 19 the XMP comes first, but IFD0 must take precedence.
+        for (int sample = 0; sample <= (png ? 19 : 8); sample++)
         {
-            bool large = sample == 17;
-            bool late = sample is >= 9 and <= 16;
-            byte orientation = (byte)(large ? 6 : late ? sample - 8 : sample);
+            byte orientation = sample switch
+            {
+                19 => 2,
+                17 or 18 => 6,
+                >= 9 => (byte)(sample - 8),
+                _ => (byte)sample
+            };
             string name = png ? $"test-{sample}.png" : $"test-{orientation}.jpg";
             string path = Path.Combine(folder, name);
-            var bytes = png ? WithPngOrientation(sensor, orientation, late, large) : WithExifOrientation(sensor, orientation);
+            byte[] bytes = sample switch
+            {
+                18 => WithPngXmp(sensor),
+                19 => WithPngXmp(WithPngOrientation(sensor, 2, late: false, large: false)),
+                _ when png => WithPngOrientation(sensor, orientation, sample is >= 9 and <= 16, sample == 17),
+                _ => WithExifOrientation(sensor, orientation)
+            };
             string original = Convert.ToHexStringLower(SHA256.HashData(bytes));
             using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write)) stream.Write(bytes);
             window.ImportPhotoFile(path);
@@ -104,17 +115,31 @@ internal static partial class PhotoMarkerAcceptance
             directory.CopyTo(tiff, 0);
             tiff.AsSpan(directory.Length, 1_048_575).Fill((byte)'A');
         }
-        byte[] chunk = [0, 0, 0, 0, .. "eXIf"u8, .. tiff, 0, 0, 0, 0];
-        BinaryPrimitives.WriteInt32BigEndian(chunk, tiff.Length);
+        return InsertPngChunk(png, "eXIf"u8, tiff, late ? png.Length - 12 : 33);
+    }
+
+    private static byte[] WithPngXmp(byte[] png)
+    {
+        // Uncompressed iTXt with empty language and translated keyword. The
+        // original orientation lives in the RDF attribute read by Pillow.
+        byte[] data = [.. "XML:com.adobe.xmp"u8, 0, 0, 0, 0, 0,
+            .. """<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">"""u8,
+            .. """<rdf:Description rdf:about="" xmlns:tiff="http://ns.adobe.com/tiff/1.0/" tiff:Orientation="6"/></rdf:RDF></x:xmpmeta>"""u8];
+        return InsertPngChunk(png, "iTXt"u8, data, 33);
+    }
+
+    private static byte[] InsertPngChunk(byte[] png, ReadOnlySpan<byte> type, ReadOnlySpan<byte> data, int offset)
+    {
+        byte[] chunk = [0, 0, 0, 0, .. type, .. data, 0, 0, 0, 0];
+        BinaryPrimitives.WriteInt32BigEndian(chunk, data.Length);
         uint crc = uint.MaxValue;
-        foreach (byte value in chunk.AsSpan(4, 4 + tiff.Length))
+        foreach (byte value in chunk.AsSpan(4, 4 + data.Length))
         {
             crc ^= value;
             for (int bit = 0; bit < 8; bit++)
                 crc = (crc & 1) == 0 ? crc >> 1 : (crc >> 1) ^ 0xedb88320u;
         }
         BinaryPrimitives.WriteUInt32BigEndian(chunk.AsSpan(chunk.Length - 4), ~crc);
-        int offset = late ? png.Length - 12 : 33;
         return [.. png[..offset], .. chunk, .. png[offset..]];
     }
 
