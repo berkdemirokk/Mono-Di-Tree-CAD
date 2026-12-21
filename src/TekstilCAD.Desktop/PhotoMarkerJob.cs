@@ -140,9 +140,14 @@ internal sealed class PhotoMarkerJob
         return directory;
     }
 
-    private static string NewFolder(int size)
+    private static string NewFolder(int size, bool placedPage = false)
     {
         var directory = OutputDirectory();
+        if (placedPage)
+        {
+            var parent = directory.Parent ?? throw new IOException("Pafta çizimleri için yerel klasör bulunamadı.");
+            directory = PrepareDirectory(Path.Combine(parent.FullName, "Pafta CAD"));
+        }
         string name = FormattableString.Invariant($"{DateTime.Now:yyyyMMdd-HHmmss}-EUR{size}-{Guid.NewGuid():N}");
         string folder = Path.Combine(directory.FullName, name);
         if (Path.Exists(folder)) throw new IOException("Pastal klasörü kullanımda. Yeniden deneyin.");
@@ -237,7 +242,7 @@ internal sealed class PhotoMarkerJob
             await VerifyHashAsync(CheckFile(cachedFolder, "pafta.tcad"), saved.Sha256, token);
             return saved;
         }
-        string folder = NewFolder(Size);
+        string folder = NewFolder(Size, placedPage: true);
         var payload = await InvokeEngineAsync("marker-page-cad",
             [Folder, "--page", page.ToString(CultureInfo.InvariantCulture), "--out", folder], token);
         var drawing = payload.Deserialize<PageDrawing>(Json);
