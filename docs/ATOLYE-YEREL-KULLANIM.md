@@ -28,6 +28,12 @@ Arşivdeki özgün kırmızı bluz fotoğrafını seçin. EUR 36 ve omuzdan bitm
 
 Bir takımda 7 şablondan 14 parça çıkar. Dokuma paftalarında 11, dantel paftalarında 3 parça bulunur. Dört T01 bağ verev kesilir. Aynalanan iki S01 kolun içinde `ÖN` yazısı bulunur. Pafta seçiciden iki malzemeyi de inceleyin. Telefonda paylaşılacak önizleme her iki malzemeyi ve denetim sonuçlarını içerir.
 
+## Tek omuz elbisenin pastalı
+
+Özgün tek omuz elbise fotoğrafını seçin. EUR 36, omuzdan bitmiş boy 1100 mm ve istenen kullanılabilir en ile **Pastal hazırla** düğmesine basın. Bir takımda 14 şablondan 16 kesim parçası çıkar. Ana kumaş ve astar ayrı paftalardadır.
+
+Kağıtların yazıları her iki paftada da üstten okunur. Numune kesim planında ana kumaşın düzgün yüzü yukarı, astarın düzgün yüzü aşağı bakar. P06-R ve L06-R giyenin sağı, P06-L ve L06-L giyenin soludur. Sol arka ile eşleşen parçayı etiketten kontrol edin. Üst beden ve etekteki drape işaretleri ile astardaki altı teyel üçgeni iç işarettir. Ön izlemede görülen bu işaretleri kesmeyin.
+
 ## Kayıtlı kalıp
 
 Kayıtlı kalıp düğmesi yerel arşive bağlanmış üç özgün fotoğrafı tanır. EUR 36 seçin ve ek bedenleri boş bırakın. Özgün dosyayı seçip Kayıtlı kalıp düğmesine basın. Bu yolda ürünün kendi kayıtlı boyu kullanılır. Dosyayı yeniden kaydetmek, kırpmak veya mesajlaşma uygulamasında sıkıştırmak eşleşmeyi bozabilir.

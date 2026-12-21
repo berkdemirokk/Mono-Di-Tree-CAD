@@ -112,11 +112,11 @@ def _label_inside(piece, page, paths):
     from .paper_output import label
     cut = _units(piece["cut"],page)
     _need(cut in paths, "PLT kesim çevresi bulunamadı.")
-    text = f"{piece['code']}-{piece['set']}-{piece['copy']}" + (" KAT" if piece["fold"] else "")
+    text = f"{piece.get('cutLabel',piece['code'])}-{piece['set']}-{piece['copy']}" + (" KAT" if piece["fold"] else "")
     glyphs = list(label(text,0,0))
     start = paths.index(cut)+1
-    stop = next((n for n in range(start,len(paths)) if len(paths[n]) >= 4
-                 and paths[n][0] == paths[n][-1]), len(paths))
+    contours = {_units(p["cut"],page) for p in page["pieces"]}
+    stop = next((n for n in range(start,len(paths)) if paths[n] in contours), len(paths))
     found = []
     for vertical in (False,True):
         pattern = [[(round(40*y),round(40*x)) if vertical else (round(40*x),-round(40*y))
@@ -667,7 +667,8 @@ def build_report(job, folder):
     layouts = job.get("layouts") or []
 
     from . import registered_quality as blouse
-    registered = job.get("model") == "bluz"
+    from . import registered_dress_quality as dress
+    registered = {"bluz":blouse,"elbise":dress}.get(job.get("model"))
 
     def source(name):
         if name not in sources:
@@ -686,7 +687,7 @@ def build_report(job, folder):
             _need(job.get("schema") == 1 and layouts, "Pafta kaydı veya sayfaları eksik.")
             pattern = source("kalip.json")
             if registered:
-                blouse.identity(job,pattern,source("fotograf.json"),source("kayit.json"))
+                registered.identity(job,pattern,source("fotograf.json"),source("kayit.json"))
             templates = {p["id"]:p for p in pattern["pieces"]}
             _need(templates and pattern["units"] == "mm", "Milimetre cinsinden kaynak şablon eksik.")
             items = [(p,templates.get(p["code"]),page) for page in layouts for p in page["pieces"]]
@@ -709,7 +710,7 @@ def build_report(job, folder):
 
     def design(pattern, items, e):
         if registered:
-            return blouse.design(pattern, items, e, plot)
+            return registered.design(pattern, items, e, plot)
         photo = source("fotograf.json")
         decision = photo["decision"]
         _check(job["photoSha256"] == photo["trace"]["inputSha256"] and
@@ -758,7 +759,7 @@ def build_report(job, folder):
 
     def fabric(pattern, items, e):
         if registered:
-            return blouse.fabric(pattern,items,e)
+            return registered.fabric(pattern,items,e)
         recipe = _recipe(pattern)
         materials = set()
         for p,src,page in items:
@@ -787,7 +788,7 @@ def build_report(job, folder):
 
     def folds(pattern, items, e):
         if registered:
-            blouse.construction(pattern,e)
+            registered.construction(pattern,e)
         else:
             _check_construction(pattern,e)
         expected = set(pattern["totals"]["foldPieces"])
@@ -806,6 +807,9 @@ def build_report(job, folder):
                 count += 1
         e.update(foldCopies=count, templates=sorted(expected))
         _check(count == job["sets"]*len(expected), "Kumaş katı kopya sayısı farklı.")
+        if registered is dress:
+            dress.faces(items,e)
+            return "blocked", "Kalıbın yazılı yüzü yukarıdır. Ana kumaşın düz yüzü yukarı, astarın düz yüzü aşağı yerleştirilir. Gerçek kumaş serimi bekliyor."
         return "pass", f"{count} kumaş katı kopyası. Katlı ve açık kenarlar kaynakla aynı."
 
     def allowance(pattern, items, e):
@@ -821,7 +825,7 @@ def build_report(job, folder):
         # A partial geometric test coupon has no pattern identity. Its measured
         # offset still matters, but a recipe cannot be inferred from a reused id.
         _need(all(piece.get("name") for piece in pattern["pieces"]), "Pay kararı için parça işlevi eksik.")
-        recipe = blouse.PIECES if registered else _recipe(pattern)
+        recipe = registered.PIECES if registered else _recipe(pattern)
         for piece in pattern["pieces"]:
             name,*_,expected = recipe[piece["id"]]
             _check(name == piece["name"] and {a["id"]:a["sa"] for a in piece["edges"]} == expected,
@@ -831,8 +835,10 @@ def build_report(job, folder):
 
     def inventory(pattern, items, e):
         if registered:
-            blouse.construction(pattern,e)
+            registered.construction(pattern,e)
             blouse.layout_bounds(job,e)
+            if registered is dress:
+                dress.faces(items,e)
         else:
             _check_construction(pattern,e)
         indices = {s["id"]: i for i,s in enumerate(pattern["pieces"])}
@@ -870,6 +876,19 @@ def build_report(job, folder):
                     _check(_same(p["cut"],_transfer(p,src,src["cut"])), "Kaynak CUT yerleşimde değişmiş.")
                     expected[_units(p["cut"],page)] += 1
                     checked += 1
+            if registered is dress:
+                # Closed lining basting triangles are pen marks. Their role,
+                # vertices and copy transformation come from the source template.
+                for p,src,layout in items:
+                    if layout is not page:
+                        continue
+                    for ref in src["marks"]:
+                        if ref["role"]=="baste":
+                            _check(p["code"] in ("L01","L04") and len(ref["points"])==4 and
+                                   ref["points"][0]==ref["points"][-1], "Kapalı astar teyeli geçersiz.")
+                            path = _transfer(p,src,ref["points"])
+                            mark, = [m for m in p["marks"] if m["role"]=="baste" and _same(m["path"],path)]
+                            expected[_units(mark["path"],page)] += 1
             _check(actual == expected, "PLT kesim çevresi veya nokta dizisi değişmiş.")
         e.update(contours=checked, strokes=strokes, plotUnitsPerMm=40, pages=len(layouts))
         _reopen_outputs(folder,job,pattern,e)
@@ -896,12 +915,18 @@ def build_report(job, folder):
         e.update(rulers=len(layouts), axisMm=100, deviceSent=job["deviceSent"])
         return "blocked", "PLT iki eksende 100 mm. Cihaz profili ve fiziksel ölçek açık."
 
+    def closure(pattern, items, evidence):
+        if registered is dress:
+            return dress.closure(pattern,items,evidence)
+        if registered is blouse:
+            return "not_run","Bluzda dikilen pens veya drape tanımlı değil. Lastikli kanalın toplanması provada ölçülür."
+        return _closure_report(pattern,evidence)
+
     inspect("design","Fotoğraf ve tasarım ayrıntıları",design)
     inspect("body","Onaylı vücut ölçüleri",body)
     inspect("fabric-ease","Kumaş ve bolluk",fabric)
-    inspect("closure","Kapalı pens ve drape ölçüleri",lambda p,i,e: ("not_run","Bluzda dikilen pens veya drape tanımlı değil. Lastikli kanalın toplanması provada ölçülür.")
-            if registered else _closure_report(p,e))
-    inspect("seams-notches","Karşılıklı dikiş ve çıtlar",blouse.seams if registered else lambda p,i,e: _seams(p,e))
+    inspect("closure","Kapalı pens ve drape ölçüleri",closure)
+    inspect("seams-notches","Karşılıklı dikiş ve çıtlar",registered.seams if registered else lambda p,i,e: _seams(p,e))
     inspect("fold","Arka orta, pervaz ve kumaş katı",folds)
     inspect("allowance","Kenar payı tekrarı",allowance)
     inspect("all-sizes","Beden serisi",lambda p,i,e: ("not_run","Bu iş tek bedene ait. Seri sınanmadı."))

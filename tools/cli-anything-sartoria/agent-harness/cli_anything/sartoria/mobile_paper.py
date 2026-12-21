@@ -70,17 +70,17 @@ class _Page:
         return y+(len(lines)-1)*(size+4)
 
 
-def _drawing(page, pieces, palette):
+def _drawing(page, pieces, palette, bottom):
     """Uniform XY similarity in millimetres. Only empty paper margins are cropped."""
     xs,ys = zip(*(point for p in pieces for point in p["cut"]))
     x0,y0 = min(xs),min(ys)
     width,height = max(xs)-x0,max(ys)-y0
     require(width>0 and height>0,"Kesim yerleşimi boş.")
-    scale = min(340/width,266/height)
+    scale = min(340/width,(bottom-229)/height)
     def project(path):
-        return [(210+(x-x0-width/2)*scale,344+(y-y0-height/2)*scale) for x,y in path]
+        return [(210+(x-x0-width/2)*scale,(193+bottom)/2+(y-y0-height/2)*scale) for x,y in path]
 
-    page.draw_rect((22,193,398,495),color=LINE,fill=(.97,.98,.99),radius=.035)
+    page.draw_rect((22,193,398,bottom),color=LINE,fill=(.97,.98,.99),radius=.035)
     for p in pieces:
         fill,edge = palette[p["code"]]
         page.draw_polyline(project(p["cut"]),color=edge,fill=fill,width=1,lineJoin=1)
@@ -103,20 +103,23 @@ def _drawing(page, pieces, palette):
 
 def _material(canvas, job, layout, index, palette):
     pieces = layout["pieces"]
-    model = {"olcupantolon":"Pantolon","duzetek":"Etek","etek":"Kloş etek","bluz":"Dantelli bluz"}.get(job["model"],"Numune")
+    model = {"olcupantolon":"Pantolon","duzetek":"Etek","etek":"Kloş etek","bluz":"Dantelli bluz","elbise":"Tek omuz elbise"}.get(job["model"],"Numune")
     canvas.text(22,87,f"{model}   /   EUR {job['size']}   /   {job['sets']} set",16,TEAL,True)
     canvas.text(398,87,f"Pastal {index:02}",14,SLATE,True,right=True)
     canvas.text(22,124,layout["material"],27,INK,True)
     canvas.text(22,151,f"Ürün boyu {job['lengthMm']} mm",16,INK)
     canvas.text(22,181,f"Pastal {layout['widthMm']} × {layout['lengthMm']} mm",14,SLATE)
     canvas.text(398,181,f"{len(pieces)} parça",14,SLATE,True,right=True)
-    _drawing(canvas.page,pieces,palette)
-    counts = Counter(p["code"] for p in pieces)
-    names = {p["code"]:p["name"] for p in pieces}
-    require(1 <= len(counts) <= 5,"Telefon sayfasındaki parça listesi sığmıyor.")
+    counts = Counter(p.get("cutLabel",p["code"]) for p in pieces)
+    names = {p.get("cutLabel",p["code"]):p["name"] for p in pieces}
+    require(1 <= len(counts) <= 8,"Telefon sayfasındaki parça listesi sığmıyor.")
+    step = 18 if len(counts) > 3 else 27
+    top = min(514,585-(len(counts)-1)*step) if len(counts) > 3 else 524
+    _drawing(canvas.page,pieces,palette,min(495,top-18))
+    templates = {p.get("cutLabel",p["code"]):p["code"] for p in pieces}
     for row,(code,count) in enumerate(sorted(counts.items())):
-        y = 514+row*18 if len(counts) > 3 else 524+row*27
-        fill,edge = palette[code]
+        y = top+row*step
+        fill,edge = palette[templates[code]]
         canvas.page.draw_rect((23,y-11,35,y+1),color=edge,fill=fill,width=1)
         canvas.text(45,y,code,15,INK,True,limit=49)
         canvas.text(100,y,names[code],15,INK,limit=219)
@@ -125,6 +128,10 @@ def _material(canvas, job, layout, index, palette):
     if any(m["role"]=="left-copy-zip-stop" for m in marks):
         title = "Fermuar giyenin solunda"
         note = "İki kopyada da fermuar işareti gizli. Sol parçayı kumaş yüzünü kontrol ederek belirleyin."
+    elif job["model"] == "elbise":
+        title = "Tek kat yerleşim"
+        face = {"up":"yukarı", "down":"aşağı"}[layout["face"]]
+        note = f"Numune planında düzgün yüz {face}, kalıp yazısı üsttedir. R sağ, L sol kopyayı belirtir. Kesmeden önce kumaş yüzünü kontrol edin."
     elif job["model"] == "bluz" and "T01" in counts:
         title = "Verev bağ ve kol yönü"
         note = "T01 bağlarının uzun kenarı ipliğe 45° açı yapar. ÖN yazısı her iki kolda da okunur."

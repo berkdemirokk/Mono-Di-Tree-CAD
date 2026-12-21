@@ -91,7 +91,8 @@ def _fold_symbols(piece,obstacles):
 
 
 def _tag(piece,obstacles):
-    text=f"{piece['code']}-{piece['set']}-{piece['copy']}" + (" KAT" if piece["fold"] else "")
+    code = piece.get("cutLabel",piece["code"])
+    text=f"{code}-{piece['set']}-{piece['copy']}" + (" KAT" if piece["fold"] else "")
     # Preserve established label positions before searching narrow bias strips.
     for clip,vertical in ((False,False),(False,True),(True,False),(True,True)):
         cut=piece["cut"]
@@ -116,6 +117,9 @@ def paths(job,layout,index):
            f" / {len(layout['pieces'])} PARÇA")
     paper=f"PASTAL {layout['widthMm']} × {length} MM / ÜRÜN BOYU {job['lengthMm']} MM"
     note="KUMAŞ / "+material
+    if job["model"] == "elbise":
+        face = {"up":"YUKARI", "down":"AŞAĞI"}[layout["face"]]
+        note += " / NUMUNE PLANI / DÜZ YÜZ "+face+" / KALIP YAZISI ÜSTTE"
     if layout["fold"]:
         note+=" / SOL KENAR KUMAŞ KATI / KESME"
     if _left_zip(layout):
@@ -300,10 +304,11 @@ def _preview(fitz,folder,job):
             for size in (font,font*.76,font*.55):
                 for left,right in _free_bands(cut,internal,mid,size*.72):
                     available=right-left
-                    for text in (f"{p['code']}-{p['set']}-{p['copy']}",p["code"]):
+                    code = p.get("cutLabel",p["code"])
+                    for text in (f"{code}-{p['set']}-{p['copy']}",code):
                         length = fitz.get_text_length(text,fontname="hebo",fontsize=size)
                         if available > length+size*.6:
-                            score = size*(1 if text==p["code"] else 1.16)
+                            score = size*(1 if text==code else 1.16)
                             if not best or score>best[0]:
                                 x, y = left+(available-length)/2, mid+size*.35
                                 best = score, (y,-x) if vertical else (x,y), text, size

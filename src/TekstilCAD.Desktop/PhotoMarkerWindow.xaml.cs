@@ -96,7 +96,7 @@ public partial class PhotoMarkerWindow : Window
         SheetInfo.ToolTip = null;
         bool empty = string.IsNullOrWhiteSpace(PhotoPath.Text);
         BlankHeading.Text = empty ? "İlk pastalınızı hazırlayın" : "Ölçüleri kontrol edin";
-        BlankHint.Text = empty ? "Etek, pantolon veya kayıtlı dantelli bluz fotoğrafını seçin.\nÖlçüleri kontrol edip Pastal hazırla’ya basın."
+        BlankHint.Text = empty ? "Etek, pantolon, kayıtlı bluz veya tek omuz elbise fotoğrafını seçin.\nÖlçüleri kontrol edip Pastal hazırla’ya basın."
             : "Bitmiş boy ve kullanılabilir en doğruysa\nPastal hazırla’ya basın.";
         Report(empty ? "Önce ürünün önden çekilmiş bir fotoğrafını seçin." :
             "Seçilen bedenin vücut ölçüleri kullanılır. Bitmiş boyu ayrıca girin.");
@@ -297,10 +297,10 @@ public partial class PhotoMarkerWindow : Window
         InvalidateResult();
         string input = PhotoPath.Text;
         int length = Number(LengthMm), width = Number(WidthMm), sets = Number(Sets);
-        if (!Local(input) || !File.Exists(input)) { Report("Etek, pantolon veya kayıtlı dantelli bluz fotoğrafını seçin.", true); return; }
+        if (!Local(input) || !File.Exists(input)) { Report("Etek, pantolon, kayıtlı bluz veya tek omuz elbise fotoğrafını seçin.", true); return; }
         if (length is not (>= 560 and <= 850 or >= 980 and <= 1190))
         {
-            Report("Etekte 560–850, pantolonda 980–1190 mm yan boy girin. Kayıtlı dantelli bluzun omuzdan boyu 700 mm.", true);
+            Report("Etekte 560–850, pantolonda 980–1190 mm yan boy girin. Kayıtlı EUR 36 için omuzdan boy bluzda 700, elbisede 1100 mm.", true);
             LengthMm.Focus();
             return;
         }
@@ -382,7 +382,9 @@ public partial class PhotoMarkerWindow : Window
                 : $"{Number(WidthMm)} × {result.LengthsMm[index-1]} mm";
             SheetInfo.ToolTip = $"{PageChoice.SelectedItem}   ·   {SheetInfo.Text}   ·   Önizleme ölçeksizdir.";
             string prefix = series.Length > 1 ? $"{series.Length} beden hazır." : "Pastal hazır.";
-            Report(prefix + (result.Model == "bluz" ?
+            Report(prefix + (result.Model == "elbise" ?
+                " Ana kumaş ve astar ayrı paftalarda. Tek kat yerleşim yönünü kesmeden önce kontrol edin." :
+                result.Model == "bluz" ?
                 " Dokuma ve dantel ayrı paftalarda. Bağları verev iplik okuna göre kesin. Yazıcıya gönderilmedi." :
                 result.Model == "olcupantolon" ?
                 " Fermuar için giyenin solunu kumaş yüzünde kontrol edin. Yazıcıya gönderilmedi." :

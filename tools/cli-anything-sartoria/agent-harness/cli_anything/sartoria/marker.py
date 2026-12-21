@@ -143,11 +143,11 @@ def run_marker(photo, size, length_mm, width_mm, sets, sheet, out, *, _in_series
     from .paper_output import render
     require(type(size) is int and size in range(32,63,2) and type(sets) is int and 1<=sets<=10 and
             type(width_mm) is int and 300<=width_mm<=3200, "Beden, adet veya en geçersiz.")
-    from .registered_blouse import is_blouse, run_blouse
-    if is_blouse(Path(photo)):
-        require(not _in_series, "Kayıtlı bluz yalnız EUR 36 bedenindedir. Seri kaydedilmedi.")
-        require(sheet is None, "Kayıtlı bluzun pastalı kendi doğrulanmış kalıp kaydını kullanır.")
-        return run_blouse(photo, size, length_mm, width_mm, sets, out)
+    from .registered_marker import registered_kind, run_registered
+    if registered_kind(Path(photo)):
+        require(not _in_series, "Kayıtlı model yalnız EUR 36 bedenindedir. Seri kaydedilmedi.")
+        require(sheet is None, "Kayıtlı modelin pastalı kendi doğrulanmış kalıp kaydını kullanır.")
+        return run_registered(photo, size, length_mm, width_mm, sets, out)
     out = _new_output(out)
     with tempfile.TemporaryDirectory(dir=out.parent,prefix=".pastal-") as tmp:
         base=Path(tmp)
