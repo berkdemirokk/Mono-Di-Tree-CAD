@@ -1093,11 +1093,16 @@ internal static class DesktopVerification
         try
         {
             reportPath = AllowedReportPath(reportPath);
-            if (Environment.GetEnvironmentVariable("TEKSTILCAD_VERIFY_CULTURE") == "tr-TR")
+            var requested = Environment.GetEnvironmentVariable("TEKSTILCAD_VERIFY_CULTURE");
+            if (requested is "tr-TR" or "en-US")
             {
-                var turkish = CultureInfo.GetCultureInfo("tr-TR");
-                CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = turkish;
-                CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.CurrentUICulture = turkish;
+                var culture = CultureInfo.GetCultureInfo(requested);
+                CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = culture;
+                CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.CurrentUICulture = culture;
+            }
+            else if (!string.IsNullOrEmpty(requested) && requested != "default")
+            {
+                throw new ArgumentException("Unsupported verification culture " + requested);
             }
             var work = Path.Combine(RepositoryRoot(reportPath), "work", "desktop-verification", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(work);
