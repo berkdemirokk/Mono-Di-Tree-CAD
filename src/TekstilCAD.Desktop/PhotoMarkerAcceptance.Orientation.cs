@@ -22,14 +22,15 @@ internal static partial class PhotoMarkerAcceptance
         string[] expected = ["RGBY", "RGBY", "GRYB", "YBGR", "BYRG", "RBGY", "BRYG", "YGBR", "GYRB"];
         byte[] sensor = OrientationSensor(png);
         // PNG cases 1–8 use little-endian eXIf after IHDR. Cases 9–16 repeat the same
-        // transforms with a big-endian IFD after IDAT, as read by the photo engine.
-        for (int sample = 0; sample <= (png ? 16 : 8); sample++)
+        // transforms with a big-endian IFD after IDAT. Case 17 has >1 MiB of valid metadata.
+        for (int sample = 0; sample <= (png ? 17 : 8); sample++)
         {
-            bool late = sample > 8;
-            byte orientation = (byte)(late ? sample - 8 : sample);
+            bool large = sample == 17;
+            bool late = sample is >= 9 and <= 16;
+            byte orientation = (byte)(large ? 6 : late ? sample - 8 : sample);
             string name = png ? $"test-{sample}.png" : $"test-{orientation}.jpg";
             string path = Path.Combine(folder, name);
-            var bytes = png ? WithPngOrientation(sensor, orientation, late) : WithExifOrientation(sensor, orientation);
+            var bytes = png ? WithPngOrientation(sensor, orientation, late, large) : WithExifOrientation(sensor, orientation);
             string original = Convert.ToHexStringLower(SHA256.HashData(bytes));
             using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write)) stream.Write(bytes);
             window.ImportPhotoFile(path);
@@ -84,14 +85,27 @@ internal static partial class PhotoMarkerAcceptance
         return output.ToArray();
     }
 
-    private static byte[] WithPngOrientation(byte[] png, byte orientation, bool late)
+    private static byte[] WithPngOrientation(byte[] png, byte orientation, bool late, bool large)
     {
         if (orientation == 0) return png;
         // PNG eXIf contains a TIFF header without the JPEG APP1 prefix.
         byte[] tiff = late
             ? [77, 77, 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation, 0, 0, 0, 0, 0, 0]
             : [73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, orientation, 0, 0, 0, 0, 0, 0, 0];
-        byte[] chunk = [0, 0, 0, (byte)tiff.Length, .. "eXIf"u8, .. tiff, 0, 0, 0, 0];
+        if (large)
+        {
+            // IFD0 has two sorted tags. ImageDescription (270, ASCII) references
+            // a 1 MiB NUL-terminated string at offset 38. Orientation (274) is inline.
+            // Keep the original 160 x 96 pixels and stay below both file input limits.
+            byte[] directory = [73, 73, 42, 0, 8, 0, 0, 0, 2, 0,
+                0x0e, 1, 2, 0, 0, 0, 0x10, 0, 38, 0, 0, 0,
+                0x12, 1, 3, 0, 1, 0, 0, 0, orientation, 0, 0, 0, 0, 0, 0, 0];
+            tiff = new byte[directory.Length + 1_048_576];
+            directory.CopyTo(tiff, 0);
+            tiff.AsSpan(directory.Length, 1_048_575).Fill((byte)'A');
+        }
+        byte[] chunk = [0, 0, 0, 0, .. "eXIf"u8, .. tiff, 0, 0, 0, 0];
+        BinaryPrimitives.WriteInt32BigEndian(chunk, tiff.Length);
         uint crc = uint.MaxValue;
         foreach (byte value in chunk.AsSpan(4, 4 + tiff.Length))
         {

@@ -267,12 +267,17 @@ foreach ($check in $required) {
     Assert-StudioEvidence ($found -eq $expected) "Expected $expected occurrence(s) of verification step $check, found $found"
 }
 $corners = @('RGBY', 'RGBY', 'GRYB', 'YBGR', 'BYRG', 'RBGY', 'BRYG', 'YGBR', 'GYRB')
-Assert-StudioEvidence ($result.pngExifPreview.Count -eq 17) 'Missing PNG orientation evidence.'
-for ($i = 0; $i -lt 17; $i++) {
+Assert-StudioEvidence ($result.pngExifPreview.Count -eq 18) 'Missing PNG orientation evidence.'
+for ($i = 0; $i -lt 18; $i++) {
     $row = $result.pngExifPreview[$i]
-    $tag = if ($i -gt 8) { $i - 8 } else { $i }
+    $tag = if ($i -eq 17) { 6 } elseif ($i -gt 8) { $i - 8 } else { $i }
     $size = if ($tag -ge 5) { '96x160' } else { '160x96' }
     $file = Join-Path $target "exif/test-$i.png"
+    if ($i -eq 17) {
+        $data = [IO.File]::ReadAllBytes($file)
+        Assert-StudioEvidence ($data.Length -lt 36MB -and [Text.Encoding]::ASCII.GetString($data, 37, 4) -ceq 'eXIf' -and
+            [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($data, 33)) -eq (1MB + 38)) 'Missing large PNG eXIf chunk.'
+    }
     Assert-StudioEvidence ($row.file -ceq "test-$i.png" -and $row.exif -eq $tag -and
         $row.observedCorners -ceq $corners[$tag] -and $row.observedSize -ceq $size -and
         $row.originalUnchanged -eq $true -and $row.sourceDigestMatches -eq $true -and
