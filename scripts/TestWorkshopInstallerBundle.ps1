@@ -24,6 +24,24 @@ function Get-EntryHash($Entry) {
     finally { $sha.Dispose(); $stream.Dispose() }
 }
 
+function Get-ProfileBlobText([string]$Commit) {
+    $git = [Diagnostics.ProcessStartInfo]::new()
+    $git.FileName = 'git'
+    $git.WorkingDirectory = $PSScriptRoot
+    $git.Arguments = "cat-file blob ${Commit}:docs/audit-2026-10-31/DEVICE_PROFILE_TEMPLATE.json"
+    $git.UseShellExecute = $false
+    $git.RedirectStandardOutput = $true
+    $git.StandardOutputEncoding = [Text.UTF8Encoding]::new($false, $true)
+    $git.CreateNoWindow = $true
+    $process = [Diagnostics.Process]::Start($git)
+    try {
+        $source = $process.StandardOutput.ReadToEnd()
+        $process.WaitForExit()
+        Assert-Bundle ($process.ExitCode -eq 0) "Missing device profile template at kit commit $Commit."
+        return $source
+    } finally { $process.Dispose() }
+}
+
 $kitRoot = (Get-Item -LiteralPath $KitDirectory).FullName
 if (-not $BundlePath) { $BundlePath = Join-Path $kitRoot 'KalipAtolyesi-Kurulum.zip' }
 $zip = [IO.Compression.ZipFile]::OpenRead((Get-Item -LiteralPath $BundlePath).FullName)
@@ -46,6 +64,23 @@ try {
     $realHash = (Get-FileHash -LiteralPath (Join-Path $kitRoot $archiveName) -Algorithm SHA256).Hash
     Assert-Bundle ($realHash -eq $kit.sha256 -and $meta.sha256 -eq $realHash -and
         (Get-EntryHash $zip.GetEntry($archiveName)) -eq $realHash) 'Packaged archive digest differs from the local source.'
+    $portable = [IO.Compression.ZipFile]::OpenRead((Join-Path $kitRoot $archiveName))
+    try {
+        $profileName = 'Plotter-profili.json'
+        foreach ($member in @("KalipAtolyesi/$profileName", 'KalipAtolyesi/OKU.txt')) {
+            $entries = @($portable.Entries | Where-Object { $_.FullName -ieq $member })
+            Assert-Bundle ($entries.Count -eq 1 -and $entries[0].FullName -ceq $member) "Expected one portable ZIP member $member."
+        }
+        $profile = $portable.GetEntry("KalipAtolyesi/$profileName")
+        $profileText = Read-EntryText $profile
+        $expectedText = Get-ProfileBlobText $kit.commit
+        Assert-Bundle ([string]::Equals(($profileText -replace '\r\n', "`n"), ($expectedText -replace '\r\n', "`n"),
+            [StringComparison]::Ordinal)) 'Portable plotter profile differs from the template at the kit commit.'
+        $profileData = $profileText | ConvertFrom-Json
+        Assert-Bundle ($profileData.physicalSendEnabled -is [bool] -and -not $profileData.physicalSendEnabled) 'The template must keep physical sending disabled.'
+        $guide = Read-EntryText $portable.GetEntry('KalipAtolyesi/OKU.txt')
+        Assert-Bundle ($guide.Contains($profileName)) "OKU.txt must name the included $profileName."
+    } finally { $portable.Dispose() }
     $scriptHash = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'InstallWorkshop.ps1') -Algorithm SHA256).Hash
     Assert-Bundle ((Get-EntryHash $zip.GetEntry('InstallWorkshop.ps1')) -eq $scriptHash) 'Bundled installer differs from source.'
 
