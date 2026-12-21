@@ -447,7 +447,7 @@ internal sealed class PhotoMarkerJob
                 if (photo?.Decision is not { Kind: "etek", Unit: "derece" } decision ||
                     decision.Size != data.Size || photo.Trace.InputSha256 != report.PhotoSha256 ||
                     decision.Inputs.LengthMm != data.LengthMm || decision.Inputs.ArcDeg != decision.Adopted ||
-                    decision.Adopted is < 1 or > 360)
+                    decision.Adopted is < 120 or > 360)
                     throw new InvalidDataException(InvalidResult);
                 circleAngle = decision.Adopted;
             }
