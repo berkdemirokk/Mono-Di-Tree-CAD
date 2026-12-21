@@ -1,8 +1,12 @@
-"""Closed NET measurements for the shaped waist darts on the M01 and M02 panels."""
+"""Closed NET and two-way CUT observations for trouser waist darts M01 and M02."""
 import cmath
-from math import fsum, isfinite
+from math import fsum, inf, isfinite
 
 from .skirt_fold import point, reflect, require, segment_distance, unique_index, unit
+
+
+CUT_WING_EVIDENCE_VERSION = 1
+_SNAP = 1e-9  # Floating-point cleanup at a shared vertex, in mm.
 
 
 def wing_distance(points, apex, foot, waist):
@@ -27,34 +31,99 @@ def _ray_station(path, stations, apex, foot):
             continue
         distance = _cross(a-apex, edge)/denominator
         t = _cross(a-apex, ray)/denominator
-        if distance > abs(foot-apex) and -1e-9 <= t <= 1+1e-9:
+        if distance > 0 and -1e-9 <= t <= 1+1e-9:
             t = min(1, max(0, t))
             hits.append((distance, stations[index]+t*abs(edge), a+t*edge))
     require(bool(hits), "Pens uzantısı kesim payına ulaşmıyor.")
-    _, station, hit = min(hits, key=lambda row: row[0])
+    distance, station, hit = min(hits, key=lambda row: row[0])
+    require(distance > abs(foot-apex), "Pens uzantısı NET bitmeden kesim hattını geçiyor.")
     return station, hit
 
 
+def _cut_wing(apex, foot, wing, adjacent):
+    """Clip the adjacent CUT at the reflected crown, then sample both polylines."""
+    folded = [reflect(apex, foot, q) for q in wing]
+    crown = folded[-1]
+    projections = []
+    for i, (a, b) in enumerate(zip(adjacent, adjacent[1:])):
+        t = ((crown-a)/(b-a)).real
+        q = a + min(1., max(0., t))*(b-a)
+        projections.append((abs(q-crown), i, q))
+    require(bool(projections), "Pens yanındaki bel kesim yolu eksik.")
+    distance, index, end = min(projections)
+    require(all(abs(q-end) <= _SNAP for d, _, q in projections if d-distance <= _SNAP),
+            "Pens tepesi bel kesiminde tek bir konuma izdüşmüyor.")
+    waist = adjacent[:index+1]
+    if abs(end-waist[-1]) > _SNAP:
+        waist.append(end)
+    require(len(waist) > 1, "Katlı pensin karşılık geldiği bel kesim yolu sıfır.")
+
+    def directed(points, path):
+        return max(min(segment_distance(q, a, b) for a, b in zip(path, path[1:])) for q in points)
+
+    return dict(wingToWaistMm=directed(folded, waist), waistToWingMm=directed(waist, folded),
+                wingVertices=len(folded), waistVertices=len(waist))
+
+
 def _cut_observation(piece, apex, a, cap, b, rotation):
+    from .final_cut import _simple_ring
+
     ring = [point(q) for q in piece["cut"]]
-    require(ring[0] == ring[-1], "Pantolon kesim hattı açık.")
+    _simple_ring(ring, "Pantolon pensi CUT")
+    # Keep the serialization seam away from both waist wings, also on copies.
+    seam = max(range(len(ring)-1), key=lambda i: abs(ring[i]-apex))
+    ring = ring[seam:-1]+ring[:seam+1]
     stations = [0.]
     for first, last in zip(ring, ring[1:]):
         stations.append(stations[-1]+abs(last-first))
-    # Rotate the closed ring to put the measured sector away from the serialization seam.
-    # The trouser crotch/hem lies outside the waist sector on both panels.
-    seam = max(range(len(ring)-1), key=lambda i: ring[i].imag)
-    origin = stations[seam]
-    total = stations[-1]
-    require(total > 0, "Kesim hattının uzunluğu sıfır.")
-    cuts = [_ray_station(ring, stations, apex, q) for q in (a, cap, b)]
-    (s1,A),(s2,C),(s3,B) = [((s-origin)%total,q) for s,q in cuts]
+    (s1,A),(s2,C),(s3,B) = [_ray_station(ring, stations, apex, q) for q in (a, cap, b)]
     require(s1 < s2 < s3, "Kesim hattında pens kanatları yerel sırada bulunamadı.")
+
+    def between(start, end):
+        return [q for s, q in zip(stations, ring) if start+_SNAP < s < end-_SNAP]
+
+    centre = _cut_wing(apex, a, [A]+between(s1,s2)+[C], [A]+between(-inf,s1)[::-1])
+    side = _cut_wing(apex, b, [B]+between(s2,s3)[::-1]+[C], [B]+between(s3,inf))
     return dict(mouthResidualMm=abs(A-apex-rotation*(B-apex)),
                 crownResidualMm=abs(reflect(apex,A,C) - (apex+rotation*(C-apex))),
                 centreWingLengthMm=s2-s1, sideWingLengthMm=s3-s2,
+                centreWing=centre, sideWing=side,
                 centreMouth=[A.real,A.imag], cap=[C.real,C.imag], sideMouth=[B.real,B.imag],
                 acceptanceToleranceMm=None)
+
+
+def measure_copies(items, sets):
+    """Read each printed dart in its own sheet frame after binding CUT and mark."""
+    from .marker_quality import _same, _transfer
+
+    rows = []
+    seen = set()
+    require(type(sets) is int and sets > 0, "Pantolon set sayısı geçersiz.")
+    for piece, src, _ in items:
+        code = piece["code"]
+        if code == "M03":
+            continue
+        group, copy = piece["set"], piece["copy"]
+        require(code in ("M01", "M02") and src["id"] == code and src["mirror"] is True and
+                src["quantity"] == 2 and type(group) is int and 1 <= group <= sets and
+                type(copy) is int and copy in (1, 2) and piece["mirror"] is (copy == 2) and
+                (code, group, copy) not in seen, "Pantolon pens kopyası veya yönü geçersiz.")
+        seen.add((code, group, copy))
+        dart, = src["darts"]
+        mark, = [m for m in piece["marks"] if m["role"] == "dart"]
+        require(mark.get("plot", True) is True and mark.get("copyScope") is None and
+                _same(mark["path"], _transfer(piece, src, dart["points"])) and
+                _same(piece["cut"], _transfer(piece, src, src["cut"])),
+                f"{code} kopyasında pens veya kesim yolu kaynakla eşleşmiyor.")
+        a, apex, b = map(point, mark["path"])
+        u, v = unit(a-apex), unit(b-apex)
+        # Use the actual two legs for the bisector, including the reflected copy.
+        observation = _cut_observation(piece, apex, a, apex+u+v, b, u/v)
+        rows.append(dict(piece=code, id=dart["id"], pressTo=dart["pressTo"],
+                         set=group, copy=copy, copyId=piece["copyId"], mirror=piece["mirror"],
+                         cutObservation=observation))
+    require(len(rows) == 4*sets, "Her sette dört pantolon pensi gerekli.")
+    return rows
 
 
 def measure_panel(piece):

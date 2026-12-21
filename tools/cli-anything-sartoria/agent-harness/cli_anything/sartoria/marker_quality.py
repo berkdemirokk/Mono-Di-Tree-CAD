@@ -1259,7 +1259,21 @@ def build_report(job, folder):
             return registered.closure(pattern,items,evidence)
         if registered is blouse:
             return "not_run","Bluzda dikilen pens veya drape tanımlı değil. Lastikli kanalın toplanması provada ölçülür."
-        return _closure_report(pattern,evidence)
+        state, message = _closure_report(pattern,evidence)
+        if pattern["kind"] == "olcupantolon":
+            from .trouser_fold import measure_copies
+
+            _check(job["model"] == pattern["kind"] and job["size"] == pattern["size"],
+                   "Pantolon pensleri farklı bir modele veya bedene bağlı.")
+            check_copy_identity(pattern, items)
+            copies = measure_copies(items, job["sets"])
+            evidence["foldedWaist"]["copies"] = copies
+            maximum = max(row["cutObservation"][wing][direction] for row in copies
+                          for wing in ("centreWing", "sideWing")
+                          for direction in ("wingToWaistMm", "waistToWingMm"))
+            message = (f"{len(copies)} pensin katlı kesim kanatlarında en büyük ölçülen fark "
+                       f"{maximum:.4f} mm. CUT kabul toleransı açık.")
+        return state, message
 
     inspect("design","Fotoğraf ve tasarım ayrıntıları",design)
     inspect("body","Onaylı vücut ölçüleri",body)
