@@ -3488,12 +3488,22 @@ internal static class DesktopVerification
         finally { active.SetValue(studio,oldPath); }
     }
 
+    private static IEnumerable<string> DxfMappingHistory(ProjectDocument project,string prefix) =>
+        (project.ImportProvenance?.Warnings ?? []).SelectMany(w=>w.Split('\n',StringSplitOptions.TrimEntries))
+            .Where(line=>line.StartsWith(prefix,StringComparison.Ordinal));
+
     private static void VerifyDxfPointReview(MainWindow studio,string work,List<string> checks)
     {
         var previous=SynchronizationContext.Current;SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(studio.Dispatcher));
         var path=Path.Combine(work,"point-review.dxf");
         var source=System.Text.Encoding.UTF8.GetBytes("0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n8\nCUT\n90\n3\n70\n1\n10\n0\n20\n0\n10\n20\n20\n0\n10\n0\n20\n20\n0\nPOINT\n8\nMARK\n10\n0\n20\n20\n0\nENDSEC\n0\nEOF\n");
-        DxfImportResult Prepare() { File.WriteAllBytes(path,source);studio.LoadDocument(new ProjectDocument { Name="Önceki" });var task=studio.StartDxfPreparationAsync(path,1);PumpUntil(()=>task.IsCompleted);return task.GetAwaiter().GetResult()!; }
+        DxfImportResult Prepare(bool resetWorkspace=true)
+        {
+            File.WriteAllBytes(path,source);
+            if(resetWorkspace)studio.LoadDocument(new ProjectDocument { Name="Önceki" });
+            var task=studio.StartDxfPreparationAsync(path,1);PumpUntil(()=>task.IsCompleted);
+            return task.GetAwaiter().GetResult() ?? throw new InvalidOperationException("DXF POINT review fixture failed.");
+        }
         void Run() { var task=studio.ReviewPreparedDxfAsync();PumpUntil(()=>task.IsCompleted);task.GetAwaiter().GetResult(); }
         DxfPointVertexSelection Choice(DxfImportResult i)=>new(i.SupplementalGeometry!.Records.Single(r=>r.EntityType=="POINT").SourceOrdinal,i.Project.Pieces.Single().Id,2);
         try
@@ -3546,14 +3556,60 @@ internal static class DesktopVerification
             Check(studio.Document.Pieces.Single().Notches is { Count:1 } marks && marks[0].VertexIndex==2 && marks[0].Position==new Point2(0,20) && imported.Project.Pieces.Single().Notches is null && File.ReadAllBytes(path).SequenceEqual(source),
                 "Explicit POINT mapping applies a detached visual marker",checks);
             bool HasPointHistory()=>studio.Document.ImportProvenance?.Warnings.Any(w=>w.Contains("POINT kayıtları kullanıcı seçimiyle"))==true;
-            Check(HasPointHistory(),"POINT mapping history appears with committed marks",checks);
-            Invoke(studio,"Undo");Check(studio.Document.Pieces.Single().Notches is null && !HasPointHistory(),"Undo removes POINT marks and their history together",checks);
-            Invoke(studio,"Redo");Check(studio.Document.Pieces.Single().Notches is { Count:1 } && HasPointHistory(),"Redo restores POINT marks and their history together",checks);
-            imported=Prepare();studio.ConfirmDxfPointsForVerification=i=>[Choice(i)];studio.BeforeDxfPointCommitForVerification=()=>throw new InvalidOperationException("injected POINT commit failure");Run();
+            var point=Choice(imported);
+            var pointRow=$"DXF POINT eşleme · kaynak {point.SourceOrdinal} · parça {point.PieceId:D} · köşe {point.VertexIndex}";
+            bool PointRecorded(ProjectDocument project)=>DxfMappingHistory(project,"DXF POINT eşleme").SequenceEqual([pointRow]);
+            Check(HasPointHistory() && PointRecorded(studio.Document),"POINT history identifies the exact source record, target piece and vertex",checks);
+            Invoke(studio,"Undo");
+            Check(studio.Document.Pieces.Single().Notches is null && !HasPointHistory() && !DxfMappingHistory(studio.Document,"DXF POINT eşleme").Any(),
+                "Undo removes POINT marks and their history together",checks);
+            Invoke(studio,"Redo");
+            Check(studio.Document.Pieces.Single().Notches is { Count:1 } && HasPointHistory() && PointRecorded(studio.Document),
+                "Redo restores POINT marks and their history together",checks);
+            var pointPath=Path.Combine(work,"point-mapped-project.tcad");
+            Invoke(studio,"SaveTo",pointPath);
+            var reopened=ProjectStorage.Load(pointPath);
+            Check(PointRecorded(reopened) && DocumentSession.ContentEquals(studio.Document,reopened),
+                "POINT mapping identities and marks survive project save and reopen",checks);
+            // A confirmed discard is conditional on the complete import succeeding. Keep
+            // a real saved checkpoint and edits on both sides of the history cursor.
+            var activePath=Path.Combine(work,"point-prior-project.tcad");
+            studio.LoadDocument(new ProjectDocument { Name="Önceki",Pieces=[new PatternPiece { Name="Arka",Closed=false,Points=[new(0,0),new(50,0)] }] });
+            Invoke(studio,"SaveTo",activePath);
+            var saved=ProjectStorage.Load(activePath);
+            studio.AddPiece([new(1,2),new(7,8)],false);
+            studio.Commit("Proje adını değiştir",()=>studio.Document.Name="Sonraki");
+            var next=studio.Document.Clone();
+            Invoke(studio,"Undo");
+            studio.Select(studio.Document.Pieces.Last().Id);
+            object? Field(string name)=>typeof(MainWindow).GetField(name,PrivateInstance)!.GetValue(studio);
+            var session=(DocumentSession)Field("session")!;
+            var active=studio.Document;var snapshot=active.Clone();var selected=studio.SelectedId;
+            var version=Field("fileVersion");
+            bool WorkspaceIntact()=>ReferenceEquals(session,Field("session")) && ReferenceEquals(active,studio.Document) &&
+                DocumentSession.ContentEquals(snapshot,studio.Document) && selected is not null && studio.SelectedId==selected &&
+                Equals(Field("filePath"),activePath) && version is not null && Equals(Field("fileVersion"),version) &&
+                Field("dirty") is true && session.IsDirty && session.UndoCount==1 && session.RedoCount==1;
+            Check(WorkspaceIntact(),"POINT failure fixture has a saved project, selection and undo/redo history",checks);
+            imported=Prepare(resetWorkspace:false);
+            var reachedCommit=false;var intactAtCommit=false;
+            studio.BeforeDxfPointCommitForVerification=()=>{
+                reachedCommit=true;intactAtCommit=WorkspaceIntact();
+                throw new InvalidOperationException("injected POINT commit failure");
+            };
+            try { Run(); } finally { studio.BeforeDxfPointCommitForVerification=null; }
             var notice=(TextBlock)typeof(MainWindow).GetField("dxfNotice",PrivateInstance)!.GetValue(studio)!;
-            Check(studio.Document.Pieces.Single().Notches is null && !HasPointHistory() && notice.Text.Contains("yeni proje olarak yüklendi") && notice.Text.Contains("işaretleri uygulanmadı"),
-                "Failed POINT commit leaves imported project without false mark history and explains outcome",checks);
-            studio.BeforeDxfPointCommitForVerification=null;
+            Check(reachedCommit && intactAtCommit && WorkspaceIntact() && !HasPointHistory() &&
+                DocumentSession.ContentEquals(saved,ProjectStorage.Load(activePath)) && File.ReadAllBytes(path).SequenceEqual(source),
+                "Failed POINT commit never installs unmarked geometry and preserves the active project, selection, files and history",checks);
+            Check(notice.Text.Contains("mevcut çalışma korundu") && !notice.Text.Contains("yeni proje olarak yüklendi") &&
+                Field("dxfReview") is Button { Visibility:Visibility.Visible,IsEnabled:true },
+                "Failed POINT commit explains preservation and offers another review",checks);
+            Invoke(studio,"Redo");
+            Check(DocumentSession.ContentEquals(next,studio.Document),"Redo after failed POINT commit restores the prior project's pending edit",checks);
+            Invoke(studio,"Undo");Invoke(studio,"Undo");
+            Check(DocumentSession.ContentEquals(saved,studio.Document) && !session.IsDirty && Field("dirty") is false,
+                "Undo after failed POINT commit reaches the prior project's saved checkpoint",checks);
             imported=Prepare();studio.AfterCommitBeforeRefreshForVerification=()=>throw new InvalidOperationException("injected post-commit refresh failure");Run();
             Check(studio.Document.Pieces.Single().Notches is { Count:1 } && HasPointHistory() && !notice.Text.Contains("işaretleri uygulanmadı"),
                 "Post-commit refresh failure does not report applied POINT marks as missing",checks);
@@ -3596,6 +3652,10 @@ internal static class DesktopVerification
                 "Cancelling grain review preserves workspace and source and offers retry",checks);
             studio.ConfirmDxfGrainlineReviewForVerification=i=>[Selection(i)];Run();
             var contour=studio.Document.Pieces.Single();
+            bool GrainRecorded(ProjectDocument project,DxfGrainlineSelection choice) =>
+                DxfMappingHistory(project,"DXF iplik eşleme").SequenceEqual([$"DXF iplik eşleme · çizgi {choice.MarkerId:D} · parça {choice.ContourId:D}"]);
+            Check(GrainRecorded(studio.Document,Selection(imported)),
+                "Grain history identifies the exact source line and target contour",checks);
             Check(contour.Grainline is { NeedsReview:true } && contour.Grainline.Start==new Point2(2,2) && contour.Grainline.End==new Point2(2,8) &&
                 DocumentSession.ContentEquals(imported.Project,originalImport) && File.ReadAllBytes(path).SequenceEqual(source) &&
                 studio.Document.ImportProvenance?.SourceSha256==Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(source)),
@@ -3637,10 +3697,12 @@ internal static class DesktopVerification
                 DocumentSession.ContentEquals(imported.Project,originalImport) && File.ReadAllBytes(path).SequenceEqual(source),
                 "Reflected DXF review, grain mapping and source provenance use the same transformed geometry",checks);
             var reflectedPath=Path.Combine(work,"reflected-dxf-project.tcad");Invoke(studio,"SaveTo",reflectedPath);
-            Check(DocumentSession.ContentEquals(ProjectStorage.Load(reflectedPath),studio.Document),"Reflected DXF geometry and provenance survive save and reopen",checks);
+            var reopened=ProjectStorage.Load(reflectedPath);
+            Check(DocumentSession.ContentEquals(reopened,studio.Document) && GrainRecorded(reopened,Selection(imported)),
+                "Reflected DXF geometry and grain mapping identities survive save and reopen",checks);
 
             imported=Prepare();studio.ConfirmDxfGrainlineReviewForVerification=_=>Array.Empty<DxfGrainlineSelection>();Run();
-            Check(studio.Document.Pieces.Count==2 && studio.Document.Pieces.All(p=>p.Grainline is null),
+            Check(studio.Document.Pieces.Count==2 && studio.Document.Pieces.All(p=>p.Grainline is null) && !DxfMappingHistory(studio.Document,"DXF iplik eşleme").Any(),
                 "Continuing without grain mapping preserves imported contours and marker",checks);
 
             foreach(var duplicate in new[] { false,true })

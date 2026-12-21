@@ -1163,7 +1163,7 @@ public partial class MainWindow : Window
     internal Action? AfterDxfLoadBeforeRefreshForVerification { get; set; }
     internal Action? AfterProjectLoadBeforeRefreshForVerification { get; set; }
     public void LoadDocument(ProjectDocument document) => LoadDocumentCore(document,false,null);
-    private void LoadDocumentCore(ProjectDocument document,bool markUnsaved,Action? onLoaded,bool openingProject=false)
+    private void LoadDocumentCore(ProjectDocument document,bool markUnsaved,Action? onLoaded,bool openingProject=false,ProjectDocument? firstEdit=null)
     {
         EnsureNoExport();
         // Project opens reach this path only with the private object just returned
@@ -1171,7 +1171,8 @@ public partial class MainWindow : Window
         // same byte snapshot on the worker. Repeating the potentially quadratic v7
         // trace check here would block the dispatcher. All other inputs still use
         // the normal validator; Load always clones before taking ownership.
-        session.Load(document,openingProject ? null : (Action<ProjectDocument>)Validate);
+        if(firstEdit is null)session.Load(document,openingProject ? null : (Action<ProjectDocument>)Validate);
+        else session.LoadWithInitialEdit(document,firstEdit,Validate);
         // The session's counter spans loads; only losses since this document was
         // installed belong in its on-screen warning.
         historyCapacityBaseline=session.CapacityDiscardedSnapshots;
@@ -1185,6 +1186,7 @@ public partial class MainWindow : Window
         onLoaded?.Invoke();
         ClearRecovery();canvas.CancelDrawing();canvas.IsEnabled=true;
         if(markUnsaved)AfterDxfLoadBeforeRefreshForVerification?.Invoke();
+        if(firstEdit is not null)AfterCommitBeforeRefreshForVerification?.Invoke();
         if(openingProject)AfterProjectLoadBeforeRefreshForVerification?.Invoke();
         Refresh();canvas.Fit();SetStatus("Çalışma alanı hazır · Tuval ölçüleri mm · Birimsiz komutlar cm");
     }
@@ -2748,7 +2750,6 @@ public partial class MainWindow : Window
         dxfReviewActive=true;
         dxfReview.Visibility=Visibility.Collapsed;
         var applied=false;
-        var pointCommitRequired=false;var pointCommitted=false;
         var reflectY=preparedDxfReflectY;
         var reviewCopyIntact=true;
         ProjectDocument? importSnapshot = null;
@@ -2937,33 +2938,66 @@ public partial class MainWindow : Window
             if (grainReviewUnavailable)
                 historyWarnings.Add("İplik yönü eşlemesi için kaynak bilgileri doğrulanamadı; çizgiler ayrı parçalar olarak korundu. Çizgilerin anlamını kaynakta kontrol edin.");
             if (grainSelections.Count > 0)
-                historyWarnings.Add("DXF çizgileri kullanıcı seçimiyle iplik yönüne eşlendi; eşleşmeler ve kaynak işaret denetim ayrıntıları projede saklanmaz. Tüm iplik yönleri kontrol bekliyor; kaynakla karşılaştırın.");
+            {
+                historyWarnings.Add("DXF çizgileri kullanıcı seçimiyle iplik yönüne eşlendi. Kimlikler içe aktarma anına aittir. Tüm iplik yönleri kontrol bekliyor; kaynakla karşılaştırın.");
+                AddMappingHistory(historyWarnings,grainSelections.Select(g =>
+                    $"DXF iplik eşleme · çizgi {g.MarkerId:D} · parça {g.ContourId:D}"));
+            }
             if(roleSelections.Count>0 && marked is null)
                 historyWarnings.Add("AAMA/ASTM numaralı katman adlarına göre önerilen parça rolleri kullanıcı onayıyla atandı; katman adı standart uyumunu kanıtlamaz. Rolleri kaynakla karşılaştırın.");
-            const string pointHistory="POINT kayıtları kullanıcı seçimiyle görsel köşe işareti olarak eşlendi; kaynak POINT kimlikleri projede saklanmaz. Fiziksel çentik veya üretim onayı değildir.";
+            const string pointHistory="POINT kayıtları kullanıcı seçimiyle görsel köşe işareti olarak eşlendi; kaynak sırası ve köşe indeksi içe aktarma anına aittir. Fiziksel çentik veya üretim onayı değildir.";
             var history=new DxfImportProvenance { SourceFileName=preparedDxfSource,
                 SourceSha256=imported.SourceSha256 ?? "", SourceByteLength=imported.SourceByteLength ?? -1,
                 MillimetersPerUnit=preparedDxfFactor, Warnings=historyWarnings, PieceIds=candidate.Pieces.Select(p=>p.Id).ToList() };
-            history.Validate();candidate.ImportProvenance=history;Validate(candidate);
-            if(marked is not null) { marked.ImportProvenance=history.Clone();marked.ImportProvenance.Warnings.Add(pointHistory);Validate(marked);if(!new DocumentHistory().CanRetainSnapshot(candidate))throw new InvalidOperationException("İşaret eşlemesi geri alma geçmişine sığmıyor; DXF uygulanmadı."); }
-            if (!PreparedImportMatches()) return;
-            pointCommitRequired=marked is not null;
-            LoadDocumentCore(candidate,true,()=> { applied=true;preparedDxf=null;dxfPreparationStamp=null;preparedDxfPath=null;preparedDxfSavedState=false; });
+            candidate.ImportProvenance=history;
             if(marked is not null)
             {
-                var marks=marked.Pieces.ToDictionary(p=>p.Id,p=>p.Notches?.Select(n=>n.Clone()).ToList());
+                marked.ImportProvenance=history.Clone();
+                marked.ImportProvenance.Warnings.Add(pointHistory);
+                AddMappingHistory(marked.ImportProvenance.Warnings,pointSelections.Select(m =>
+                    FormattableString.Invariant($"DXF POINT eşleme · kaynak {m.SourceOrdinal} · parça {m.PieceId:D} · köşe {m.VertexIndex}")));
                 BeforeDxfPointCommitForVerification?.Invoke();
-                CommitObserved("DXF POINT görsel işaretleri eklendi",()=> { foreach(var piece in Document.Pieces)piece.Notches=marks[piece.Id];Document.ImportProvenance!.Warnings.Add(pointHistory); },()=>pointCommitted=true);
             }
+            if (!PreparedImportMatches() || !IsPreparedDxfRetryCurrent(imported)) return;
+            // The active project, file path and history must stay together through
+            // validation. No refresh or recovery write may observe a half-import.
+            LoadDocumentCore(candidate,true,()=> { applied=true;preparedDxf=null;dxfPreparationStamp=null;preparedDxfPath=null;preparedDxfSavedState=false; },firstEdit:marked);
             dxfNotice.Text=$"DXF: {Document.Pieces.Count} parça · 1 birim = {preparedDxfFactor} mm · Kaynak kontrol anından sonra değişmiş olabilir; ölçüleri kontrol edin";
             if (grainSelections.Count > 0) dxfNotice.Text += " · İplik yönleri kontrol bekliyor; kaynakla karşılaştırın";
             else if (grainReviewUnavailable) dxfNotice.Text += " · İplik yönü eşlemesi doğrulanamadı; çizgiler ayrı parça olarak korundu";
             SetStatus(dxfNotice.Text);
         }
         catch(Exception ex)
-        { if(!windowClosed) { if(applied) { _ = SaveRecoveryAsync(); dxfNotice.Text=pointCommitRequired && !pointCommitted ? "DXF yeni proje olarak yüklendi, ancak onaylanan POINT işaretleri uygulanmadı. Yeni proje açık kaldı; eski çalışma geri getirilmedi. İşaretleri kontrol edip farklı adla kaydedin. Ayrıntı: "+ex.Message : "DXF projeye yüklendi ancak görünüm yenilenemedi. Yeni projeyi kontrol edip farklı adla kaydedin; eski çalışma geri getirilmedi. Ayrıntı: "+ex.Message; SetStatus(dxfNotice.Text); } else if (PreparedImportMatches()) OfferDxfReviewRetry(imported,"DXF uygulanamadı; mevcut çalışma korundu: "+ex.Message); } }
+        {
+            if(windowClosed)return;
+            if(applied)
+            {
+                _ = SaveRecoveryAsync();
+                dxfNotice.Text="DXF projeye yüklendi ancak görünüm yenilenemedi. Yeni projeyi kontrol edip farklı adla kaydedin; eski çalışma geri getirilmedi. Ayrıntı: "+ex.Message;
+                SetStatus(dxfNotice.Text);
+            }
+            else if (PreparedImportMatches()) OfferDxfReviewRetry(imported,"DXF uygulanamadı; mevcut çalışma korundu: "+ex.Message);
+        }
         finally { dxfReviewActive=false; }
     }
+    // Persist historical links in the existing bounded provenance format.
+    // An oversized mapping must fail validation rather than be silently truncated.
+    private static void AddMappingHistory(List<string> warnings,IEnumerable<string> links)
+    {
+        var group=new System.Text.StringBuilder();
+        foreach(var link in links)
+        {
+            if(group.Length+1+link.Length>4096)
+            {
+                warnings.Add(group.ToString());
+                group.Clear();
+            }
+            if(group.Length>0)group.Append('\n');
+            group.Append(link);
+        }
+        if(group.Length>0)warnings.Add(group.ToString());
+    }
+
     private bool IsPreparedDxfRetryCurrent(DxfImportResult imported) => IsDxfPreparationCurrent(imported)
         || (preparedDxfSavedState && IsDxfPreparationCurrentAfterSave(imported));
     private void OfferDxfReviewRetry(DxfImportResult imported,string message)

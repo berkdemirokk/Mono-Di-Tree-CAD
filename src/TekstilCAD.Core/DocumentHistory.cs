@@ -25,6 +25,20 @@ public sealed class DocumentHistory
         if (maximumPoints < 1) throw new ArgumentOutOfRangeException(nameof(maximumPoints));
         this.maximumSnapshots = maximumSnapshots; this.maximumPoints = maximumPoints;
     }
+    // Prepare a fresh history first. Do not evict the previous project's undo
+    // or redo entries until both snapshots have been validated and detached.
+    internal DocumentHistory ForInitialEdit(ProjectDocument before, ProjectDocument after)
+    {
+        if (!CanRetainSnapshot(before) || !CanRetainSnapshot(after))
+            throw new InvalidOperationException("İşaretler geri alma veya yineleme geçmişine sığmıyor.");
+        var next = new DocumentHistory(maximumSnapshots, maximumPoints)
+        {
+            CapacityDiscardedSnapshots = this.CapacityDiscardedSnapshots
+        };
+        next.Record(before);
+        return next;
+    }
+
     public void Record(ProjectDocument before, Guid? selectedId = null)
     {
         ArgumentNullException.ThrowIfNull(before);

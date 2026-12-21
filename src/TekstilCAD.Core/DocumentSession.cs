@@ -7,7 +7,7 @@ namespace TekstilCAD.Core;
 /// </summary>
 public sealed class DocumentSession
 {
-    private readonly DocumentHistory history;
+    private DocumentHistory history;
     private ProjectDocument savedDocument;
     private Guid? selectedId;
     private bool explicitlyUnsaved;
@@ -59,6 +59,35 @@ public sealed class DocumentSession
             selectedId = null;
             explicitlyUnsaved = false;
             history.Clear();
+        }
+        finally { executing = false; }
+    }
+
+    /// <summary>Install an unsaved import and its first undo step together, or keep the current session intact.</summary>
+    public void LoadWithInitialEdit(ProjectDocument initial, ProjectDocument edited, Action<ProjectDocument> validate)
+    {
+        EnsureNotExecuting();
+        ArgumentNullException.ThrowIfNull(initial);
+        ArgumentNullException.ThrowIfNull(edited);
+        ArgumentNullException.ThrowIfNull(validate);
+        executing = true;
+        try
+        {
+            var before = initial.Clone();
+            var after = edited.Clone();
+            validate(before);
+            validate(after);
+            if (ContentEquals(before, after))
+                throw new InvalidOperationException("İlk düzenleme projeyi değiştirmedi.");
+            var next = history.ForInitialEdit(before, after);
+            var saved = before.Clone();
+            var owned = after.Clone();
+            Document = owned;
+            savedDocument = saved;
+            history = next;
+            selectedId = null;
+            explicitlyUnsaved = true;
+            CommittedEdits++;
         }
         finally { executing = false; }
     }
