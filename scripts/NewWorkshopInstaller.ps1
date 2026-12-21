@@ -52,4 +52,18 @@ if (-not [IO.File]::Exists($bundle)) {
     }
 }
 & $verify -KitDirectory $kit -BundlePath $bundle | Out-Null
-[pscustomobject]@{bundle=$bundle; commit=$manifest.commit; sha256=(Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash}
+$bundleHash = (Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash
+$receipt = [ordered]@{scope='local-only'; commit=$manifest.commit; payloadSha256=$manifest.sha256; bundleSha256=$bundleHash} | ConvertTo-Json -Compress
+$receiptFile = Join-Path $kit 'kurulum.json'
+if ([IO.File]::Exists($receiptFile)) {
+    if ([IO.File]::ReadAllText($receiptFile) -cne $receipt) { throw 'The existing installer receipt differs.' }
+} else {
+    $tempReceipt = Join-Path $kit ('receipt-' + [guid]::NewGuid().ToString('N') + '.json')
+    try {
+        [IO.File]::WriteAllText($tempReceipt,$receipt)
+        [IO.File]::Move($tempReceipt,$receiptFile)
+    } finally {
+        if ([IO.File]::Exists($tempReceipt)) { [IO.File]::Delete($tempReceipt) }
+    }
+}
+[pscustomobject]@{bundle=$bundle; commit=$manifest.commit; sha256=$bundleHash}

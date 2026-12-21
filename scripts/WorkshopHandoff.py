@@ -194,22 +194,34 @@ def registered_models(output, photos):
             + "".join(cards))
 
 
-def write_index(output, archive, photos, commit, totals, panels, rows, registered):
-    installer_link = ""
+def verify_installer(archive, commit):
     bundle = archive / "KalipAtolyesi-Kurulum.zip"
-    if bundle.is_file():
-        # Bind the optional installer to the same portable payload verified by build().
-        with ZipFile(bundle) as package:
+    if not bundle.exists():
+        return False
+    receipt = json.loads((archive / "kurulum.json").read_text(encoding="utf-8-sig"))
+    local_kit = json.loads((archive / "kit.json").read_bytes())
+    with bundle.open("rb") as stream:
+        outer_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+        need(receipt["scope"] == "local-only" and receipt["commit"] == commit
+             and outer_hash == receipt["bundleSha256"].lower(),
+             "Kurulum ZIP'i bağımsız paket testinden sonra değişmiş.")
+        stream.seek(0)
+        with ZipFile(stream) as package:
             members = [row.filename for row in package.infolist()]
             need(sorted(members) == sorted(["kit.json", "InstallWorkshop.ps1", "Kur.cmd",
                                             "KalipAtolyesi-YEREL.zip"]), "Kurulum paketi eksik.")
             manifest = json.loads(package.read("kit.json"))
             with package.open("KalipAtolyesi-YEREL.zip") as embedded:
                 embedded_hash = hashlib.file_digest(embedded, "sha256").hexdigest()
-            local_kit = json.loads((archive / "kit.json").read_bytes())
-            need(manifest["scope"] == "local-only" and manifest["commit"] == commit
-                 and embedded_hash == manifest["sha256"].lower() == local_kit["sha256"].lower(),
-                 "Kurulum paketi sınanan sürümle uyuşmuyor.")
+            need(manifest["scope"] == "local-only" and manifest["commit"] == commit == local_kit["commit"]
+                 and embedded_hash == manifest["sha256"].lower() == local_kit["sha256"].lower()
+                 == receipt["payloadSha256"].lower(), "Kurulum paketi sınanan sürümle uyuşmuyor.")
+    return True
+
+
+def write_index(output, archive, photos, commit, totals, panels, rows, registered):
+    installer_link = ""
+    if verify_installer(archive, commit):
         installer_link = f'<a href="{rel(archive)}/KalipAtolyesi-Kurulum.zip">Windows kurulumu</a>'
     page = """<!doctype html>
 <html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
