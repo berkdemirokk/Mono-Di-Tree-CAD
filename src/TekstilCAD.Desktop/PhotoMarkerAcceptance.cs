@@ -556,7 +556,7 @@ internal static class PhotoMarkerAcceptance
                         "Kayıtlı bluz açıkken önceki pastal seçilebilir durumda.");
                 }
 
-                input.Text = Path.GetFullPath(reference);
+                window.ImportPhotoFile(Path.GetFullPath(reference));
                 sizes.SelectedItem = "36";
                 Layout(window, 1200, 800);
                 CheckNoPastal();
