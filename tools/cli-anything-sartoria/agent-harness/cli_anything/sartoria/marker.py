@@ -233,6 +233,15 @@ def run_series(photo, sizes, length_mm, width_mm, sets, out):
                          gradeStepCount=len(steps), allControlPointsVerified=False),
                          message=f"{len(sizes)} beden ve {len(steps)} geçişte NET kenarları ölçüldü. "
                                  "Tüm seri noktaları doğrulanmadı.")
+            if grade := evidence.get("skirtDartGrade"):
+                measured = next(r for r in grade["rows"] if r["size"] == row["size"])
+                check["evidence"]["skirtDartGrade"] = dict(
+                    measured, dartCount=grade["dartCount"], stepCount=len(grade["steps"]),
+                    maxResidualMm=grade["maxResidualMm"], gradeToleranceMm=None,
+                    physicalFitVerified=False, productionApproved=False)
+                mouth = f"{measured['darts'][0]['mouthMm']:.3f}".rstrip("0").rstrip(".").replace(".", ",")
+                check["message"] = (f"{len(sizes)} bedende {grade['dartCount']} pens ölçüldü. "
+                                    f"EUR {row['size']} ön pens ağzı {mouth} mm. Diğer seri noktaları açık.")
             quality["counts"][check["status"]] += 1
             job["mobileSha256"] = core.digest(make_mobile_pdf(job, directory))
             _write(marker,job)

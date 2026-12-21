@@ -611,6 +611,17 @@ def _series_geometry(pattern, review, document, size):
         lines = [by_id[key] for key in row["helperIds"] if by_id[key]["Name"] == piece["id"]+" · NET"]
         _check(len(lines) == 1, "Her şablonda bir NET hattı gerekli.")
         dx,dy = row["translationMm"]
+        if pattern["kind"] == "duzetek":
+            marks = {f"{piece['id']} · {i} · sewn_dart": m["points"]
+                     for i, m in enumerate(piece["marks"], 1) if m["role"] == "sewn_dart"}
+            paths = [by_id[k] for k in row["helperIds"] if by_id[k]["Name"].endswith(" · sewn_dart")]
+            _check(Counter(p["Name"] for p in paths) == Counter(marks.keys()),
+                   f"EUR {size} / {piece['id']} CAD pens işaretleri eksik veya yinelenmiş.")
+            for path in paths:
+                pts = [(p["X"]-dx, p["Y"]-dy) for p in path["Points"]]
+                _check(path["Metadata"]["Size"] == str(size) and path["Metadata"]["Role"] == "Yardımcı"
+                       and path["Closed"] is False and len(pts) == 3 and _same(pts, marks[path["Name"]]),
+                       f"EUR {size} / {piece['id']} CAD pens ayakları veya ucu farklı.")
         for key,path in (("net",lines[0]),("cut",by_id[row["tcadId"]])):
             _check(path["Metadata"]["Size"] == str(size) and path["Closed"] is (key == "cut"),
                    f"EUR {size} CAD beden veya hat türü farklı.")
@@ -674,6 +685,84 @@ def _grade_walk(sources):
     return dict(steps=steps, allControlPointsVerified=False, frame="source-net-mm")
 
 
+def _skirt_grade_row(pattern, grade, source_hash):
+    """Measure the three sewn darts independently of the vertex count in other sizes."""
+    body, closed_waist, hip, _ = grade
+    size = body["eur"]
+    _skirt_fold(pattern)  # includes the centre fold, the actual CUT lips and their link to NET feet
+    targets = {}
+    for region, measured, criterion in (("waist", closed_waist, "Dört kapalı bel ve kemer"),
+                                         ("hip", hip, "Tam basen")):
+        target = body[region+"Cm"]*10 + pattern["params"][region+"EaseMm"]
+        _check(abs(target-pattern["finished"][region+"Mm"]) <= 1e-6 and
+               abs(target-measured) <= _tolerance(pattern, criterion),
+               f"EUR {size} etek serisinde vücut, bolluk ve NET çevresi farklı.")
+        targets[region] = target
+    difference = (targets["hip"]-targets["waist"])/2
+    _check(difference > 0, "Etek pensleri için pozitif yarım basen–bel farkı gerekli.")
+    pieces = {p["id"]: p for p in pattern["pieces"]}
+    # duzetek.waistline / solve_width: centre-to-side axis fraction, share of
+    # the half-circumference difference, depth and waist ordinate in source mm.
+    plan = (("D01", "F1", .48, .145, 90, -2),
+            ("D02", "B1", .34, .14, 135, -1),
+            ("D02", "B2", .655, .10, 110, -3))
+    darts = []
+    for code, name, fraction, share, depth, y in plan:
+        p = pieces[code]
+        path = p["net"][:len(p["edges"][0]["points"])]
+        _check(path[0] == [0, 0] and path[-1][0] > 0 and path[-1] == pieces["D01"]["edges"][0]["points"][-1],
+               f"EUR {size} / {code} bel hattı merkezden yana yürümüyor.")
+        dart, = [d for d in p["darts"] if d["id"] == name]
+        left, apex, right = dart["points"]
+        indices = []
+        for foot in (left, right):
+            matches = [i for i, v in enumerate(path) if math.dist(v, foot) <= 1e-6]
+            _check(len(matches) == 1, f"EUR {size} / {name} pens ayağı NET üzerinde tekil değil.")
+            indices.append(matches[0])
+        i, j = indices
+        _check(j == i+2, f"EUR {size} / {name} pens yönü farklı.")
+        a, b = path[i], path[j]
+        axis, level = [(u+v)/2 for u, v in zip(a, b)]
+        target_x = path[-1][0]*fraction
+        mouth = difference*share
+        half = mouth/2
+        expected = [(target_x-half, y), (target_x, y+depth), (target_x+half, y),
+                    (target_x, y-half*half/depth)]
+        measured = [a, apex, b, path[i+1]]
+        # Same numerical coordinate precision as the source-to-CAD comparison.
+        # No physical grade tolerance or fit decision is inferred from this.
+        _check(_same(measured, expected), f"EUR {size} / {name} pensi etek kuruluş kuralıyla uyuşmuyor.")
+        stations = []
+        for index, suffix in ((i, "A"), (j, "B")):
+            mark, = [n for n in p["notches"] if n["edge"] == "bel" and n["id"] == name+suffix]
+            station = _path_length(path[:index+1])
+            _check(math.dist(path[index], mark["netXY"]) <= 1e-6 and
+                   abs(mark["netStationMm"]-station) <= 1e-6 and
+                   abs(mark["s"]*_path_length(path)-station) <= 1e-6,
+                   f"EUR {size} / {name+suffix} bel çıtı yönlü NET ayağında değil.")
+            stations.append(station)
+        darts.append(dict(piece=code, id=name, mouthMm=math.dist(a,b), targetMouthMm=mouth,
+                          axisXmm=axis, targetAxisXmm=target_x, lengthMm=math.dist((axis,level),apex),
+                          targetLengthMm=depth, turn=dart["turn"], footStationsMm=stations,
+                          maxResidualMm=max(map(math.dist, measured, expected))))
+    return dict(size=size, sourceSha256=source_hash, differenceMm=difference, darts=darts)
+
+
+def _skirt_grade(rows, rule_digest):
+    rows.sort(key=lambda row: row["size"])
+    steps = []
+    for before, after in zip(rows, rows[1:]):
+        deltas = [dict(piece=a["piece"], id=a["id"], mouthDeltaMm=b["mouthMm"]-a["mouthMm"],
+                       axisDeltaMm=b["axisXmm"]-a["axisXmm"], lengthDeltaMm=b["lengthMm"]-a["lengthMm"])
+                  for a, b in zip(before["darts"], after["darts"], strict=True)]
+        steps.append(dict(fromSize=before["size"], toSize=after["size"], darts=deltas))
+    measured = [d for row in rows for d in row["darts"]]
+    return dict(rows=rows, steps=steps, dartCount=len(measured), ruleSource="duzetek.py:39-59,68-78",
+                ruleSha256=rule_digest, maxResidualMm=max(d["maxResidualMm"] for d in measured),
+                gradeToleranceMm=None, allControlPointsVerified=False, physicalFitVerified=False,
+                productionApproved=False)
+
+
 def series_evidence(jobs):
     """Measure grade changes only after binding source and CAD to the same EUR row."""
     try:
@@ -689,6 +778,10 @@ def series_evidence(jobs):
                standard["measurementKind"] == "full-body-circumferences", "EUR tablosu tanınmadı.")
         rows = []
         grades = {}
+        skirt_rows = []
+        if jobs[0]["model"] == "duzetek":
+            rule = settings.WORKSPACE / "tools/kalip_atolye/duzetek.py"
+            rule_digest = hashlib.sha256(rule.read_bytes()).hexdigest()
         for item in jobs:
             folder = Path(item["folder"]).resolve(strict=True)
             size = item["size"]
@@ -721,13 +814,21 @@ def series_evidence(jobs):
             cad = json.loads(_read(folder,"review.tcad",review["reviewSha256"]))
             geometry = _series_geometry(pattern,review,cad,size)
             grades[size] = _grade_source(pattern)
+            if pattern["kind"] == "duzetek":
+                rules = [v for k, v in record["dependencies"].items()
+                         if k.replace(chr(92), "/").split("/")[-1] == rule.name]
+                _check(rules == [rule_digest], f"EUR {size} etek kuruluş kaynağı değişti.")
+                skirt_rows.append(_skirt_grade_row(pattern, grades[size], sources["kalip.json"]))
             rows.append(dict(size=size, body=pattern["body"], templates=len(pattern["pieces"]),
                              tcadSha256=review["reviewSha256"], geometry=geometry))
         for key in ("net","cut"):
             _check(len({r["geometry"][key] for r in rows}) == len(sizes),
                    f"Seride farklı bedenlere aynı {key.upper()} geometrisi verilmiş.")
-        return dict(schema=1,sizes=sizes,independentRows=len(rows),uniqueGeometry=len(rows),rows=rows,
-                    tableSha256=table_digest,gradeWalk=_grade_walk(grades),productionApproved=False)
+        evidence = dict(schema=1,sizes=sizes,independentRows=len(rows),uniqueGeometry=len(rows),rows=rows,
+                        tableSha256=table_digest,gradeWalk=_grade_walk(grades),productionApproved=False)
+        if skirt_rows:
+            evidence["skirtDartGrade"] = _skirt_grade(skirt_rows, rule_digest)
+        return evidence
     except _Issue as exc:
         raise ValueError(str(exc)) from exc
     except (IndexError,KeyError,OSError,TypeError,OverflowError) as exc:
