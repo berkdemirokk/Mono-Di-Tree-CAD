@@ -35,6 +35,7 @@ public partial class PhotoMarkerWindow : Window
         studio = owner;
         InitializeComponent();
         SetPalette(false);
+        Activated += (_, _) => RefreshCadState();
         Width = Math.Min(Width, SystemParameters.WorkArea.Width - 14);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height - 12);
         EurSize.ItemsSource = Enumerable.Range(16, 16).Select(i => (i * 2).ToString(CultureInfo.InvariantCulture)).ToArray();
@@ -92,12 +93,12 @@ public partial class PhotoMarkerWindow : Window
         Status.ToolTip = message;
         Status.SetResourceReference(TextBlock.ForegroundProperty, error ? "Studio.Danger" : "Studio.Text");
         StatusIcon.SetResourceReference(TextBlock.ForegroundProperty, error ? "Studio.Danger" : "Studio.Accent");
-        StatusIcon.Text = error ? "\uE7BA" : job is null ? "\uE946" : "\uE73E";
+        StatusIcon.Text = error ? "\uE7BA" : job is null || CadNoticeVisible ? "\uE946" : "\uE73E";
     }
 
     private void SetActions(bool enabled)
     {
-        foreach (var b in new[] { OpenPdf, OpenMobile, OpenPlt, OpenDxf, OpenTcad, OpenFolder, Zoom }) b.IsEnabled = enabled;
+        foreach (var b in new[] { OpenPdf, OpenMobile, OpenPlt, OpenDxf, OpenTcad, OpenFolder, Zoom, Quality }) b.IsEnabled = enabled;
         ReviewProfileButton.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
         ReviewProfileButton.IsEnabled = enabled && profileWork == null;
         OpenPageCad.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
@@ -112,6 +113,8 @@ public partial class PhotoMarkerWindow : Window
         ClearProfileReview();
         pageWork?.Cancel();
         job = null;
+        cadCopy = null;
+        SetCadNotice(false);
         series = [];
         ReferenceActions.Children.Clear();
         ReferenceActions.Visibility = Visibility.Collapsed;
@@ -395,6 +398,8 @@ public partial class PhotoMarkerWindow : Window
         pageWork?.Cancel();
         int index = PageChoice.SelectedIndex;
         if (index < 0 || job is not { } result || index > result.Materials.Length) return;
+        if (CadHasChanges()) { ShowCadNotice(result); return; }
+        SetCadNotice(false);
         try
         {
             var file = index == 0 ? "pastal.png" : PhotoMarkerJob.PageImage(index);
@@ -432,7 +437,8 @@ public partial class PhotoMarkerWindow : Window
 
     private void Expand(object sender, RoutedEventArgs e)
     {
-        if (Preview.Source is not BitmapSource source) return;
+        RefreshCadState();
+        if (CadNoticeVisible || Preview.Source is not BitmapSource source) return;
         var image = new Image { Source = source, Width = source.PixelWidth, Height = source.PixelHeight };
         var canvas = new ScrollViewer { Content = image, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
         var popup = new Window { Title = $"{PageChoice.SelectedItem}   ·   {Summary.Text}    ·    Ctrl + fare tekerleği ile büyüt    ·    Esc ile kapat",
@@ -460,14 +466,16 @@ public partial class PhotoMarkerWindow : Window
 
     private async Task<bool> CurrentIsValidAsync()
     {
-        if (job == null || rechecking || pageWork != null || closed) return false;
+        RefreshCadState();
+        if (job == null || rechecking || pageWork != null || closed || CadNoticeVisible) return false;
         var selected = job;
         int request = revision;
         rechecking = true;
         try
         {
             await selected.RecheckAsync();
-            return !closed && request == revision && job == selected;
+            RefreshCadState();
+            return !closed && request == revision && job == selected && !CadNoticeVisible;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -481,22 +489,11 @@ public partial class PhotoMarkerWindow : Window
         finally { rechecking = false; RetryCleanup(); }
     }
 
-    private async Task OpenEditableCopyAsync(string path, string digest)
-    {
-        bool opened = false;
-        if (!studio.PhotoMarkerVerification) Hide();
-        try { opened = await studio.OpenMarkerCopyAsync(path, digest); }
-        finally
-        {
-            if (!opened && !studio.PhotoMarkerVerification && !closed && !studio.WindowIsClosingForMarker)
-                Show();
-        }
-    }
-
     private async void OpenSelectedPageCad(object sender, RoutedEventArgs e)
     {
+        RefreshCadState();
         int page = PageChoice.SelectedIndex;
-        if (closed || rechecking || pageWork != null || page <= 0 || job is not { } selected) return;
+        if (closed || CadNoticeVisible || rechecking || pageWork != null || page <= 0 || job is not { } selected) return;
         int request = revision;
         using var cancellation = pageWork = new CancellationTokenSource(TimeSpan.FromMinutes(5));
         bool IsCurrent() => !closed && job == selected && revision == request && PageChoice.SelectedIndex == page;
@@ -508,7 +505,8 @@ public partial class PhotoMarkerWindow : Window
             var drawing = await selected.ReadPageDrawingAsync(page, cancellation.Token);
             await selected.RecheckAsync();
             cancellation.Token.ThrowIfCancellationRequested();
-            if (IsCurrent()) await OpenEditableCopyAsync(drawing.Tcad, drawing.Sha256);
+            RefreshCadState();
+            if (IsCurrent() && !CadNoticeVisible) await OpenEditableCopyAsync(selected, drawing.Tcad, drawing.Sha256);
         }
         catch (OperationCanceledException)
         {
@@ -522,7 +520,7 @@ public partial class PhotoMarkerWindow : Window
         finally
         {
             pageWork = null;
-            if (!closed) OpenPageCad.IsEnabled = job != null && PageChoice.SelectedIndex > 0;
+            if (!closed) OpenPageCad.IsEnabled = job != null && !CadNoticeVisible && PageChoice.SelectedIndex > 0;
             RetryCleanup();
         }
     }
@@ -538,7 +536,7 @@ public partial class PhotoMarkerWindow : Window
             switch (key)
             {
                 case "tcad":
-                    await OpenEditableCopyAsync(file, job.ReviewDigest);
+                    await OpenEditableCopyAsync(job, file, job.ReviewDigest);
                     break;
                 case "plt":
                     ShowPlotPages(job);

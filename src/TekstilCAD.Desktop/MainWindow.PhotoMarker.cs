@@ -8,6 +8,9 @@ namespace TekstilCAD.Desktop;
 public partial class MainWindow
 {
     internal bool WindowIsClosingForMarker => windowClosed || recoveryClosing;
+    internal Guid MarkerProjectEpoch => projectEpoch;
+    internal bool MarkerNestingBusy => projectOpenRunning || DxfImportRunning || dxfReviewActive ||
+        ExportRunning || recoveryRestoreIncomplete || WindowIsClosingForMarker;
     internal bool PhotoMarkerVerification { get; set; }
     internal PhotoMarkerWindow? CurrentPhotoMarker { get; private set; }
 
@@ -45,6 +48,7 @@ public partial class MainWindow
     {
         if (CurrentPhotoMarker is { } current)
         {
+            current.RefreshCadState();
             if (!PhotoMarkerVerification)
             {
                 if (!current.IsVisible) current.Show();

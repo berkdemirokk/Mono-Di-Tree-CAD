@@ -30,7 +30,8 @@ public partial class PhotoMarkerWindow
 
     internal async Task ReviewPlotterProfileAsync(string path)
     {
-        if (closed || profileWork != null || job is not { } selected) return;
+        RefreshCadState();
+        if (closed || CadNoticeVisible || profileWork != null || job is not { } selected) return;
         int request = revision;
         using var cancellation = profileWork = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         bool Current() => !closed && job == selected && request == revision && !cancellation.IsCancellationRequested;
@@ -100,7 +101,7 @@ public partial class PhotoMarkerWindow
         finally
         {
             profileWork = null;
-            if (!closed) ReviewProfileButton.IsEnabled = job != null;
+            if (!closed) ReviewProfileButton.IsEnabled = job != null && !CadNoticeVisible;
         }
     }
 }

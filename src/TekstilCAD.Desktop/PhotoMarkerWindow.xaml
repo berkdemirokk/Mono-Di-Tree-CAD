@@ -198,6 +198,17 @@
       </Viewbox>
      </Grid>
      <Image x:Name="Preview" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Pastal görünümü" MouseLeftButtonUp="EnlargeImage"/>
+     <ScrollViewer x:Name="CadChangePanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Margin="12">
+      <StackPanel MaxWidth="440" Margin="10" VerticalAlignment="Center">
+       <TextBlock Text="CAD kopyası değişti" FontSize="21" FontWeight="SemiBold"/>
+       <TextBlock x:Name="CadChangeNotice" TextWrapping="Wrap" FontSize="15" Margin="0,10,0,18" AutomationProperties.LiveSetting="Polite"
+                  Text="Özgün pastalın PDF, DXF ve PLT dosyaları CAD düzenlemelerini içermez. Kaynak ve ölçü kontrolleri yalnızca özgün kalıp için geçerlidir."/>
+       <Button x:Name="OpenCurrentCadNesting" Click="PreviewCadNesting" Style="{StaticResource KeyAction}" HorizontalAlignment="Left"
+               Padding="16,9" Content="Güncel CAD ile pastalı önizle"/>
+       <TextBlock Style="{StaticResource Hint}" Margin="0,10,0,0" LineHeight="19"
+                  Text="Aynı malzemenin kesim parçalarını seçip adetleri kontrol edin. Önizleme kumaş katını ve aynalı çiftleri otomatik uygulamaz. Üretim veya PLT onayı vermez."/>
+      </StackPanel>
+     </ScrollViewer>
     </Grid>
     <DockPanel Grid.Row="2">
      <Button x:Name="OpenMobile" Style="{StaticResource Soft}" Tag="mobile" DockPanel.Dock="Right" Click="OpenOutput"

@@ -1406,6 +1406,9 @@ public partial class MainWindow : Window
     }
     private void UpdateSaveState()
     {
+        // Hidden photo results are compared on re-entry, not on every CAD edit.
+        if (CurrentPhotoMarker is { } marker && (marker.IsVisible || PhotoMarkerVerification))
+            marker.RefreshCadState();
         // Once all edits have been undone or the last unapplied draft discarded,
         // an older autosave must not later reappear as current unsaved work.
         // Only clear this session's own successful snapshot; failures remain visible.
@@ -2151,9 +2154,10 @@ public partial class MainWindow : Window
 
     // Reviewed templates are an immutable part of the marker. Open an untitled
     // working document, using the same discard and conflict guards as File > Open.
-    internal Task<bool> OpenMarkerCopyAsync(string path, string sha256) => OpenProjectCoreAsync(path, sha256);
+    internal Task<bool> OpenMarkerCopyAsync(string path, string sha256, Action? onLoaded = null) =>
+        OpenProjectCoreAsync(path, sha256, onLoaded);
 
-    private async Task<bool> OpenProjectCoreAsync(string path, string? reviewHash)
+    private async Task<bool> OpenProjectCoreAsync(string path, string? reviewHash, Action? onLoaded = null)
     {
         if(projectOpenRunning || windowClosed || recoveryClosing)return false;
         projectOpenRunning=true;
@@ -2211,7 +2215,7 @@ public partial class MainWindow : Window
             {
                 if(!string.Equals(loaded.Version.Sha256, reviewHash, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Kalıp dosyası değişti. Pastalı yeniden hazırlayın.");
-                LoadDocumentCore(loaded.Project, true, null, openingProject:true);
+                LoadDocumentCore(loaded.Project, true, onLoaded, openingProject:true);
                 SetStatus("Kalıp kopyası açıldı · Farklı kaydedin · Pastala dönmek için Ctrl+Alt+P");
             }
             return true;
