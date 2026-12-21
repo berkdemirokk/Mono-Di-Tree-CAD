@@ -67,6 +67,8 @@ def inspect(path, unit=None, coordinates=False):
         piece["vertexCount"] = len(points)
         if not coordinates:
             del piece["xy"]
+            piece.pop("grainXY",None)
+            piece.pop("notchIndices",None)
     result["pathCount"] = len(result["pieces"])
     result["closedCount"] = sum(bool(x["closed"]) for x in result["pieces"])
     result["boundsType"] = "vertices_only"
@@ -115,6 +117,12 @@ def match(pattern, dxf):
         fold = any(e.get("fold") for e in item["edges"])
         _check(fold == (item["method"]=="kat"), f"{pid} kat kenarı ve kesim yöntemi uyuşmuyor.")
         if fold:
+            edge, = [e for e in item["edges"] if e.get("fold")]
+            _check(type(edge.get("sa")) in (float,int) and edge["sa"] == 0,
+                   f"{pid} kumaş katında pay sıfır olmalı.")
+            _check(len(edge["points"]) >= 2 and all(_point(v) for v in edge["points"])
+                   and edge["points"][0] in item["net"] and edge["points"][-1] in item["net"],
+                   f"{pid} kat kenarı NET ile uyuşmuyor.")
             folds.append(pid)
         for key in ["net","cut"]:
             xy=item[key]
@@ -139,6 +147,11 @@ def match(pattern, dxf):
         _check({"kalip.json","kalip.dxf"} <= files.keys(), "Kaynak kaydı eksik.")
         _check(files["kalip.json"].lower()==hs and files["kalip.dxf"].lower()==observed["fileHash"],
                    "Dosya içeriği bu kalıbın kayit.json kaydıyla uyuşmuyor.")
+        for field in ("kind","size","totals","studyId"):
+            if field in record:
+                _check(field in data and json.dumps(record[field],sort_keys=True,allow_nan=False) ==
+                       json.dumps(data[field],sort_keys=True,allow_nan=False),
+                       f"Kaynak kaydının {field} alanı kalıptan farklı.")
         binding = "paired_hashes"
     pages = layouts(data)
     cursor, xoff, worst, vertices = 0, 0.0, 0.0, 0
@@ -171,10 +184,12 @@ def match(pattern, dxf):
     _check(digest(pat)==hs and digest(drawing)==observed["fileHash"], "Dosyalar okuma sırasında değişti.")
     if record_digest is not None:
         _check(digest(run_key)==record_digest, "Kaynak kaydı değişti.")
+    else:
+        _check(not run_key.exists() and not run_key.is_symlink(), "Karşılaştırma sırasında kayıt değişti.")
     return dict(model=data["kind"], size=data["size"], templates=len(items),quantity=qty,
                 pairs=len(pages),matched=True,identityVerified=False,hashesMatched=binding=="paired_hashes", paths=cursor,vertices=vertices,folds=folds,
                 declaredNotches=n, layers=observed["layers"],maxDeltaMm=worst,
-                serializationEpsilonMm=EPS_MM,manifest=binding,sha256={"json":hs,"dxf":observed["fileHash"]},
+                serializationEpsilonMm=EPS_MM,manifest=binding,manifestSha256=record_digest,sha256={"json":hs,"dxf":observed["fileHash"]},
                 scope="ordered_sheet_geometry",copies=roles, warnings=observed.get("warnings",[]),
                 cutList=[{k:p.get(k) for k in ("id","name","quantity","method","mirror","material")} for p in items],
                 limits="Yalnız katman geometrisi eşleşti. Kimlik ve üretim onayı verilmedi. DXF metni, çıt istasyonları, dikim, fiziksel prova ve WearCAD bağımsızdır.")

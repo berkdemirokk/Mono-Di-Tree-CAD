@@ -103,6 +103,8 @@ static object Inspect(string path, string? unit)
                 p.Closed, xy = p.Points.Select(pt => new[] { pt.X, pt.Y }),
                 quantity = p.Metadata?.Quantity, grain = p.Grainline != null,
                 grainNeedsReview = p.Grainline?.NeedsReview,
+                grainXY = p.Grainline is { } g ? new[] { new[] {g.Start.X,g.Start.Y}, new[] {g.End.X,g.End.Y} } : null,
+                notchIndices = p.Notches?.Select(m => m.VertexIndex),
                 notches = p.Notches?.Count ?? 0, darts = p.Darts?.Count ?? 0,
                 size = p.Metadata?.Size, role = p.Metadata?.Role, material = p.Metadata?.Material,
                 curves = p.Curves?.Count ?? 0

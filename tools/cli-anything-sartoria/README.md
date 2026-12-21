@@ -48,3 +48,14 @@ Hedef klasör daha önce var olmamalıdır. Komut yalnız kimliksiz v5 seçimler
 - original.tcad özgün dosyanın bayt kopyasıdır. Önce bu dosyanın özetini kontrol edin.
 - review.tcad yalnız desteklenen etkin parçaları içerir. Seçim dosyalarında üretilen yeni kimlikler kaynak kimliği yerine geçmez. Geçmiş yerleşim, iş emri ve deneysel yöntem alanları etkinleştirilmez. Bu kopyayı üretimde kullanmayın.
 - review.json dönüştürülen alanları ve arşivde bırakılan bilgilerin yollarını listeler. Dönüştürücü Windows okuyucusuyla kimlikleri ve sıralı koordinatları doğrulamadan klasörü teslim etmez.
+
+## Kayıtlı paftadan inceleme projesi
+
+    & $cli --json sheet-review C:/Test/kalip.json C:/Test/kalip.dxf C:/Test/yeni-pafta
+
+Aynı klasörde kayit.json gerekir. JSON ve DXF özetleri, beden, model veya önceki elbisenin çalışma kimliği ve toplamlar eşleşmelidir. Kayıtlı dosyalar birbirleriyle tutarlı olsa da kaydın sahibini ve fiziki kumaş yüzünü doğrulamaz. Kayıtsız pafta ile yalnız match kullanılabilir.
+
+- Çıktı klasöründe review.tcad ve review.json birlikte saklanır. İkinci dosyanın reviewSha256 değeri ilk kayıt içindir. Düzenleme sonrası otomatik güncellenmez. Kaynak paftayı ve özgün kaydı koruyun.
+- İnceleme projesinde CUT her şablon için bir kapalı konturdur. Beden, adet, malzeme ve kontrol bekleyen iplik çizgisi korunur. V uçları yalnız benzersiz mevcut köşe konumlarına bağlanır. Aynı kontura ikinci bir kesim veya pay eklenmez.
+- NET, kat kenarı ve pens çizgileri açık yardımcı yollardır. Pensler düzenlenebilir parametrik pense çevrilmez. ÖN gibi metinler ek kayıtta saklanır. Kalıpçının çizim ve baskıda konumu doğrulaması gerekir.
+- Şablonlar JSON düzleminde yalnız ötelenir. sourceIndex ve translationMm ilişkiyi kaydeder. Kopya numaraları inceleme kimlikleridir. Kat ve ayna kararları review.json içindedir. TCAD tek başına bunları uygulamaz. Bu dosyayı pastal, makine veya üretim için kullanmayın.

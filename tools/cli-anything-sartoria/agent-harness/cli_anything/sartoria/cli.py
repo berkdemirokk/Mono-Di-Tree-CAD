@@ -148,6 +148,17 @@ def inspect(ctx,path,unit,coordinates):
     result(ctx,api.inspect(path,unit,coordinates))
 
 
+@cli.command("sheet-review")
+@click.argument("pattern",type=click.Path(path_type=Path))
+@click.argument("drawing",type=click.Path(path_type=Path))
+@click.argument("destination",type=click.Path(path_type=Path))
+@click.pass_context
+def sheet_review(ctx,pattern,drawing,destination):
+    """Kayıtlı Atölye paftasını yeni bir TCAD inceleme klasörüne aktar."""
+    from .review import create
+    result(ctx,create(pattern,drawing,destination))
+
+
 @cli.command()
 @click.argument("pattern",type=click.Path(path_type=Path))
 @click.argument("drawing",type=click.Path(path_type=Path))
