@@ -7,7 +7,7 @@ final class MarkerReviewUITests: XCTestCase {
 
     // A small synthetic schema-1 job. The two material sheets differ in length,
     // template population and geometry, so changing just the title cannot pass.
-    private func marker(openCut: Bool = false, approved: Bool = false) throws -> Data {
+    private func marker(openCut: Bool = false, approved: Bool = false, quality: JSON? = nil) throws -> Data {
         let hash = String(repeating: "a", count: 64)
         let outer = "Ana kumaş"
         let lining = "Astar"
@@ -42,7 +42,7 @@ final class MarkerReviewUITests: XCTestCase {
             ]),
             layout(lining, 1242, 2, [piece(3, "Astar", 1, 12), piece(3, "Astar", 2, 350)])
         ]
-        let job: JSON = [
+        var job: JSON = [
             "schema": 1, "status": "paper_review", "model": "Elbise", "size": 36,
             "lengthMm": 1080, "widthMm": 1500, "templates": 3, "quantity": 5, "sets": 1,
             "productionApproved": approved, "physicalFit": false, "deviceSent": false,
@@ -50,7 +50,36 @@ final class MarkerReviewUITests: XCTestCase {
             "sources": ["kalip.json": hash, "kalip.dxf": hash, "kayit.json": hash, "fotograf.json": hash],
             "layouts": layouts
         ]
+        if let quality = quality { job["quality"] = quality }
         return try JSONSerialization.data(withJSONObject: job, options: [.sortedKeys])
+    }
+
+    // Match the 13 Windows check identifiers. Include all four distinct outcomes
+    // so a failed or unperformed check can never be described as a pass.
+    private let auditRows: [(id: String, name: String, state: String, label: String)] = [
+        ("design", "Fotoğraf ve tasarım ayrıntıları", "blocked", "Kanıt eksik"),
+        ("body", "Onaylı vücut ölçüleri", "pass", "Geçti"),
+        ("fabric-ease", "Kumaş ve bolluk", "pass", "Geçti"),
+        ("closure", "Kapalı pens ve drape ölçüleri", "blocked", "Kanıt eksik"),
+        ("seams-notches", "Karşılıklı dikiş ve çıtlar", "blocked", "Kanıt eksik"),
+        ("fold", "Arka orta, pervaz ve kumaş katı", "pass", "Geçti"),
+        ("allowance", "Kenar payı tekrarı", "failed", "Hata"),
+        ("all-sizes", "Beden serisi", "not_run", "Yapılmadı"),
+        ("inventory", "Pastal kopya adedi", "pass", "Geçti"),
+        ("labels", "Parça içi yazılar", "pass", "Geçti"),
+        ("export", "Dışa aktarılan kesim eğrileri", "pass", "Geçti"),
+        ("plotter", "Plotter ölçeği ve profili", "blocked", "Kanıt eksik"),
+        ("fit", "Fiziksel prova", "not_run", "Yapılmadı")
+    ]
+
+    private func audit(duplicate: Bool = false) -> JSON {
+        var checks: [JSON] = auditRows.map { row in
+            ["id": row.id, "name": row.name, "status": row.state,
+             "message": "Açıklama \(row.id)", "evidence": ["size": 36]]
+        }
+        if duplicate { checks[12]["id"] = "all-sizes" }
+        return ["schema": 1, "productionApproved": false, "checks": checks,
+                "counts": ["pass": 6, "blocked": 4, "failed": 1, "not_run": 2]]
     }
 
     private func launch(_ data: Data, next: Data? = nil) -> XCUIApplication {
@@ -98,11 +127,12 @@ final class MarkerReviewUITests: XCTestCase {
         let message = app.staticTexts["marker-error"]
         XCTAssertTrue(message.waitForExistence(timeout: 10))
         XCTAssertFalse(message.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        for id in ["marker-summary", "marker-preview", "marker-share"] {
+        for id in ["marker-summary", "marker-preview", "marker-share", "marker-quality-missing"] {
             let removed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
                                                      object: app.descendants(matching: .any)[id])
             XCTAssertEqual(XCTWaiter.wait(for: [removed], timeout: 5), .completed, "Stale \(id)")
         }
+        XCTAssertFalse(app.buttons["Denetimler"].exists)
     }
 
     func testReviewBothMaterialsThenRejectOpenCutWithoutShowingOldMarker() throws {
@@ -111,6 +141,8 @@ final class MarkerReviewUITests: XCTestCase {
             "Elbise", "EUR 36", "1080 mm", "1500 mm", "3 şablon", "5 parça", "1 takım"
         ])
         expectLabel(app.staticTexts["marker-notice"], contains: ["üretim onayı yok"])
+        expectLabel(app.staticTexts["marker-quality-missing"], contains: ["Kontrol belgesi yok"])
+        XCTAssertFalse(app.buttons["Denetimler"].exists)
         let share = app.buttons["marker-share"]
         XCTAssertTrue(share.waitForExistence(timeout: 5))
         XCTAssertTrue(share.isEnabled)
@@ -125,6 +157,32 @@ final class MarkerReviewUITests: XCTestCase {
         tap("Pastal değiştir", in: app)
         expectRejected(app)
         record(app, "Açık kesim çizgisi")
+    }
+
+    func testQualityPanelShowsAllOutcomesAndInvalidReplacementClearsTheReport() throws {
+        let app = launch(try marker(quality: audit()), next: try marker(quality: audit(duplicate: true)))
+        let preview = app.descendants(matching: .any)["marker-preview"]
+        expectLabel(preview, contains: ["Ana kumaş"])
+        XCTAssertFalse(app.staticTexts["marker-quality-missing"].exists)
+        tap("Astar", in: app)
+        expectLabel(preview, contains: ["Astar", "2 parça", "1242 mm"])
+        tap("Denetimler", in: app)
+        let dismiss = app.buttons["Denetimleri kapat"]
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 10))
+        record(app, "Denetimler")
+        for row in auditRows {
+            let item = app.descendants(matching: .any)["marker-check-\(row.id)"]
+            for _ in 0..<6 {
+                if item.exists { break }
+                app.swipeUp()
+            }
+            expectLabel(item, contains: [row.name, row.label, "Açıklama \(row.id)"])
+        }
+        dismiss.tap()
+        expectLabel(preview, contains: ["Astar", "2 parça", "1242 mm"])
+        XCTAssertTrue(app.buttons["marker-share"].isEnabled)
+        tap("Pastal değiştir", in: app)
+        expectRejected(app)
     }
 
     func testMalformedFirstFileCannotBecomeAReview() {
