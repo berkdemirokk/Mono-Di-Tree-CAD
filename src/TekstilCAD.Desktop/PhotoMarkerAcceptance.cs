@@ -49,6 +49,17 @@ internal static partial class PhotoMarkerAcceptance
             _ = new WindowInteropHelper(studio).EnsureHandle();
             studio.LoadDocument(new TekstilCAD.Core.ProjectDocument());
             Layout(studio, 1440, 900);
+            if (Environment.GetEnvironmentVariable("SARTORIA_TEST_CIRCLE_ONLY") == "1")
+            {
+                Click(Find<Button>(studio, "PhotoMarkerEntry"));
+                window = studio.CurrentPhotoMarker ?? throw new InvalidOperationException("Kloş etek için pastal ekranı açılmadı.");
+                _ = new WindowInteropHelper(window).EnsureHandle();
+                Layout(window, 1200, 800);
+                status = Find<TextBlock>(window, "Status");
+                CheckCircleSeries(studio, window, photo!, output, directory, checks, report);
+                report["ok"] = true;
+                return 0;
+            }
             if (File.Exists(Path.Combine(AppContext.BaseDirectory, "Sartoria", "runtime", "workspace.txt")))
             {
                 // Exercise the packaged route through the same command as the entry button.

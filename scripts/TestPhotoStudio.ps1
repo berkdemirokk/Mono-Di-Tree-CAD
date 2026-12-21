@@ -1,13 +1,14 @@
 # Exercise a locally built Windows package with the registered 1080 mm trouser fixture.
 # The verification process uses its own output and settings. It never starts the interactive desktop.
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName='Workshop')]
 param(
     [Parameter(Mandatory)][string]$StudioFolder,
-    [Parameter(Mandatory)][string]$Photo,
+    [Parameter(Mandatory,ParameterSetName='Workshop')][string]$Photo,
+    [Parameter(Mandatory,ParameterSetName='Circle')][string]$CirclePhoto,
     [Parameter(Mandatory)][string]$ReportDirectory,
-    [string]$ReferencePhoto,
-    [string]$DressPhoto,
-    [string]$SuitPhoto
+    [Parameter(ParameterSetName='Workshop')][string]$ReferencePhoto,
+    [Parameter(ParameterSetName='Workshop')][string]$DressPhoto,
+    [Parameter(ParameterSetName='Workshop')][string]$SuitPhoto
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -75,7 +76,11 @@ function Get-StudioPreviewHash([string]$Path, [string]$Expected) {
 $root = Split-Path -Path $PSScriptRoot -Parent
 $work = [IO.Path]::GetFullPath((Join-Path $root 'work'))
 $install = (Get-Item -LiteralPath $StudioFolder).FullName
-$source = (Get-Item -LiteralPath $Photo).FullName
+$circleOnly = $PSCmdlet.ParameterSetName -ceq 'Circle'
+$source = if ($circleOnly) { (Get-Item -LiteralPath $CirclePhoto).FullName } else { (Get-Item -LiteralPath $Photo).FullName }
+if ($circleOnly) {
+    Assert-StudioEvidence ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -eq '31cbc7bac108ade9c4d9c7bbb2823db93bdda4afba50c2d32bf592daaeafe1d2') 'Expected the reference 2005 circle-skirt photograph.'
+}
 $exe = Join-Path $install 'TekstilCAD.Studio.exe'
 foreach ($file in @($exe, $source, (Join-Path $install 'Sartoria\runtime\workspace.txt'),
                    (Join-Path $install 'Sartoria\runtime\python.txt'))) {
@@ -111,6 +116,7 @@ foreach ($key in @($start.EnvironmentVariables.Keys)) {
 }
 $start.EnvironmentVariables['SARTORIA_TEST_PHOTO'] = $fixture
 $start.EnvironmentVariables['SARTORIA_TEST_OUTPUT'] = $jobs
+if ($circleOnly) { $start.EnvironmentVariables['SARTORIA_TEST_CIRCLE_ONLY'] = '1' }
 if ($ReferencePhoto) {
     $start.EnvironmentVariables['SARTORIA_TEST_REFERENCE'] = (Resolve-Path -LiteralPath $ReferencePhoto).Path
     $referenceHash = (Get-FileHash -LiteralPath $ReferencePhoto -Algorithm SHA256).Hash
@@ -138,6 +144,20 @@ Assert-StudioEvidence ([IO.File]::Exists($report)) "Missing verification report 
 $result = Read-StudioJson $report
 if ($exitCode -ne 0 -or $result.ok -ne $true -or $result.productionApproved -ne $false) {
     throw "Packaged verification failed. Inspect $report"
+}
+if ($circleOnly) {
+    $wanted = @('project-directory-local-fallback','circle-photo-generate-series','circle-quality-and-cad-36','circle-quality-and-cad-38')
+    Assert-StudioEvidence (($result.checks -join ',') -ceq ($wanted -join ',')) 'Missing circle-skirt WPF acceptance steps.'
+    foreach ($size in 36,38) {
+        $folder = Join-Path $result.seriesFolder "EUR-$size"
+        $job = Read-StudioJson (Join-Path $folder 'marker.json')
+        Assert-StudioEvidence ($job.size -eq $size -and $job.model -ceq 'etek' -and $job.lengthMm -eq 680 -and
+            $job.photoSha256 -eq $photoHash -and $job.quality.checks.Count -eq 13 -and $job.quantity -eq 4 -and
+            $job.physicalFit -eq $false -and $job.deviceSent -eq $false -and $job.productionApproved -eq $false) "Invalid circle-skirt job EUR $size."
+    }
+    Assert-StudioEvidence ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -eq $photoHash) 'Original circle-skirt photo changed.'
+    Write-Output "PASS circle-skirt WPF series (EUR 36, 38): $report"
+    return
 }
 $required = @(
     'project-directory-local-fallback', 'replaced-series-review-blocked-originals-restored',
