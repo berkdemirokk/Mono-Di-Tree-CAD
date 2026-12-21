@@ -28,6 +28,32 @@ private func points(_ path: [PaperMarker.Point]) -> [[Double]] {
     path.map { [$0.x, $0.y] }
 }
 
+// PaperMarker.Mark exposes geometry, role and print selection. The optional
+// source "text" field survives in Snapshot.bytes. Report it separately.
+private struct StoredTextRecord: Decodable {
+    struct Mark: Decodable { let text: String? }
+    struct Piece: Decodable { let copyId: UUID; let marks: [Mark] }
+    struct Sheet: Decodable { let pieces: [Piece] }
+    let layouts: [Sheet]
+
+    func annotations() -> [[String: Any]] {
+        var rows = [[String: Any]]()
+        for piece in layouts.flatMap(\.pieces) {
+            for (index, mark) in piece.marks.enumerated() {
+                if let text = mark.text {
+                    rows.append(["copyId": piece.copyId.uuidString.lowercased(), "markIndex": index, "text": text])
+                }
+            }
+        }
+        return rows
+    }
+}
+
+private func internalMark(_ mark: PaperMarker.Mark) -> [String: Any] {
+    ["role": mark.role, "path": points(mark.path), "plot": mark.plot.map { $0 as Any } ?? NSNull(),
+     "copyScope": mark.copyScope ?? "", "appearsOnPaper": mark.appearsOnPaper]
+}
+
 private func review(_ url: URL) throws -> [String: Any] {
     let snapshot = try PaperMarker.read(url)
     let job = snapshot.document
@@ -39,12 +65,16 @@ private func review(_ url: URL) throws -> [String: Any] {
             ["code": piece.code, "method": piece.method, "material": piece.material,
              "sourceId": piece.sourceId.uuidString.lowercased(), "copyId": piece.copyId.uuidString.lowercased(),
              "set": piece.set, "copy": piece.copy, "mirror": piece.mirror, "wearerSide": piece.wearerSide ?? "",
-             "face": piece.face ?? "", "grain": points(piece.grain), "fold": points(piece.fold)]
+             "face": piece.face ?? "", "cutLabel": piece.cutLabel ?? "", "pairedUpperBack": piece.pairedUpperBack ?? "",
+             "cut": points(piece.cut), "grain": points(piece.grain), "fold": points(piece.fold),
+             "notches": piece.notches, "marks": piece.marks.map(internalMark)]
         }
         return ["material": sheet.material, "face": sheet.face ?? "", "fold": sheet.fold,
                 "widthMm": sheet.widthMm, "lengthMm": sheet.lengthMm, "pieces": pieces]
     }
-    return ["model": job.model, "size": job.size, "lengthMm": job.lengthMm, "templates": job.templates,
+    let retained = try JSONDecoder().decode(StoredTextRecord.self, from: snapshot.bytes)
+    return ["retainedMarkTexts": retained.annotations(),
+            "model": job.model, "size": job.size, "lengthMm": job.lengthMm, "templates": job.templates,
             "quantity": job.quantity, "sets": job.sets, "widthMm": job.widthMm, "displayName": job.displayName,
             "status": job.status, "productionApproved": job.productionApproved, "physicalFit": job.physicalFit,
             "deviceSent": job.deviceSent, "layouts": sheets, "checks": quality.checks.map {
@@ -64,7 +94,8 @@ private func run() throws {
         catch let problem as PaperMarker.Problem {
             let expected = args[1]
             guard (expected == "inventory" && problem == .inventory) ||
-                    (expected == "status" && problem == .status) else { throw problem }
+                    (expected == "status" && problem == .status) ||
+                    (expected == "geometry" && problem == .geometry) else { throw problem }
             print(expected)
             return
         }

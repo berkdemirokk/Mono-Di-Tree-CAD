@@ -10,6 +10,7 @@ security-scoped picker or iPhone interaction is exercised.
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -33,6 +34,7 @@ MODELS = {
 }
 CHECKS = ("design", "body", "fabric-ease", "closure", "seams-notches", "fold", "allowance",
           "all-sizes", "inventory", "labels", "export", "plotter", "fit")
+SERIALIZATION_EPSILON_MM = 1e-8
 
 
 def require(condition, message):
@@ -107,19 +109,77 @@ def expected_review(job, display):
     keys = ("model", "size", "lengthMm", "templates", "quantity", "sets", "widthMm",
             "status", "productionApproved", "physicalFit", "deviceSent")
     result = {k: job[k] for k in keys}
-    result.update(displayName=display, layouts=[], checks=[
+    result.update(displayName=display, layouts=[], retainedMarkTexts=[], checks=[
         {k: item[k] for k in ("id", "status", "name", "message")} for item in job["quality"]["checks"]
     ])
     for raw in job["layouts"]:
         sheet = {k: raw[k] for k in ("material", "fold", "widthMm", "lengthMm")}
         sheet.update(face=raw.get("face") or "", pieces=[])
         for p in raw["pieces"]:
-            piece = {k: p[k] for k in ("code", "method", "material", "set", "copy", "mirror", "grain", "fold")}
+            piece = {k: p[k] for k in ("code", "method", "material", "set", "copy", "mirror", "cut",
+                                        "grain", "fold", "notches")}
             piece.update(sourceId=p["sourceId"].lower(), copyId=p["copyId"].lower(),
-                         wearerSide=p.get("wearerSide") or "", face=p.get("face") or "")
+                         wearerSide=p.get("wearerSide") or "", face=p.get("face") or "",
+                         cutLabel=p.get("cutLabel") or "", pairedUpperBack=p.get("pairedUpperBack") or "", marks=[])
+            for index, mark in enumerate(p["marks"]):
+                plotted = (mark.get("plot") is not False and mark.get("copyScope") is None
+                           and mark["role"] != "left-copy-zip-stop")
+                piece["marks"].append(dict(role=mark["role"], path=mark["path"], plot=mark.get("plot"),
+                                           copyScope=mark.get("copyScope") or "", appearsOnPaper=plotted))
+                if mark.get("text") is not None:
+                    result["retainedMarkTexts"].append(dict(copyId=piece["copyId"], markIndex=index, text=mark["text"]))
             sheet["pieces"].append(piece)
         result["layouts"].append(sheet)
     return result
+
+
+def compare_points(actual, expected, label):
+    require(len(actual) == len(expected), f"{label}: wrong number of points")
+    for i, (point, target) in enumerate(zip(actual, expected)):
+        require(len(point) == len(target) == 2 and all(
+            type(value) in (int, float) and math.isfinite(value) and abs(value - coord) <= SERIALIZATION_EPSILON_MM
+            for value, coord in zip(point, target)), f"{label}[{i}]: coordinates differ")
+
+
+def compare_review(actual, expected, label):
+    # Check every ordered path independently; only coordinates get a tolerance.
+    # Pull paths out of shallow comparison copies to keep the exact metadata test.
+    def without(data, *keys):
+        return {k: v for k, v in data.items() if k not in keys}
+
+    require(without(actual, "layouts") == without(expected, "layouts"), f"{label}: job metadata or stored text")
+    for sheet, ref in zip(actual["layouts"], expected["layouts"], strict=True):
+        require(without(sheet, "pieces") == without(ref, "pieces"), f"{label}: sheet")
+        for p, target in zip(sheet["pieces"], ref["pieces"], strict=True):
+            where = f"{label}/{target['code']}({target['copy']})"
+            paths = ("cut", "grain", "fold")
+            require(without(p, *paths, "marks") == without(target, *paths, "marks"), f"{where}: piece metadata")
+            for key in paths:
+                compare_points(p[key], target[key], where + "/" + key)
+            for i, (m, orig) in enumerate(zip(p["marks"], target["marks"], strict=True)):
+                require(without(m, "path") == without(orig, "path"), f"{where}: mark {i}")
+                compare_points(m["path"], orig["path"], f"{where}/marks[{i}]/path")
+
+
+def check_swapped_cuts(exe, circle, directory):
+    source = json.loads(circle.read_bytes())
+    expected = expected_review(source, MODELS["etek"][1])
+    pair = [piece for piece in source["layouts"][1]["pieces"] if piece["code"] == "E02"]
+    require(len(pair) == 2 and {p["mirror"] for p in pair} == {True, False}
+            and all(len(p["cut"]) == 145 for p in pair) and pair[0]["cut"] != pair[1]["cut"],
+            "Expected two distinct E02 placements on circle skirt EUR 36 sheet 2")
+    pair[0]["cut"], pair[1]["cut"] = pair[1]["cut"], pair[0]["cut"]
+    swapped = directory / "swapped-cuts.json"
+    swapped.write_text(json.dumps(source, ensure_ascii=False), encoding="utf-8")
+    # Both closed paths still fit this sheet. The Windows/Swift per-copy
+    # comparison (not the phone's standalone geometry validator) must reject it.
+    result, = json.loads(run_command([exe, swapped]))
+    try:
+        compare_review(result, expected, "swapped")
+    except ValueError as error:
+        require("/E02(" in str(error) and "/cut[" in str(error), f"Unexpected swap diagnosis: {error}")
+        return
+    raise ValueError("Swapping two equal-length CUT paths between copies was accepted")
 
 
 def verify(handoff, geometry, swiftc, directory):
@@ -134,25 +194,37 @@ def verify(handoff, geometry, swiftc, directory):
     opened = json.loads(run_command([exe, *(p for p, *_ in inputs)]))
     rows = []
     for result, (path, display, job, sha) in zip(opened, inputs, strict=True):
-        require(result == expected_review(job, display), f"Swift decoded content differs: {path.name}")
+        compare_review(result, expected_review(job, display), path.name)
+        pieces = [piece for layout in result["layouts"] for piece in layout["pieces"]]
+        marks = [mark for p in pieces for mark in p["marks"]]
         rows.append(dict(model=result["model"], size=result["size"], lengthMm=result["lengthMm"],
                          pages=len(result["layouts"]), pieces=result["quantity"],
-                         checks=len(result["checks"]), markerSha256=sha))
+                         cutContours=len(pieces), cutPoints=sum(len(p["cut"]) for p in pieces),
+                         notches=sum(p["notches"] for p in pieces), marks=len(marks),
+                         markPoints=sum(len(m["path"]) for m in marks),
+                         retainedTexts=len(result["retainedMarkTexts"]), checks=len(result["checks"]), markerSha256=sha))
     counts = (len(rows), sum(r["pages"] for r in rows), sum(r["pieces"] for r in rows))
     require(counts == (38, 79, 208), f"Wrong R27 review coverage: {counts}")
-    circle = next(item[0] for item in inputs if item[2]["model"] == "etek")
-    for reason in ("status", "inventory"):
+    circle = next(path for path, _, job, _ in inputs if (job["model"], job["size"]) == ("etek", 36))
+    for reason in ("status", "inventory", "geometry"):
         changed = json.loads(circle.read_bytes())
         if reason == "status":
             changed["physicalFit"] = True
-        else:
+        elif reason == "inventory":
             piece = changed["layouts"][0]["pieces"][0]
             piece["mirror"] = not piece["mirror"]
+        else:
+            changed["layouts"][0]["pieces"][0]["grain"].reverse()
         bad = directory / f"invalid-{reason}.json"
         bad.write_text(json.dumps(changed, ensure_ascii=False), encoding="utf-8")
         require(run_command([exe, "--reject", reason, bad]).strip() == reason, f"Expected {reason} rejection")
-    return dict(status="PASS", swift=version, jobs=counts[0], pages=counts[1], pieces=counts[2],
-                checksCompared=13 * counts[0], rejected=["physicalFit", "mirror"], models=rows,
+    check_swapped_cuts(exe, circle, directory)
+    totals = {k: sum(row[k] for row in rows)
+              for k in ("cutContours", "cutPoints", "notches", "marks", "markPoints", "retainedTexts")}
+    return dict(status="PASS", swift=version, jobs=counts[0], pages=counts[1], pieces=counts[2], **totals,
+                serializationEpsilonMm=SERIALIZATION_EPSILON_MM, markTextSource="validated Snapshot.bytes",
+                checksCompared=13 * counts[0], rejected=["physicalFit", "mirror", "reversedGrain"],
+                comparisonRejected=["swappedE02Cuts"], models=rows,
                 geometrySha256=digest(geometry), realIPhoneTested=False, xcodeTested=False,
                 securityScopedPickerTested=False, physicalPlotter=False, productionApproved=False)
 
@@ -169,7 +241,8 @@ def main():
         result = verify(args.handoff, args.geometry, args.swiftc, Path(tmp))
     with args.report.open("x", encoding="utf-8") as out:
         json.dump(result, out, ensure_ascii=False, indent=2)
-    print("PASS 38 Swift reads, 79 sheets, 208 copies, 494 quality rows, 2 corrupt files rejected")
+    print(f"PASS 38 Swift reads, {result['cutPoints']} CUT points, {result['marks']} internal marks, "
+          "494 quality rows, 3 reader rejections, swapped CUT comparison rejected")
 
 
 if __name__ == "__main__":
