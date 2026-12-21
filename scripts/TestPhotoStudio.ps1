@@ -4,6 +4,7 @@
 param(
     [Parameter(Mandatory)][string]$StudioFolder,
     [Parameter(Mandatory,ParameterSetName='Workshop')][string]$Photo,
+    [Parameter(ParameterSetName='Workshop')][switch]$EditedCadOnly,
     [Parameter(Mandatory,ParameterSetName='Circle')][string]$CirclePhoto,
     [Parameter(Mandatory)][string]$ReportDirectory,
     [Parameter(ParameterSetName='Workshop')][string]$ReferencePhoto,
@@ -175,6 +176,7 @@ foreach ($key in @($start.EnvironmentVariables.Keys)) {
 $start.EnvironmentVariables['SARTORIA_TEST_PHOTO'] = $fixture
 $start.EnvironmentVariables['SARTORIA_TEST_OUTPUT'] = $jobs
 if ($circleOnly) { $start.EnvironmentVariables['SARTORIA_TEST_CIRCLE_ONLY'] = '1' }
+if ($EditedCadOnly) { $start.EnvironmentVariables['SARTORIA_TEST_EDITED_CAD_ONLY'] = '1' }
 if ($ReferencePhoto) {
     $start.EnvironmentVariables['SARTORIA_TEST_REFERENCE'] = (Resolve-Path -LiteralPath $ReferencePhoto).Path
     $referenceHash = (Get-FileHash -LiteralPath $ReferencePhoto -Algorithm SHA256).Hash
@@ -203,6 +205,12 @@ $result = Read-StudioJson $report
 if ($exitCode -ne 0 -or $result.ok -ne $true -or $result.productionApproved -ne $false) {
     throw "Packaged verification failed. Inspect $report"
 }
+if ($EditedCadOnly) {
+    Assert-StudioEvidence (($result.checks -join ',') -ceq 'project-directory-local-fallback,edited-saved-cad-blocks-original-marker') 'Missing edited CAD acceptance.'
+    Assert-StudioEvidence ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -eq $photoHash) 'Edited CAD acceptance changed the photo.'
+    Write-Output "PASS edited CAD return: $report"
+    return
+}
 if ($circleOnly) {
     $wanted = @('project-directory-local-fallback','circle-photo-generate-series','circle-quality-and-cad-36','circle-quality-and-cad-38')
     Assert-StudioEvidence (($result.checks -join ',') -ceq ($wanted -join ',')) 'Missing circle-skirt WPF acceptance steps.'
@@ -219,7 +227,7 @@ if ($circleOnly) {
     return
 }
 $required = @(
-    'project-directory-local-fallback', 'replaced-series-review-blocked-originals-restored',
+    'project-directory-local-fallback', 'replaced-series-review-blocked-originals-restored', 'edited-saved-cad-blocks-original-marker',
     'reenter-marker-after-cad-36', 'reenter-series-after-cad-38', 'reenter-series-after-cad-36',
     'packaged-photo-default-startup', 'studio-photo-marker-entry', 'photo-size-length-width-sets',
     'photo-preview-exif-orientation-and-original-digest',

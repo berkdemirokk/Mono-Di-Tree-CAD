@@ -49,6 +49,17 @@ internal static partial class PhotoMarkerAcceptance
             _ = new WindowInteropHelper(studio).EnsureHandle();
             studio.LoadDocument(new TekstilCAD.Core.ProjectDocument());
             Layout(studio, 1440, 900);
+            if (Environment.GetEnvironmentVariable("SARTORIA_TEST_EDITED_CAD_ONLY") == "1")
+            {
+                Click(Find<Button>(studio, "PhotoMarkerEntry"));
+                window = studio.CurrentPhotoMarker ?? throw new InvalidOperationException("Pastal ekranı açılmadı.");
+                _ = new WindowInteropHelper(window).EnsureHandle();
+                Layout(window, 1200, 800);
+                CheckEditedCadReturn(studio, window, photo!, directory);
+                checks.Add("edited-saved-cad-blocks-original-marker");
+                report["ok"] = true;
+                return 0;
+            }
             if (Environment.GetEnvironmentVariable("SARTORIA_TEST_CIRCLE_ONLY") == "1")
             {
                 Click(Find<Button>(studio, "PhotoMarkerEntry"));
@@ -289,7 +300,7 @@ internal static partial class PhotoMarkerAcceptance
                 checks.Add($"ctrl-s-protects-review-{size}");
                 Require(!markerClosed && studio.CurrentPhotoMarker == window && !studio.IsVisible && !window.IsVisible,
                     "Doğrulamada CAD ve fotoğraf pencereleri gizli kalmalı.");
-                // Return through the real studio entry after editing the review copy.
+                // Merely opening the editable copy must preserve the result.
                 var openedDocument = studio.Document;
                 Click(Find<Button>(studio, "PhotoMarkerEntry"));
                 window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
@@ -899,6 +910,8 @@ internal static partial class PhotoMarkerAcceptance
                 RegisteredPhoneAcceptance.Check(window, directory, output, checks);
                 RegisteredPhotoDefaultsAcceptance.Check(window, Path.GetFullPath(photo!), checks);
             }
+            CheckEditedCadReturn(studio, window, photo!, directory);
+            checks.Add("edited-saved-cad-blocks-original-marker");
             report["ok"] = true;
         }
         catch (Exception error)
