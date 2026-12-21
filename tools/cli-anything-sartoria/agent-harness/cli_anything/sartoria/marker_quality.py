@@ -604,6 +604,15 @@ def _series_geometry(pattern, review, document, size):
     _check(len(cad) == len(by_id) and len(rows) == len(pieces) > 0 and
            sorted(r["sourceIndex"] for r in rows) == list(range(len(pieces))) and
            len({p["id"] for p in pieces}) == len(pieces), "Seride parça kimliği yineleniyor veya eksik.")
+    listed = Counter(key for r in rows for key in (r["tcadId"], *r["helperIds"]))
+    _check(Counter(p["Id"] for p in cad) == listed,
+           f"EUR {size} CAD dosyasında kayıt dışı, eksik veya yinelenen yol var.")
+    if pattern["kind"] == "duzetek":
+        from .review import _project
+        # Rebuild the expected IDs and mark records from the bound pattern.
+        # Listing an extra CAD path in the review must not make it legitimate.
+        _, expected_rows = _project(pattern, review["sha256"]["json"])
+        _check(rows == expected_rows, f"EUR {size} etek CAD işaret kaydı kaynak kalıpla farklı.")
     geometry = {"net":{}, "cut":{}}
     for row in rows:
         piece = pieces[row["sourceIndex"]]
