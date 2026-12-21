@@ -13,10 +13,10 @@ namespace TekstilCAD.Tests;
 public class CommandCatalogueCoverageTests
 {
     /// <summary>
-    /// The number of classic main-window buttons: 8 header notice buttons (field declarations) and 60 constructor buttons.
+    /// The 8 header notice buttons (field declarations), 60 original constructor buttons and the photo workshop entry.
     /// Change it only together with the catalogue: add or remove the entry (or HeaderButtons item) for the button you added or removed.
     /// </summary>
-    private const int ExpectedButtonCount = 68;
+    private const int ExpectedButtonCount = 69;
 
     private static readonly string[] CompactFullNames =
     [
@@ -61,7 +61,8 @@ public class CommandCatalogueCoverageTests
     private static ClassicButtonScanner.Extraction ScanWindow(out string text)
     {
         text = LoadMainWindowSource();
-        var extraction = ClassicButtonScanner.Scan(text, LoadCommandsSource());
+        var photoPath = Path.Combine(FindRepoRoot(), "src", "TekstilCAD.Desktop", "MainWindow.PhotoMarker.cs");
+        var extraction = ClassicButtonScanner.Scan(text, LoadCommandsSource(), File.ReadAllText(photoPath, Encoding.UTF8));
         Assert.True(extraction.Problems.Count == 0,
             "The button extractor could not read MainWindow.cs cleanly (a refactor may have hidden buttons from the catalogue check; "
             + "fix the window code or extend ClassicButtonScanner):\n" + string.Join("\n", extraction.Problems));
@@ -75,9 +76,13 @@ public class CommandCatalogueCoverageTests
     // ------------------------------------------------------------------ tests
 
     [Fact]
-    public void ExtractedButtonCount_Is68()
+    public void ExtractedButtonCount_Is69_IncludingPhotoMarkerHeader()
     {
         var buttons = ScanWindow(out _).Buttons;
+        var photo = Assert.Single(buttons, b => b.Label == "Fotoğraftan pastal");
+        Assert.Equal("BuildPhotoMarkerEntry", photo.Origin);
+        Assert.Single(CommandCatalogue.HeaderButtons, h => h.ClassicButtonLabel == photo.Label);
+        Assert.Equal(68, buttons.Count(b => b.Origin != "BuildPhotoMarkerEntry"));
         Assert.True(buttons.Count == ExpectedButtonCount,
             $"MainWindow.cs yields {buttons.Count} classic buttons, the catalogue was written for {ExpectedButtonCount}. "
             + "If a button was added or removed on purpose, add or remove its entry in CommandCatalogueData (or its HeaderButtons item) "
@@ -241,6 +246,13 @@ public class CommandCatalogueCoverageTests
         Assert.Equal(2, twice.Buttons.Count(b => b.Label == "X"));
         Assert.Single(twice.Problems);
         Assert.Single(ClassicButtonScanner.Scan("class W { void M() { AddButton(a, \"X\", F); } }").Problems, p => p.Contains("constructor"));
+
+        const string withPhoto = "class W { internal MainWindow(DocumentSession? sessionForVerification) { actions.Children.Add(BuildPhotoMarkerEntry()); } }";
+        const string factory = "private Button BuildPhotoMarkerEntry() { Button b = new() { Name = \"PhotoMarkerEntry\", Content = \"Photo fixture\" }; return b; }";
+        var photo = ClassicButtonScanner.Scan(withPhoto, photoText: factory);
+        Assert.Empty(photo.Problems);
+        Assert.Equal("Photo fixture", Assert.Single(photo.Buttons).Label);
+        Assert.Single(ClassicButtonScanner.Scan(withPhoto).Problems);
     }
 
     // ---------------------------------------------------------------- scanner
@@ -254,6 +266,7 @@ public class CommandCatalogueCoverageTests
     /// plus <c>CompactLabel(AddButton(panel, "full", ...), "short")</c> pairs.
     /// (6) <c>AddOrthogonalButton(panel, OrthogonalOps.Member)</c>, whose label is read from the OrthogonalOps table in MainWindow.Commands.cs;
     /// any other <c>Add...Button(</c> helper is reported as a problem.
+    /// (7) The <c>BuildPhotoMarkerEntry()</c> child, whose label is read from MainWindow.PhotoMarker.cs.
     /// LIMITS: it is a lexer-assisted text scan, not a C# parser. Comments, strings, verbatim strings and char literals are
     /// skipped when matching braces and parentheses, but interpolated strings are treated as plain strings (a nested quote inside
     /// <c>{...}</c> would confuse it), raw string literals (<c>"""</c>) and constants or concatenations as labels are not understood
@@ -296,7 +309,7 @@ public class CommandCatalogueCoverageTests
             return m.Success ? m.Groups[1].Value : null;
         }
 
-        public static Extraction Scan(string text, string? commandsText = null)
+        public static Extraction Scan(string text, string? commandsText = null, string? photoText = null)
         {
             var buttons = new List<Found>();
             var problems = new List<string>();
@@ -339,6 +352,16 @@ public class CommandCatalogueCoverageTests
             }
             foreach (Match m in OtherHelper.Matches(body))
                 P(m.Index, $"{m.Groups[1].Value}(...) is a button helper the scanner does not know");
+
+            foreach (Match m in Regex.Matches(body, @"\b\w+\.Children\.Add\(\s*BuildPhotoMarkerEntry\(\s*\)\s*\)"))
+            {
+                var source = Mask(photoText ?? "");
+                var init = Regex.Match(source, @"\bButton\s+BuildPhotoMarkerEntry\(\s*\)\s*\{\s*Button\s+\w+\s*=\s*new\(\s*\)\s*\{\s*Name\s*=\s*""PhotoMarkerEntry""\s*,\s*Content\s*=\s*");
+                var i = init.Index + init.Length;
+                if (init.Success && ParseLiteral(source, ref i, out var label))
+                    buttons.Add(new(label, "BuildPhotoMarkerEntry", Line(m.Index)));
+                else P(m.Index, "Cannot read the PhotoMarkerEntry label from MainWindow.PhotoMarker.cs");
+            }
 
             foreach (Match m in NewButton.Matches(body))
             {

@@ -18,6 +18,7 @@ public sealed class CommandCatalogueTests
     /// <summary>Strings the headless verification looks up by content or automation name (map-verification-constraints 2.1-2.3).</summary>
     private static readonly string[] ReservedStrings =
     [
+        "Fotoğraftan pastal",
         "Kalıp isteği hazırla…", "Hakkında", "Kaydet", "Açık çizgiyi bitir", "Parça bilgileri…", "Parçayı sil",
         "90° sola", "90° sağa", "180° döndür", "Aynala", "Yatay aynala",
         "Koordinat gir…", "A4 PDF çıkar…", "Seçiliyi göster", "Poliline dönüştür…", "Güvenli kopya…", "Parçayı çoğalt…",
@@ -211,11 +212,14 @@ public sealed class CommandCatalogueTests
     }
 
     [Fact]
-    public void EntriesPlusHeaderList_AccountForAll68ClassicButtons()
+    public void EntriesPlusHeaderList_AccountForAll69ClassicButtons()
     {
-        // FINAL_SPEC g.3: header 9 + command strip 18 + rail 18 + inspector 19 + canvas 4.
+        // FINAL_SPEC g.3 plus the photo workshop entry in the header.
+        const string photo = "Fotoğraftan pastal";
+        Assert.Single(CommandCatalogue.HeaderButtons, h => h.ClassicButtonLabel == photo);
+        Assert.DoesNotContain(All, e => e.ClassicButtonLabel == photo);
         var covered = All.Count(e => e.ClassicButtonLabel is not null) + CommandCatalogue.HeaderButtons.Length;
-        Assert.Equal(68, covered);
+        Assert.Equal(69, covered);
     }
 
     [Fact]

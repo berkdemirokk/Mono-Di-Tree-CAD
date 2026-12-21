@@ -38,6 +38,14 @@ internal static partial class SimpleViewVerification
     {
         var buttons = Logical<Button>((FrameworkElement)fresh.Content).ToList();
         var problems = new List<string>();
+        const string photoLabel = "Fotoğraftan pastal";
+        var photo = buttons.Where(b => b.Name == "PhotoMarkerEntry" || b.Content as string == photoLabel ||
+                                      AutomationProperties.GetName(b) == photoLabel).ToArray();
+        if (photo.Length != 1 || photo[0].Name != "PhotoMarkerEntry" || photo[0].Content as string != photoLabel ||
+            AutomationProperties.GetName(photo[0]) != photoLabel)
+            problems.Add("Expected one PhotoMarkerEntry with visible and accessible label " + photoLabel);
+        if (CommandCatalogue.HeaderButtons.Count(h => h.ClassicButtonLabel == photoLabel) != 1)
+            problems.Add("Expected one header entry for " + photoLabel);
         foreach (var button in buttons)
         {
             var candidates = new[] { button.Content as string, AutomationProperties.GetName(button) }.Where(c => !string.IsNullOrEmpty(c)).ToHashSet(StringComparer.Ordinal);
@@ -52,9 +60,10 @@ internal static partial class SimpleViewVerification
         }
         foreach (var entry in CommandCatalogue.Entries.Where(e => e.Kind == CommandCatalogueKind.Detailed))
             if (fresh.FindClassicControls(entry.DetailedControl, entry.ClassicButtonLabel).Count == 0) problems.Add($"entry {entry.Id}: control '{entry.DetailedControl}' not found");
-        Check(buttons.Count == 68 && problems.Count == 0,
-            "Every classic button appears in exactly one All tools entry or in the header list (68 buttons)"
-            + (buttons.Count == 68 && problems.Count == 0 ? "" : $" [{buttons.Count} buttons; {string.Join("; ", problems.Take(8))}]"), checks);
+        bool covered = buttons.Count == 69 && problems.Count == 0;
+        Check(covered,
+            "Every classic button appears in exactly one All tools entry or in the header list (69 buttons including Fotoğraftan pastal)"
+            + (covered ? "" : $" [{buttons.Count} buttons; {string.Join("; ", problems.Take(8))}]"), checks);
     });
 
     // An entry raises the click of the real button and nothing else runs; a disabled real button blocks it.
