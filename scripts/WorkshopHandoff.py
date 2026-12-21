@@ -154,7 +154,22 @@ def build(args, output):
     registered = registered_models(output, photos) if args.include_registered else ""
     write_index(output, archive, photos, kit["commit"], totals, panels, rows, registered)
 
+def package_apple_sources(output):
+    repo = Path(__file__).resolve().parents[1]
+    pending = subprocess.check_output(["git", "status", "--porcelain", "--", "Apple"], cwd=repo)
+    need(not pending.strip(), "iPhone kaynağı paketlenmeden önce değişiklikleri commit edin.")
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, cwd=repo).strip()
+    path = output / "iPhone-kaynak.zip"
+    subprocess.run(["git", "archive", "--format=zip", f"--output={path}", commit, "Apple"], check=True, cwd=repo)
+    with ZipFile(path) as source:
+        catalog_hash = digest(source.read("Apple/TekstilCADViewer/RegisteredMarkers.json"))
+    receipt = {"sourceCommit": commit, "archiveSha256": digest(path.read_bytes()),
+               "catalogSha256": catalog_hash, "xcodeBuilt": False, "deviceTested": False}
+    (output / "apple-kaynak.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf8")
+
+
 def registered_models(output, photos):
+    package_apple_sources(output)
     capture = json.loads((photos / "accept.json").read_text(encoding="utf-8-sig"))
     need(capture["ok"] and not capture["productionApproved"], "Windows model kabulü eksik.")
     cards = []
@@ -191,7 +206,7 @@ def registered_models(output, photos):
                          f'{job["quantity"]} kesim parçası · {len(job["layouts"])} pafta</p>'
                          f'<p class="links">{" ".join(links)}</p></section>')
     return ('<h2>Kayıtlı modeller</h2><p><a href="Kayitli-modeller.zip">Dört modelin dosyaları</a>. iPhone’da arşivi Dosyalar ile açın ve model klasöründeki telefon.pdf dosyasına dokunun.</p>'
-            + "".join(cards))
+            + "".join(cards) + '<p><a href="iPhone-kaynak.zip">SwiftUI uygulama kaynağı</a> · <a href="apple-kaynak.json">Kaynak sürümü</a></p>')
 
 
 def verify_installer(archive, commit):
