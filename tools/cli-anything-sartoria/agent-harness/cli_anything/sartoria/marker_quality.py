@@ -56,6 +56,7 @@ def _station(path, point):
 def _tolerance(pattern, name):
     rows = [c for c in pattern["checks"] if c["name"] == name]
     _need(len(rows) == 1, f"{name} kabul ölçütü eksik.")
+    _need(rows[0].get("tolerance") is not None, f"{name} kabul toleransı eksik.")
     tol = rows[0]["tolerance"]
     _check(math.isfinite(tol) and tol >= 0, f"{name} toleransı geçersiz.")
     return tol

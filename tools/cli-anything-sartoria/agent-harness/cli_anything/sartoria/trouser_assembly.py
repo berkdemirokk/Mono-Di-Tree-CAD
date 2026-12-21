@@ -62,12 +62,14 @@ def _zipper(pattern, piece):
     return station
 
 
-def _band_notch(pattern, band, edge, label, path):
+def _band_notch(pattern, band, edge, label, path, waist_station):
     notch = _one(band["notches"], id=label, edge=edge)
     prefix = f"M03 {label} {edge} "
     net = complex(*notch["netXY"])
     station = _station(path, notch["netXY"])
     _close(pattern, prefix+"NET", station-notch["netStationMm"])
+    expected_net = complex(waist_station, path[0][1])
+    _close(pattern, prefix+"NET", abs(net-expected_net))
     ring = band["cut"][:-1]
     tip = complex(*notch["tip"])
     indices = [i for i,v in enumerate(ring) if abs(complex(*v)-tip) <= 1e-6]
@@ -81,6 +83,9 @@ def _band_notch(pattern, band, edge, label, path):
     expected = net - 1j*tangent*sa
     _close(pattern, prefix+"V ekseni", abs(expected-complex(*notch["center"])))
     _close(pattern, prefix+"V ağzı", max(abs(left-(expected-1.25*tangent)), abs(right-(expected+1.25*tangent))))
+    depth = _one(pattern["checks"], name=prefix+"V boyu")
+    _need(depth.get("target") is not None, "V boyu hedefi eksik.")
+    _close(pattern, prefix+"V boyu", abs(tip-mouth)-depth["target"])
     _close(pattern, prefix+"pay yönü", abs(tip-(expected+3.2j*tangent)))
     return station, (net, mouth, tip)
 
@@ -111,10 +116,12 @@ def measure(pattern, pieces):
     start_label = "SOL-ARKA-YAN"
     previous = dict.fromkeys(paths, 0.)
     stations = [0.]
+    waist_station = 0.
     for label, span, code in zip(expected_stops, (back,back,front,front), ("M02","M02","M01","M01")):
+        waist_station += span
         features = {}
         for edge, path in paths.items():
-            s, features[edge] = _band_notch(pattern, band, edge, label, path)
+            s, features[edge] = _band_notch(pattern, band, edge, label, path, waist_station)
             s = s if edge == "attachOuter" else lengths[edge]-s
             actual_span = s-previous[edge]
             reference = f"Kemer {edge} · {start_label} → {label}"
@@ -137,13 +144,21 @@ def measure(pattern, pieces):
     _close(pattern, "Kemer kapama kaydı", overlap-25)
     closure_line = _marked_line(band, "ON-SOL-UZANTI", "closure-axis")
     _close(pattern, "Kemer kapama çizgisi", max(abs(p.real-waist) for p in closure_line))
+    # These nominal endpoints are serialized by pantolon.band_piece. This is
+    # source identity to rounding precision, separate from physical tolerances.
+    fold_width = abs(axis[0]-complex(*outer[0]))
+    _check(max(abs(p.imag-y) for p,y in zip(closure_line,(4,2*fold_width-4))) <= 1e-5,
+           "Kemer kapama aktarım çizgisinin uçları farklı.")
     hook = _marked_line(band, "KOPCA-KANCA", "hook")
     eye = _marked_line(band, "KOPCA-GOZ", "eye")
     _close(pattern, "Kemer kopça konumu", max(abs(a-reflect(*axis,b)-waist) for a,b in zip(hook,eye)))
-    for line, target, field in ((eye,overlap/2,"eyePositionMm"),(hook,waist+overlap/2,"hookPositionMm")):
+    for line, target, y, field in ((eye, overlap/2, 18, "eyePositionMm"),
+                                   (hook, waist+overlap/2, 2*fold_width-18, "hookPositionMm")):
+        _check(max(abs(p-complex(target+dx,y)) for p,dx in zip(line,(-2,2))) <= 1e-5,
+               "Kopça aktarım çizgisinin kaynaktaki yeri veya boyu değişmiş.")
         _close(pattern, "Kemer kopça konumu", (sum(line)/2).real-target)
         _close(pattern, "Kemer kopça konumu", closure[field]-target)
     return dict(quarterRoles=["back","back","front","front"], bandStationsMm=stations,
                 foldedNotchPairs=4, pairedWaistSpans=8, overlapMm=overlap,
-                foldWidthMm=abs(axis[0]-complex(*outer[0])), zipBelowWaistMm=zip_stations[0],
+                foldWidthMm=fold_width, zipBelowWaistMm=zip_stations[0],
                 physicalFitVerified=False)
