@@ -91,6 +91,15 @@ static object Inspect(string path, string? unit)
         warnings, metadataPieces = project.Pieces.Count(p => p.Metadata != null), curvePieces,
         gradingRules = project.GradingRules.Count, hasNesting = project.NestingSnapshot != null,
         importedBlockDefinitions = dxf?.ImportedBlockDefinitions, skippedInserts = dxf?.SkippedInsertEntities,
+        skippedGeometry = dxf?.SkippedSourceRecords is { } skipped
+            ? new { truncated = skipped.Truncated,
+                kinds = skipped.Records.GroupBy(r => r.EntityType).ToDictionary(g => g.Key, g => g.Count()) }
+            : null,
+        sourceGeometry = dxf?.SourceGeometry is { } geometry
+            ? new { truncated = geometry.Truncated,
+                entities = geometry.Records.Where(r => r.Section == "ENTITIES")
+                    .GroupBy(r => r.EntityType).ToDictionary(g => g.Key, g => g.Count()) }
+            : null,
         pieces = project.Pieces.Select((p, i) =>
         {
             var source = sources?.GetValueOrDefault(p.Id);

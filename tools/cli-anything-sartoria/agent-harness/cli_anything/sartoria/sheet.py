@@ -18,6 +18,25 @@ def fold_cut_span(p,e):
         dx,dy=q[0]-x,q[1]-y
         return dx*a+dy*b if abs(dy*a-dx*b)<1e-6 else None
     require(all(pos(q) is not None for q in e['points']),msg)
+    # Walk both possible orientations of the closed NET contour. The endpoints
+    # alone cannot rule out an intervening dart, reversal or step away from fold.
+    net = p['net'][:-1]
+    start = e['points'][0]
+    end = e['points'][-1]
+    require(net.count(start)==1 and net.count(end)==1,msg)
+    first = net.index(start)
+    def straight(step):
+        last = 0.0
+        for i in range(1,len(net)):
+            q = net[(first+step*i) % len(net)]
+            distance = pos(q)
+            if distance is None or distance<=last or distance>length+1e-6:
+                return False
+            if q==end:
+                return True
+            last = distance
+        return False
+    require(straight(1) or straight(-1),msg)
     t=[pos(q) for q in p['cut']]
     seg=sorted((min(i,j),max(i,j)) for i,j in zip(t,t[1:]+t[:1])
                if i is not None and j is not None and abs(i-j)>1e-8)

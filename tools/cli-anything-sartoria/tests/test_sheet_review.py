@@ -164,6 +164,33 @@ class SheetReviewTests(unittest.TestCase):
         self.bind()
         self.refuse_both()
 
+    def test_skipped_curved_cut_cannot_be_counted_as_a_complete_sheet(self):
+        # This valid extra contour is skipped by the ordinary linear DXF reader.
+        # Every path the reader kept still agrees with the sheet.
+        text = self.dxf.read_text("ascii")
+        end = "0\nENDSEC\n0\nEOF\n"
+        self.assertTrue(text.endswith(end))
+        extra = ("0\nLWPOLYLINE\n8\nCUT\n90\n3\n70\n1\n"
+                 "10\n150\n20\n0\n42\n0.5\n10\n180\n20\n0\n10\n165\n20\n-40\n")
+        self.dxf.write_text(text[:-len(end)] + extra + end, encoding="ascii")
+        self.bind()
+        self.refuse_both()
+
+    def test_fold_endpoints_do_not_prove_a_continuous_zero_allowance_net_edge(self):
+        # The CUT and FOLD lines stay at x=0. Both JSON and DXF agree that the
+        # NET takes a 12 mm detour between the otherwise correct fold endpoints.
+        self.sheet["pieces"][0]["net"].insert(-1, [12, 50])
+        lines = self.dxf.read_text("ascii").splitlines()
+        layer = lines.index("NET")
+        self.assertEqual(lines[layer+1:layer+5], ["90", "4", "70", "1"])
+        lines[layer+2] = "5"
+        end = layer + 5 + 4 * 4
+        self.assertEqual(lines[end:end+2], ["0", "LWPOLYLINE"])
+        lines[end:end] = ["10", "12", "20", "-50"]
+        self.dxf.write_text("\n".join(lines) + "\n", encoding="ascii")
+        self.bind()
+        self.refuse_both()
+
 
 if __name__ == "__main__":
     unittest.main()

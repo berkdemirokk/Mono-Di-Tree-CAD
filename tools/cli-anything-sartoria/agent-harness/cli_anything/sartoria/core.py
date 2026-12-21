@@ -134,6 +134,17 @@ def match(pattern, dxf):
     _check(qty==totals["units"] and sorted(folds)==sorted(totals["foldPieces"]) and n==totals["notches"],
            "Kesim, kat veya çıt toplamı kaynakla uyuşmuyor.")
     observed = inspect(drawing,coordinates=True)
+    # The paired sheet writer emits model-space LWPOLYLINEs and optional TEXT.
+    # Compare the source inventory too, before relying on the imported paths.
+    skips = observed["skippedGeometry"]
+    geometry = observed["sourceGeometry"]
+    _check(observed["skippedInserts"] is False and observed["importedBlockDefinitions"] is False
+           and skips and not skips["truncated"] and set(skips["kinds"]) <= {"TEXT"}
+           and geometry and not geometry["truncated"]
+           and geometry["entities"] == {"LWPOLYLINE":observed["pathCount"]}
+           and all(p["sourceSection"]=="ENTITIES" and p["entityType"]=="LWPOLYLINE"
+                   for p in observed["pieces"]),
+           "DXF içinde atlanan veya tam olarak doğrulanamayan geometri var.")
     run_key = pat.with_name("kayit.json")
     binding = "no_manifest"
     record_digest = None
