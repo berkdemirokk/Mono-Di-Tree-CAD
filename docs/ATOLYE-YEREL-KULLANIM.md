@@ -25,6 +25,12 @@ Birden çok beden seçildiğinde her beden kendi satırından çizilir. Çıktı
 
 **13 kontrol** penceresi seçilen bedenin bulgularını açar. Kanıt eksikse veya kontrol yapılmadıysa fiziksel üretime geçmeyin. Otomatik etek ve pantolon yolu esnemeyen dokuma numunesi içindir. Malzemenin uzaması ve geri toplaması ölçülmedi. “Ana kumaş” ile “Pantolonluk dokuma” ayrı kaynak tanımlarıdır. Aynı kumaş olduklarını varsaymayın. Sol fermuarın yerini kumaş yüzü belirlendikten sonra işaretleyin.
 
+## Kloş etekte açı ve kumaş katı
+
+Düz serilmiş kloş etek fotoğrafını seçip kemer dahil bitmiş boyu girin. Her bedenin önizlemesinde fotoğraftan önerilen açı dereceyle görünür. Örneğin 2005 fotoğrafında 680 mm boy ve 1500 mm ende EUR 36 ve 38 için öneri 142° çıkar. Derece, modelin toplam kloş açısıdır. Bel ölçüsünü uygulama her beden için kendi tablosundan alır.
+
+Bir takımda ön etek bir kez kumaş katına, arka eteğin iki ayna parçası ve bir kemer açık ene yerleşir. İki paftayı **Paftayı CAD’de aç** ile ayrı inceleyebilirsiniz. İlk kâğıt numunede yan boy ve etek yayını karşılaştırın. Kloşun basende nasıl döküldüğünü kumaş provasında kontrol edin.
+
 ## Dantelli bluzun pastalı
 
 Arşivdeki özgün kırmızı bluz fotoğrafını seçin. Beden alanında EUR 36, omuzdan bitmiş boy alanında 700 mm görünür. Uygulama önceki ek bedenleri temizler. Kullanılabilir kumaş enini ve takım sayısını girdikten sonra **Pastal hazırla** düğmesine basın.
