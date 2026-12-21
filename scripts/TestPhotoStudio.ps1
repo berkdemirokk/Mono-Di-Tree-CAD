@@ -18,6 +18,44 @@ function Read-StudioJson([string]$Path) {
     Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
 }
 
+function Assert-StudioQuality($Quality, [bool]$IsSeries, [string]$Folder) {
+    # These are the independent results expected for the packaged trouser fixture.
+    # A review with missing records, a failed check, or invented physical approval must not pass.
+    $sizeStatus = if ($IsSeries) { 'blocked' } else { 'not_run' }
+    $expected = [ordered]@{
+        design='blocked'; body='pass'; 'fabric-ease'='pass'; closure='blocked'
+        'seams-notches'='blocked'; fold='pass'; allowance='blocked'; 'all-sizes'=$sizeStatus
+        inventory='pass'; labels='pass'; export='pass'; plotter='blocked'; fit='not_run'
+    }
+    Assert-StudioEvidence ($Quality.schema -eq 1 -and $Quality.productionApproved -is [bool] -and
+        -not $Quality.productionApproved -and $Quality.checks -is [array] -and $Quality.checks.Count -eq 13) "Invalid quality report in $Folder"
+    foreach ($id in $expected.Keys) {
+        $rows = @($Quality.checks | Where-Object { $_.id -ceq $id })
+        Assert-StudioEvidence ($rows.Count -eq 1) "Missing or duplicate quality check $id in $Folder"
+        $row = $rows[0]
+        Assert-StudioEvidence ($row.status -is [string] -and $row.status -ceq $expected[$id] -and $row.evidence -is [pscustomobject] -and
+            -not [string]::IsNullOrWhiteSpace($row.name) -and -not [string]::IsNullOrWhiteSpace($row.message)) "Invalid quality result $id in $Folder"
+        if ($IsSeries -and $id -ceq 'all-sizes') {
+            Assert-StudioEvidence (($row.evidence.seriesSizes -join ',') -ceq '36,38' -and
+                $row.evidence.independentRows -eq 2 -and $row.evidence.uniqueGeometry -eq 2) "Missing independent size evidence in $Folder"
+        }
+    }
+    foreach ($state in 'pass','blocked','failed','not_run') {
+        $actual = @($Quality.checks | Where-Object { $_.status -ceq $state }).Count
+        $reported = $Quality.counts.$state
+        Assert-StudioEvidence (($reported -is [int] -or $reported -is [long]) -and $reported -eq $actual) "Incorrect $state count in $Folder"
+    }
+}
+
+function Get-StudioPreviewHash([string]$Path, [string]$Expected) {
+    $image = Get-Item -LiteralPath $Path
+    Assert-StudioEvidence ($image -is [IO.FileInfo] -and $image.Length -gt 0 -and
+        -not ($image.Attributes -band [IO.FileAttributes]::ReparsePoint)) "Invalid preview file $Path"
+    $hash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+    Assert-StudioEvidence ($Expected -match '^[0-9a-f]{64}$' -and $hash -eq $Expected) "Preview digest mismatch for $Path"
+    return $hash
+}
+
 $root = Split-Path -Path $PSScriptRoot -Parent
 $work = [IO.Path]::GetFullPath((Join-Path $root 'work'))
 $install = (Get-Item -LiteralPath $StudioFolder).FullName
@@ -72,21 +110,31 @@ $result = Read-StudioJson $report
 if ($exitCode -ne 0 -or $result.ok -ne $true -or $result.productionApproved -ne $false) {
     throw "Packaged verification failed. Inspect $report"
 }
-foreach ($check in @(
+$required = @(
     'project-directory-local-fallback', 'replaced-series-review-blocked-originals-restored',
     'reenter-marker-after-cad-36', 'reenter-series-after-cad-38', 'reenter-series-after-cad-36',
     'packaged-photo-default-startup', 'studio-photo-marker-entry', 'photo-size-length-width-sets',
+    'photo-zoom-control-wheel-escape', 'photo-ctrl-enter-reopens-selected-page', 'photo-layout-pages-and-overview',
     'mobile-proof-and-full-scale-labels-in-both-themes', 'new-job-preview-export-actions',
     'cancel-tcad-preserves-document-and-marker-36', 'ctrl-s-protects-review-36',
     'open-generated-tcad-in-studio', 'changed-input-clears-result', 'empty-length-not-reused',
+    'phone-request-reject-sha256', 'phone-request-reject-sets', 'phone-request-reject-numeric-string',
+    'phone-request-reject-command', 'phone-request-reject-path', 'phone-request-reject-marker',
+    'phone-request-retries-locked-copy-cleanup', 'phone-request-replaced-jpeg-no-output',
+    'phone-request-fills-fields-without-generating',
     'cancel-tcad-preserves-document-and-marker-38', 'ctrl-s-protects-review-38',
+    'ctrl-s-protects-review-36', # EUR 36 must also protect the second review opened from the series.
     'series-select-preview-and-open-each-size', 'series-invalid-extra-no-output',
     'missing-photo-no-stale-actions', 'failed-job-no-stale-actions'
-)) {
-    Assert-StudioEvidence ($result.checks -ccontains $check) "Missing verification step $check"
-}
+)
 if ($ReferencePhoto) {
-    Assert-StudioEvidence ($result.checks -ccontains 'registered-blouse-opens-editable-cut-and-net') 'Missing registered blouse verification.'
+    $required += 'registered-blouse-opens-editable-cut-and-net'
+}
+Assert-StudioEvidence ($result.checks -is [array] -and $result.checks.Count -eq $required.Count) "Expected $($required.Count) packaged verification steps"
+foreach ($check in $required) {
+    $expected = @($required | Where-Object { $_ -ceq $check }).Count
+    $found = @($result.checks | Where-Object { $_ -ceq $check }).Count
+    Assert-StudioEvidence ($found -eq $expected) "Expected $expected occurrence(s) of verification step $check, found $found"
 }
 $fields = $result.resultFields
 Assert-StudioEvidence ($fields.photo -eq $fixture -and $fields.size -eq '36' -and $fields.lengthMm -eq '1080' -and
@@ -94,6 +142,10 @@ Assert-StudioEvidence ($fields.photo -eq $fixture -and $fields.size -eq '36' -an
 foreach ($name in 'emptyScreenshot','screenshot','darkScreenshot','compactScreenshot','seriesScreenshot','errorScreenshot') {
     $image = Get-Item -LiteralPath $result.$name
     Assert-StudioEvidence ($image.DirectoryName -eq $target -and $image.Extension -eq '.png' -and $image.Length -gt 0) "Invalid $name"
+}
+foreach ($name in 'page-01.png','page-02.png','page-zoom.png') {
+    $image = Get-Item -LiteralPath (Join-Path $target $name)
+    Assert-StudioEvidence ($image -is [IO.FileInfo] -and $image.Length -gt 0) "Missing page verification screenshot $name"
 }
 foreach ($folder in $result.folder, $result.seriesFolder) {
     Assert-StudioEvidence ((Get-Item -LiteralPath $folder).Parent.FullName -eq $jobs) 'Job not in isolated output directory.'
@@ -108,9 +160,20 @@ foreach ($job in @(
 )) {
     $marker = Read-StudioJson (Join-Path $job.path 'marker.json')
     Assert-StudioEvidence ($marker.photoSha256 -eq $photoHash -and $marker.status -ceq 'paper_review' -and
+        $marker.model -ceq 'olcupantolon' -and $marker.lengthMm -eq 1080 -and $marker.widthMm -eq 1500 -and $marker.sets -eq 1 -and
         $marker.size -eq $job.size -and $marker.templates -eq 3 -and $marker.quantity -eq 5 -and
         $marker.productionApproved -eq $false -and $marker.deviceSent -eq $false -and $marker.physicalFit -eq $false -and
         $job.ids.Count -eq 17) "Unexpected marker or CAD inventory in $($job.path)"
+    Assert-StudioQuality $marker.quality ($job.path -ne $result.folder) $job.path
+    Assert-StudioEvidence ($marker.layouts -is [array] -and $marker.layouts.Count -eq 2 -and
+        $marker.layouts[0].material -ne $marker.layouts[1].material) "Expected two material layouts in $($job.path)"
+    $previews = @(Get-StudioPreviewHash (Join-Path $job.path 'pastal.png') $marker.previewSha256)
+    for ($i = 0; $i -lt $marker.layouts.Count; $i++) {
+        $path = Join-Path $job.path ('pafta-{0:00}.png' -f ($i + 1))
+        $digest = Get-StudioPreviewHash $path ($marker.layouts[$i].previewSha256)
+        Assert-StudioEvidence ($previews -notcontains $digest) "Reused page image $path"
+        $previews += $digest
+    }
     $mobileHash = (Get-FileHash -LiteralPath (Join-Path $job.path 'telefon.pdf') -Algorithm SHA256).Hash
     Assert-StudioEvidence ($mobileHash -eq $marker.mobileSha256 -and $mobileHash -eq $job.mobile) "Mobile proof mismatch in $($job.path)"
 }
