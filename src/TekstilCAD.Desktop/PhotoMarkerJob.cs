@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -288,6 +289,48 @@ internal sealed class PhotoMarkerJob
         return result;
     }
 
+    internal const long MaxPhotoBytes = 36L * 1024 * 1024;
+
+    internal static async Task<(string Digest, byte[] Png)> PreviewPhotoAsync(string file, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        try
+        {
+            // Bind the preview to the exact original bytes. Keep the file read-locked
+            // until the engine has finished, then recheck it on every job launch.
+            using var source = File.OpenRead(file);
+            if (source.Length is < 1 or > MaxPhotoBytes)
+                throw new InvalidDataException("Fotoğraf boş veya 36 MB sınırını aşıyor.");
+            string digest = Convert.ToHexStringLower(await SHA256.HashDataAsync(source, timeout.Token).ConfigureAwait(false));
+            var data = await InvokeEngineAsync("photo-preview", [file], timeout.Token).ConfigureAwait(false);
+            int width = data.GetProperty("widthPx").GetInt32(), height = data.GetProperty("heightPx").GetInt32();
+            if (width < 64 || height < 64 || (long)width * height > 32_000_000 ||
+                !string.Equals(data.GetProperty("sourceSha256").GetString(), digest, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Önizleme özgün fotoğrafla eşleşmedi.");
+            byte[] png = data.GetProperty("previewPngBase64").GetBytesFromBase64();
+            if (png.Length is < 33 or > 4 * 1024 * 1024 ||
+                !png.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ||
+                !png.AsSpan(12, 4).SequenceEqual("IHDR"u8))
+                throw new InvalidDataException("Fotoğraf önizlemesi geçersiz.");
+            int w = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16));
+            int h = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20));
+            int longest = Math.Max(width, height);
+            if (w < 1 || h < 1 || Math.Max(w, h) != Math.Min(850, longest) ||
+                (longest <= 850 ? (w != width || h != height) : Math.Abs((long)w * height - (long)h * width) > longest))
+                throw new InvalidDataException("Fotoğraf önizlemesinin ölçüleri uyuşmuyor.");
+            return (digest, png);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            throw new TimeoutException("Fotoğraf önizlemesi zamanında hazırlanamadı.");
+        }
+        catch (Win32Exception ex)
+        {
+            throw new IOException("Yerel fotoğraf motoru başlatılamadı. Kurulumu kontrol edin.", ex);
+        }
+    }
+
     private static async Task<JsonElement> InvokeEngineAsync(string command,
         IReadOnlyList<string> arguments, CancellationToken token)
     {
@@ -323,8 +366,15 @@ internal sealed class PhotoMarkerJob
         }
         catch (OperationCanceledException)
         {
-            try { process.Kill(entireProcessTree: true); }
+            try
+            {
+                process.Kill(entireProcessTree: true);
+                // The phone input may be removed immediately after this task ends.
+                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+            }
             catch (InvalidOperationException) { } // Already exited.
+            catch (TimeoutException) { }
+            catch (Win32Exception) { }
             throw;
         }
         string text = await output.ConfigureAwait(false);

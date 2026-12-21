@@ -56,8 +56,19 @@ public partial class PhotoMarkerWindow : Window
                     ?.ToString(CultureInfo.InvariantCulture) ?? "";
             InvalidateResult();
         };
-        PhotoPath.TextChanged += (_, _) => UpdatePhoto();
-        Closed += (_, _) => { closed = true; pending?.Cancel(); pageWork?.Cancel(); profileWork?.Cancel(); ReleaseTemporaryPhoto(); };
+        PhotoPath.TextChanged += (_, _) =>
+        {
+            if (!updatingPhotoPath) ImportPhotoFile(PhotoPath.Text);
+        };
+        Closed += (_, _) =>
+        {
+            closed = true;
+            photoWork?.Cancel();
+            pending?.Cancel();
+            pageWork?.Cancel();
+            profileWork?.Cancel();
+            ReleaseTemporaryPhoto();
+        };
         InvalidateResult();
     }
 
@@ -121,15 +132,16 @@ public partial class PhotoMarkerWindow : Window
             "Seçilen bedenin vücut ölçüleri kullanılır. Bitmiş boyu ayrıca girin.");
     }
 
-    private void SetBusy(bool running)
+    private void RefreshActivity()
     {
-        OpenReference.IsEnabled = Settings.IsEnabled = Browse.IsEnabled = DropArea.IsEnabled = !running;
-        Progress.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
-        Progress.IsIndeterminate = running;
-        Generate.IsEnabled = !running;
-        Generate.Visibility = running ? Visibility.Collapsed : Visibility.Visible;
-        CancelJob.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
-        if (running)
+        bool busy = pending != null || photoWork != null;
+        OpenReference.IsEnabled = Settings.IsEnabled = Generate.IsEnabled = !busy;
+        Browse.IsEnabled = DropArea.IsEnabled = pending == null;
+        Progress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        Progress.IsIndeterminate = busy;
+        Generate.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
+        CancelJob.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        if (pending != null)
         {
             BlankHeading.Text = "Kalıp hazırlanıyor";
             BlankHint.Text = "Parçalar ölçülüyor ve kumaş enine yerleştiriliyor.";
@@ -137,45 +149,19 @@ public partial class PhotoMarkerWindow : Window
         }
     }
 
-    private void CancelWork(object sender, RoutedEventArgs e) => pending?.Cancel();
+    private void CancelWork(object sender, RoutedEventArgs e) => (pending ?? photoWork)?.Cancel();
 
-    private static int JpegOrientation(BitmapFrame frame)
-    {
-        // Only IFD0 describes the original JPEG. Missing or invalid metadata leaves its pixels as stored.
-        try
-        {
-            if (frame.Metadata is BitmapMetadata metadata &&
-                metadata.GetQuery("/app1/ifd/{ushort=274}") is ushort orientation and >= 1 and <= 8)
-                return orientation;
-        }
-        catch (Exception ex) when (ex is IOException or FormatException or NotSupportedException or
-            ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException)
-        {
-            return 1;
-        }
-        return 1;
-    }
-
-    private static BitmapSource ReadImage(string file, int longest, string? digest = null, bool photo = false)
+    private static BitmapSource ReadImage(string file, int longest, string digest)
     {
         using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (digest != null)
-        {
-            string current = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
-            if (!string.Equals(current, digest, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Önizleme değişti.");
-            stream.Position = 0;
-        }
+        string current = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+        if (!string.Equals(current, digest, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Önizleme değişti.");
+        stream.Position = 0;
         if (stream.Length > 48 * 1024 * 1024) throw new InvalidDataException("Fotoğraf çok büyük.");
         var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
         var source = decoder.Frames[0];
         if ((long)source.PixelWidth * source.PixelHeight > 60000000) throw new InvalidDataException("Çözünürlük çok yüksek.");
-        int orientation = !photo ? 1 : decoder switch
-        {
-            JpegBitmapDecoder => JpegOrientation(source),
-            PngBitmapDecoder => PngOrientation(stream),
-            _ => 1
-        };
         stream.Position = 0;
         var image = new BitmapImage();
         image.BeginInit();
@@ -184,84 +170,12 @@ public partial class PhotoMarkerWindow : Window
         if (source.PixelWidth >= source.PixelHeight) image.DecodePixelWidth = Math.Min(longest, source.PixelWidth);
         else image.DecodePixelHeight = Math.Min(longest, source.PixelHeight);
         image.EndInit();
-        // Rotate only the bounded preview. In EXIF 5 and 7 the reflection is in the rotated frame.
-        BitmapSource preview = orientation switch
-        {
-            3 => new TransformedBitmap(image, new RotateTransform(180)),
-            5 or 6 or 7 => new TransformedBitmap(image, new RotateTransform(90)),
-            8 => new TransformedBitmap(image, new RotateTransform(270)),
-            _ => image
-        };
-        preview = orientation switch
-        {
-            2 or 5 => new TransformedBitmap(preview, new ScaleTransform(-1, 1)),
-            4 or 7 => new TransformedBitmap(preview, new ScaleTransform(1, -1)),
-            _ => preview
-        };
-        preview.Freeze();
-        return preview;
+        image.Freeze();
+        return image;
     }
 
     private static bool Local(string file) => Path.IsPathFullyQualified(file) &&
         !file.StartsWith(@"\\", StringComparison.Ordinal) && !file.StartsWith("//", StringComparison.Ordinal);
-
-    private void UpdatePhoto()
-    {
-        InvalidateResult();
-        string file = PhotoPath.Text;
-        registeredIdentity = null;
-        selectedPhotoDigest = null;
-        SuitOptions.Visibility = Visibility.Collapsed;
-        LengthHint.Text = "Kemer dahil yan boy: etek 560–850, pantolon 980–1190 mm.";
-        SuitComponent.SelectedIndex = -1;
-        Photo.Source = null;
-        DropPrompt.Visibility = Visibility.Visible;
-        FileCaption.Text = "Düz zeminde tek ürün, önden çekim";
-        FileCaption.ToolTip = null;
-        if (file.Length == 0) return;
-        if (!Local(file) || !File.Exists(file)) { Report("Bilgisayarda kayıtlı bir fotoğraf seçin.", true); return; }
-        FileCaption.Text = Path.GetFileName(file);
-        FileCaption.ToolTip = file;
-        try
-        {
-            using var source = File.OpenRead(file);
-            Photo.Source = ReadImage(file, 850, photo: true);
-            selectedPhotoDigest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(source));
-            registeredIdentity = RegisteredPhotoRequest.IdentifyPhoto(selectedPhotoDigest);
-            if (registeredIdentity != null)
-            {
-                EurSize.SelectedItem = "36";
-                ExtraSizes.Clear();
-                if (registeredIdentity == RegisteredPhotoRequest.SuitPhoto)
-                {
-                    SuitOptions.Visibility = Visibility.Visible;
-                    LengthMm.Clear();
-                    LengthHint.Text = "EUR 36 takım. Parçayı seçince kayıtlı boy dolar.";
-                }
-                else
-                {
-                    var mm = RegisteredPhotoRequest.ExpectedLength(registeredIdentity, null)!.Value;
-                    LengthMm.Text = mm.ToString(CultureInfo.InvariantCulture);
-                    LengthHint.Text = $"EUR 36 · Kayıtlı bitmiş boy omuzdan {mm} mm.";
-                }
-            }
-            DropPrompt.Visibility = Visibility.Collapsed;
-        }
-        catch (Exception ex) when (ex is IOException or NotSupportedException or FormatException or
-            ArgumentException or InvalidOperationException or UnauthorizedAccessException or InvalidDataException or System.Runtime.InteropServices.COMException)
-        {
-            selectedPhotoDigest = null;
-            Photo.Source = null;
-            Report("Önizleme okunamadı. Geçerli bir fotoğraf seçin.", true);
-        }
-    }
-
-    private void SetPhoto(string value)
-    {
-        if (pending != null) return;
-        if (PhotoPath.Text == value) UpdatePhoto();
-        else PhotoPath.Text = value;
-    }
 
     private void ChoosePhoto(object sender, RoutedEventArgs e)
     {
@@ -281,12 +195,12 @@ public partial class PhotoMarkerWindow : Window
         e.Handled = true;
         if (pending != null) return;
         if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: 1 } paths) ImportPhotoFile(paths[0]);
-        else { ReleaseTemporaryPhoto(); SetPhoto(""); Report("Tek bir fotoğraf veya iPhone isteği bırakın.", true); }
+        else { ImportPhotoFile(""); Report("Tek bir fotoğraf veya iPhone isteği bırakın.", true); }
     }
 
     private void Shortcuts(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && pending != null) { pending.Cancel(); e.Handled = true; }
+        if (e.Key == Key.Escape && (pending ?? photoWork) is { } active) { active.Cancel(); e.Handled = true; }
         if (ActiveModifiers != ModifierKeys.Control) return;
         if (e.Key == Key.O) { ChoosePhoto(this, e); e.Handled = true; }
         if (e.Key == Key.Enter && job != null) { Expand(this, e); e.Handled = true; }
@@ -297,7 +211,7 @@ public partial class PhotoMarkerWindow : Window
 
     private async void LoadReference(object sender, RoutedEventArgs e)
     {
-        if (pending != null || rechecking) return;
+        if (closed || photoWork != null || pending != null || rechecking) return;
         InvalidateResult();
         string input = PhotoPath.Text;
         if (!Local(input) || !File.Exists(input))
@@ -313,7 +227,7 @@ public partial class PhotoMarkerWindow : Window
 
         int request = revision;
         using var cancellation = pending = new CancellationTokenSource();
-        SetBusy(true);
+        RefreshActivity();
         BlankHeading.Text = "Kayıtlı kalıp aranıyor";
         BlankHint.Text = "Özgün fotoğraf ve modelin kendi ölçüleri denetleniyor.";
         try
@@ -358,13 +272,13 @@ public partial class PhotoMarkerWindow : Window
         finally
         {
             pending = null;
-            if (!closed) SetBusy(false); else ReleaseTemporaryPhoto();
+            if (!closed) RefreshActivity(); else ReleaseTemporaryPhoto();
         }
     }
 
     private async Task OpenReferenceCopy(PhotoMarkerJob.ReferenceWork copy)
     {
-        if (closed || !ReferenceActions.IsEnabled) return;
+        if (closed || photoWork != null || !ReferenceActions.IsEnabled) return;
         ReferenceActions.IsEnabled = false;
         try
         {
@@ -385,11 +299,12 @@ public partial class PhotoMarkerWindow : Window
 
     private async void GenerateNow(object sender, RoutedEventArgs e)
     {
-        if (pending != null) return;
+        if (closed || pending != null || photoWork != null) return;
         InvalidateResult();
         string input = PhotoPath.Text;
         int length = Number(LengthMm), width = Number(WidthMm), sets = Number(Sets);
         if (!Local(input) || !File.Exists(input)) { Report("Etek, pantolon veya arşivdeki bluz, elbise ya da takım fotoğrafını seçin.", true); return; }
+        if (selectedPhotoDigest == null) { Report("Önizlemesi doğrulanmış bir fotoğraf seçin.", true); return; }
         if (registeredIdentity == RegisteredPhotoRequest.SuitPhoto && SuitComponent.SelectedIndex < 0)
         {
             Report("Pastal için ceket veya pantolon seçin.", true); SuitComponent.Focus(); return;
@@ -430,7 +345,7 @@ public partial class PhotoMarkerWindow : Window
         }
         int request = revision;
         using var cancellation = pending = new CancellationTokenSource();
-        SetBusy(true);
+        RefreshActivity();
         try
         {
             using var inputLock = LockPhotoInput(input);
@@ -458,7 +373,7 @@ public partial class PhotoMarkerWindow : Window
         finally
         {
             pending = null;
-            if (!closed) SetBusy(false); else ReleaseTemporaryPhoto();
+            if (!closed) RefreshActivity(); else ReleaseTemporaryPhoto();
         }
     }
 
