@@ -123,6 +123,10 @@ struct StudioPatternShelf: View {
                 .keyboardType(.decimalPad)
                 #endif
                 .focused($sizeField, equals: dimension)
+                .onAppear {
+                    if dimension == .width && widthMM == nil { sizeField = .width }
+                    if dimension == .length && widthMM != nil && lengthMM == nil { sizeField = .length }
+                }
                 .onSubmit { sizeField = nil }
                 .accessibilityLabel(label)
                 .accessibilityIdentifier(id)
@@ -190,8 +194,11 @@ struct StudioPatternShelf: View {
                 modelCard(project)
             } else {
                 Button {
-                    editingSize = true
-                    sizeField = widthMM == nil ? .width : .length
+                    if editingSize {
+                        sizeField = widthMM == nil ? .width : .length
+                    } else {
+                        editingSize = true
+                    }
                 } label: {
                     Label(widthMM == nil ? "Eni düzelt (30–120 cm)" : "Boyu düzelt (35–150 cm)",
                           systemImage: "exclamationmark.triangle")
