@@ -836,6 +836,7 @@ internal static class PhotoMarkerAcceptance
                     "Başka fotoğrafa geçerken takım seçimi kaldı veya önceki dosyalardan biri değişti.");
                 checks.Add("suit-switch-clears-results-preserves-cad");
                 RegisteredPhoneAcceptance.Check(window, directory, output, checks);
+                RegisteredPhotoDefaultsAcceptance.Check(window, Path.GetFullPath(photo!), checks);
             }
             report["ok"] = true;
         }

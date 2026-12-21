@@ -171,6 +171,9 @@ if ($SuitPhoto) {
         'registered-phone-request-import-reject-and-generate'
     )
 }
+if ($SuitPhoto -and $ReferencePhoto -and $DressPhoto) {
+    $required += 'registered-photo-defaults-preserve-width-and-sets'
+}
 Assert-StudioEvidence ($result.checks -is [array] -and $result.checks.Count -eq $required.Count) "Expected $($required.Count) packaged verification steps"
 foreach ($check in $required) {
     $expected = @($required | Where-Object { $_ -ceq $check }).Count
