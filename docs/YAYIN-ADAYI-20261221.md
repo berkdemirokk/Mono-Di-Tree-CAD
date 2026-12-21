@@ -1,5 +1,7 @@
 # Mono Di Tree CAD · Windows x64 önizlemesi
 
+Güncel Windows paketi, iPhone dosyaları ve ölçülen kapsam [atölye teslim raporunda](TESLIM-20261221.md) bulunur. Aşağıdaki kayıt ilk önizleme sürümüne aittir.
+
 Bu aday [21 Aralık çalışma listesindeki](YAYIN-PLANI-20261221.md) veri kaybı ve yanlış kabul risklerine odaklanır. Her arşiv kendi kaynak kimliği ile birlikte değerlendirilir.
 
 ## Uygulamadaki düzeltmeler
