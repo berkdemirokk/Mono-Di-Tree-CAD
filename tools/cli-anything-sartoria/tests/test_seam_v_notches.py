@@ -45,6 +45,13 @@ def point_at(points, station):
     raise AssertionError("Station beyond the NET edge")
 
 
+def split_leg(piece, tip, fractions):
+    a, b = piece["cut"][tip:tip+2]
+    points = [[x + t*(y-x) for x, y in zip(a, b)] for t in fractions]
+    piece["cut"][tip+1:tip+1] = points
+    piece["corners"] = [j if j <= tip else j+len(points) for j in piece["corners"]]
+
+
 def distort(piece, mark, i, variant):
     cut = [complex(*p) for p in piece["cut"]]
     center = complex(*mark["center"])
@@ -116,6 +123,55 @@ class SeamVNotchTests(unittest.TestCase):
                     # The 2.5 mm pre-notch walk is not necessarily the straight chord.
                     self.assertAlmostEqual(row["mouthChordMm"], abs(b-a), delta=1e-6)
 
+    def test_knee_subdivisions_keep_the_same_net_and_cut_measurements(self):
+        pattern = next(p for p, _, _ in self.sources() if p["kind"] == "olcupantolon")
+        original = {}
+        self.assertEqual(marker_quality._seams(pattern, original)[0], "blocked")
+        for variant in ("net", "cut"):
+            with self.subTest(split=variant):
+                changed = copy.deepcopy(pattern)
+                piece, mark, i = locate(changed, "M01", "side", "YAN-DIZ")
+                if variant == "net":
+                    points = next(e["points"] for e in piece["edges"] if e["id"] == "side")
+                    a, b = points[110:112]
+                    self.assertLess(math.dist(a, mark["netXY"]), 1e-6)
+                    j = piece["net"].index(a)
+                    self.assertEqual(piece["net"][j+1], b)
+                    t = 0.01/math.dist(a, b)
+                    mid = [x + t*(y-x) for x, y in zip(a, b)]
+                    points.insert(111, mid)
+                    piece["net"].insert(j+1, mid.copy())
+                else:
+                    split_leg(piece, i, [1e-6])
+                evidence = {}
+                self.assertEqual(marker_quality._seams(changed, evidence)[0], "blocked")
+                measured = evidence["seamVNotches"]
+                self.assertEqual(measured["pairCount"], 5)
+                self.assertIs(measured["physicalFitVerified"], False)
+                for row, ref in zip(measured["rows"], original["seamVNotches"]["rows"], strict=True):
+                    for field in ("piece", "edge", "id", "inward"):
+                        self.assertEqual(row[field], ref[field])
+                    for field in ("tipDepthMm", "mouthChordMm", "netStationMm"):
+                        self.assertAlmostEqual(row[field], ref[field], delta=1e-6)
+
+    def assert_seam_failure(self, pattern):
+        try:
+            state, _ = marker_quality._seams(pattern, {})
+        except marker_quality._Issue as error:
+            state = error.status
+        except ValueError:
+            state = "failed"  # Same mapping as build_report's inspect().
+        self.assertEqual(state, "failed")
+
+    def test_collinear_backtracking_is_not_a_subdivision(self):
+        pattern = next(p for p, _, _ in self.sources() if p["kind"] == "olcupantolon")
+        for second in (0.25, 0.5-1e-6):
+            with self.subTest(second=second):
+                changed = copy.deepcopy(pattern)
+                piece, _, i = locate(changed, "M01", "side", "YAN-DIZ")
+                split_leg(piece, i, [0.5, second])
+                self.assert_seam_failure(changed)
+
     def test_invalid_v_is_failed_even_with_unchanged_net_pairs(self):
         for pattern, codes, edges in self.sources():
             for code in codes:
@@ -125,13 +181,7 @@ class SeamVNotchTests(unittest.TestCase):
                         with self.subTest(piece=code, edge=edge, notch=name, change=variant):
                             changed = copy.deepcopy(pattern)
                             distort(*locate(changed, code, edge, name), variant)
-                            try:
-                                state, _ = marker_quality._seams(changed, {})
-                            except marker_quality._Issue as error:
-                                state = error.status
-                            except ValueError:
-                                state = "failed"  # Same mapping as build_report's inspect().
-                            self.assertEqual(state, "failed")
+                            self.assert_seam_failure(changed)
 
 
 if __name__ == "__main__":
