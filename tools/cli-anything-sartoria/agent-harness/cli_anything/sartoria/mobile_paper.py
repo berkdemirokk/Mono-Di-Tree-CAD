@@ -70,18 +70,22 @@ class _Page:
         return y+(len(lines)-1)*(size+4)
 
 
-def _drawing(page, pieces, palette, bottom):
-    """Uniform XY similarity in millimetres. Only empty paper margins are cropped."""
-    xs,ys = zip(*(point for p in pieces for point in p["cut"]))
-    x0,y0 = min(xs),min(ys)
-    width,height = max(xs)-x0,max(ys)-y0
-    require(width>0 and height>0,"Kesim yerleşimi boş.")
-    scale = min(340/width,(bottom-229)/height)
-    def project(path):
-        return [(210+(x-x0-width/2)*scale,(193+bottom)/2+(y-y0-height/2)*scale) for x,y in path]
+def _drawing(page, layout, palette, bottom):
+    """Place the entire paper and every mark in the same millimetre coordinate system."""
+    width, height = layout["widthMm"], layout["lengthMm"]
+    require(width > 0 and height > 0, "Pafta ölçüleri geçersiz.")
+    top = 193
+    scale = min((398 - 22 - 24) / width, (bottom - top - 24) / height)
+    left = 210 - width * scale / 2
+    paper_top = (top + bottom - height * scale) / 2
 
-    page.draw_rect((22,193,398,bottom),color=LINE,fill=(.97,.98,.99),radius=.035)
-    for p in pieces:
+    def project(path):
+        return [(left + x * scale, paper_top + y * scale) for x, y in path]
+
+    page.draw_rect((22, top, 398, bottom), color=None, fill=(.96, .97, .98), radius=.035)
+    page.draw_rect((left, paper_top, left + width * scale, paper_top + height * scale),
+                   color=SLATE, fill=WHITE, width=.8)
+    for p in layout["pieces"]:
         fill,edge = palette[p["code"]]
         page.draw_polyline(project(p["cut"]),color=edge,fill=fill,width=1,lineJoin=1)
         for m in p["marks"]:
@@ -115,7 +119,7 @@ def _material(canvas, job, layout, index, palette):
     require(1 <= len(counts) <= 8,"Telefon sayfasındaki parça listesi sığmıyor.")
     step = 18 if len(counts) > 3 else 27
     top = min(514,585-(len(counts)-1)*step) if len(counts) > 3 else 524
-    _drawing(canvas.page,pieces,palette,min(495,top-18))
+    _drawing(canvas.page,layout,palette,min(495,top-18))
     templates = {p.get("cutLabel",p["code"]):p["code"] for p in pieces}
     for row,(code,count) in enumerate(sorted(counts.items())):
         y = top+row*step
