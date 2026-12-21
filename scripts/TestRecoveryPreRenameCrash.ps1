@@ -6,6 +6,9 @@ $dir = Join-Path (Join-Path $root 'work\recovery-pre-rename-tests') ([Guid]::New
 [IO.Directory]::CreateDirectory($dir) | Out-Null
 [IO.File]::WriteAllText((Join-Path $dir 'pre-rename-mode'), 'enabled')
 $sdk = Join-Path $root '.tools\dotnet\dotnet.exe'
+if (!(Test-Path -LiteralPath $sdk -PathType Leaf)) {
+    $sdk = (Get-Command dotnet.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+}
 $desktop = Join-Path $root 'src\TekstilCAD.Desktop\bin\Release\net10.0-windows\TekstilCAD.Studio.dll'
 if (!(Test-Path -LiteralPath $desktop)) { throw 'Build the desktop in Release first.' }
 $producer = $null; $inspector = $null

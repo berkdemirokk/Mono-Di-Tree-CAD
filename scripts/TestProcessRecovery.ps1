@@ -7,6 +7,9 @@ $dir = Join-Path $base ([Guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($dir) | Out-Null
 $ready = Join-Path $dir 'ready.txt'
 $sdk = Join-Path $root '.tools\dotnet\dotnet.exe'
+if (!(Test-Path -LiteralPath $sdk -PathType Leaf)) {
+    $sdk = (Get-Command dotnet.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+}
 $probe = Join-Path $root 'tests\ProcessProbe\bin\Release\net10.0\ProcessProbe.dll'
 if (!(Test-Path -LiteralPath $probe)) { throw 'Build tests/ProcessProbe/ProcessProbe.csproj in Release before running this integration check.' }
 $process = $null

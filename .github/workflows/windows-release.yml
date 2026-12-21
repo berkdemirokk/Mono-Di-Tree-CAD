@@ -101,6 +101,21 @@ jobs:
         shell: pwsh
         run: ./scripts/Package.ps1 -OutputDirectory (Join-Path $PWD 'work/packages')
 
+      - name: Verify extracted Windows application before uploading packages
+        shell: pwsh
+        run: ./scripts/TestPreviewPackage.ps1
+
+      - name: Upload packaged verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: packaged-verification
+          path: |
+            work/zip-*/report.json
+            work/zip-*/result.json
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Upload packages
         uses: actions/upload-artifact@v4
         with:

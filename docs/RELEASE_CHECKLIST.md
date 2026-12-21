@@ -33,6 +33,14 @@ Yerelde paket: `.\scripts\Package.ps1` (çıktı `work\packages`). Windows Power
 
 Penceresiz masaüstü doğrulaması CI'da da çalışır: `windows-ci.yml` her `main` hedefli PR'da ve `main`'e her gönderimde, `windows-release.yml` ise paketlemeden önce çalıştırır; `PASS` değilse iş başarısız olur ve rapor ile ekran görüntüleri `desktop-verification` çıktısı olarak yüklenir. Yayın öncesi yine de etiketli commit için bu çıktının yeşil olduğuna bakın. Depo yolu uzunsa (yaklaşık 190 karakterden fazla) sabit bağlantı (hard link) kontrolü Windows yol sınırı yüzünden başarısız olur; kısa bir yolda çalıştırın.
 
+## Paket içinden ek doğrulama
+
+Windows CI ayrıca ayrı süreçlerde kaydetme, dışa aktarma ve çökme sonrası kurtarma için yedi senaryoyu çalıştırır.
+
+Paketlemenin hemen ardından aynı temiz kaynak ağacında PowerShell 7.5 veya üzeri ile `./scripts/TestPreviewPackage.ps1` çalıştırın. Yalnız o çalışma alanında yeni oluşturduğunuz paketleri kullanın. Araç HEAD, sürüm ve iki ZIP özetini karşılaştırır. Kaynak ZIP yorumundaki tam kimlik ve OKUBENI içindeki kısa kimlik güncel commit ile eşleşmelidir. Windows paketini boş bir çalışma dizinine açar, her dosyayı doğrular ve içindeki uygulamayı görünmez olarak `--verify` ile sınar. Uyuşmazlıkta yükleme durur. Sonuç `work/zip-*/result.json` dosyasındadır. Özetler imza veya kaynağın güvenilirliğini kanıtlamaz.
+
+Bu kontrol aynı makinede çalışır ve raporlar için depo kökünü kullanır. Temiz bilgisayarda kurulum, elle kullanım, fiziksel çıktı ve cihaz uyumluluğu ayrı denemelerdir. Windows PR akışı ayrıca özel atölye kurmadan CLI regresyonlarını çalıştırır.
+
 ## Durum notları
 
 5 Aralık adayında aynı asimetrik TCAD örneği Apple'ın dışa aktarımı ve Windows'un açma/kaydetme döngüsü için kullanılır. PDF kontrolü üst omuz yönünü, 140 × 80 mm dış ölçüyü ve 50 mm cetveli sınar. Windows önizlemesinde dört kenar payı ve denetim raporundaki beden değişimi gerçek WPF kontrolleri üzerinden denenir. Windows ve iPhone sonuçları birlikte [#93 kontrollerinde](https://github.com/berkdemirokk/Mono-Di-Tree-CAD/pull/93/checks) izlenir. Gerçek cihaz ve kâğıt ölçümü [kabul formuna](OPERATOR_KABUL_FORMU.md) kaydedilir.

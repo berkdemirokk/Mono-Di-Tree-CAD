@@ -28,6 +28,21 @@ jobs:
           dotnet-version: 10.0.403
           roll-forward: latestPatch
 
+      - name: Set up Python for the standalone CAD command tests
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Verify CLI-Anything without a private workshop
+        shell: pwsh
+        run: |
+          $env:PYTHONUTF8 = '1'
+          $env:PYTHONIOENCODING = 'utf-8'
+          ./tools/cli-anything-sartoria/prepare.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'CLI preparation failed.' }
+          python -X utf8 -B -m unittest discover -s tools/cli-anything-sartoria/tests -v
+          if ($LASTEXITCODE -ne 0) { throw 'CLI regression tests failed.' }
+
       - name: Restore dependencies
         run: dotnet restore TekstilCAD.slnx --nologo
 
@@ -36,6 +51,19 @@ jobs:
 
       - name: Run unit tests
         run: dotnet test tests/TekstilCAD.Tests/TekstilCAD.Tests.csproj -c Release --no-build --nologo --logger trx --results-directory ./test-results
+
+      - name: Check concurrent saves, exports and crash recovery
+        shell: pwsh
+        run: |
+          dotnet build tests/ProcessProbe/ProcessProbe.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'ProcessProbe build failed.' }
+          foreach ($probe in @(
+            'TestProcessRecovery', 'TestAsyncRecoveryCrash', 'TestRecoveryPreRenameCrash',
+            'TestProcessSaveConflict', 'TestDxfWriterConflict', 'TestDxfExportConflict', 'TestPlotExportConflict'
+          )) {
+            & pwsh -NoProfile -File "./scripts/$probe.ps1"
+            if ($LASTEXITCODE -ne 0) { throw "$probe failed." }
+          }
 
       - name: Upload test results
         if: always()
