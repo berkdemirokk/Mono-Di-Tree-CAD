@@ -135,7 +135,24 @@ public partial class PhotoMarkerWindow : Window
 
     private void CancelWork(object sender, RoutedEventArgs e) => pending?.Cancel();
 
-    private static BitmapImage ReadImage(string file, int longest, string? digest = null)
+    private static int JpegOrientation(BitmapFrame frame)
+    {
+        // Only IFD0 describes the original JPEG. Missing or invalid metadata leaves its pixels as stored.
+        try
+        {
+            if (frame.Metadata is BitmapMetadata metadata &&
+                metadata.GetQuery("/app1/ifd/{ushort=274}") is ushort orientation and >= 1 and <= 8)
+                return orientation;
+        }
+        catch (Exception ex) when (ex is IOException or FormatException or NotSupportedException or
+            ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            return 1;
+        }
+        return 1;
+    }
+
+    private static BitmapSource ReadImage(string file, int longest, string? digest = null, bool photo = false)
     {
         using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (digest != null)
@@ -146,8 +163,10 @@ public partial class PhotoMarkerWindow : Window
             stream.Position = 0;
         }
         if (stream.Length > 48 * 1024 * 1024) throw new InvalidDataException("Fotoğraf çok büyük.");
-        var source = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
+        var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+        var source = decoder.Frames[0];
         if ((long)source.PixelWidth * source.PixelHeight > 60000000) throw new InvalidDataException("Çözünürlük çok yüksek.");
+        int orientation = photo && decoder is JpegBitmapDecoder ? JpegOrientation(source) : 1;
         stream.Position = 0;
         var image = new BitmapImage();
         image.BeginInit();
@@ -156,8 +175,22 @@ public partial class PhotoMarkerWindow : Window
         if (source.PixelWidth >= source.PixelHeight) image.DecodePixelWidth = Math.Min(longest, source.PixelWidth);
         else image.DecodePixelHeight = Math.Min(longest, source.PixelHeight);
         image.EndInit();
-        image.Freeze();
-        return image;
+        // Rotate only the bounded preview. In EXIF 5 and 7 the reflection is in the rotated frame.
+        BitmapSource preview = orientation switch
+        {
+            3 => new TransformedBitmap(image, new RotateTransform(180)),
+            5 or 6 or 7 => new TransformedBitmap(image, new RotateTransform(90)),
+            8 => new TransformedBitmap(image, new RotateTransform(270)),
+            _ => image
+        };
+        preview = orientation switch
+        {
+            2 or 5 => new TransformedBitmap(preview, new ScaleTransform(-1, 1)),
+            4 or 7 => new TransformedBitmap(preview, new ScaleTransform(1, -1)),
+            _ => preview
+        };
+        preview.Freeze();
+        return preview;
     }
 
     private static bool Local(string file) => Path.IsPathFullyQualified(file) &&
@@ -183,7 +216,7 @@ public partial class PhotoMarkerWindow : Window
         try
         {
             using var source = File.OpenRead(file);
-            Photo.Source = ReadImage(file, 850);
+            Photo.Source = ReadImage(file, 850, photo: true);
             selectedPhotoDigest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(source));
             registeredIdentity = RegisteredPhotoRequest.IdentifyPhoto(selectedPhotoDigest);
             if (registeredIdentity != null)
