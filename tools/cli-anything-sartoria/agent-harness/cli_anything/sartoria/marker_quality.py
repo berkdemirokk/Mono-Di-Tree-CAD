@@ -3,6 +3,7 @@ from collections import Counter
 import hashlib
 import json
 import math
+import uuid
 from pathlib import Path
 
 from . import settings
@@ -406,6 +407,59 @@ def _allowance_support(pieces, evidence):
     return proved, total
 
 
+def _review_bytes(folder, job):
+    if "reviewMetadataSha256" in job:
+        return _read(folder, "review.json", job["reviewMetadataSha256"])
+    # Pre-stamp samples must still match the complete CAD and the generated rows.
+    _need("previewSha256" not in job, "CAD kayıt özeti eksik.")
+    path = folder/"review.json"
+    _check(path.resolve().parent == folder, "CAD kaydı klasör dışında.")
+    return path.read_bytes()
+
+
+def _reopen_outputs(folder, job, pattern, evidence):
+    from . import core, paper_output, review
+    sources = job["sources"]
+    raw = _read(folder, "pastal.pdf", job["pdfSha256"])
+    try:
+        errors = paper_output.verify_pdf(raw, job)
+    except (ValueError, RuntimeError, TypeError, AttributeError) as exc:
+        raise _Issue("failed", "Gerçek PDF pafta boyutu veya çizgileri uyuşmuyor.") from exc
+    evidence.update(pdfPages=len(errors), maxPdfMm=max(errors))
+    _read(folder, "kalip.dxf", sources["kalip.dxf"])
+    _read(folder, "kayit.json", sources["kayit.json"])
+    match = core.match(folder/"kalip.json", folder/"kalip.dxf")
+    _check(match["hashesMatched"] and match["sha256"] == {"json":sources["kalip.json"],"dxf":sources["kalip.dxf"]}
+           and match["manifestSha256"] == sources["kayit.json"], "DXF ve kaynak kalıp sürümü uyuşmuyor.")
+    evidence["dxfScope"] = match["scope"]
+    meta = json.loads(_review_bytes(folder, job))
+    doc = json.loads(_read(folder,"review.tcad",meta["reviewSha256"]))
+    expected, rows = review._project(pattern, sources["kalip.json"])
+    _check(doc==expected and meta["pieces"]==rows and meta["size"]==job["size"] and
+           meta["model"]==job["model"] and meta["manifestSha256"]==match["manifestSha256"] and
+           meta["sha256"]==match["sha256"], "CAD geometrisi, işaretleri veya kayıt kimliği farklı.")
+    evidence["tcadPaths"] = len(doc[1]["Pieces"])
+
+
+def _shape_key(pts):
+    """Translation, starting point, collinear subdivisions and winding do not grade a piece."""
+    _check(len(pts)>=4 and math.dist(pts[0],pts[-1])<=1e-6,"Seride açık parça.")
+    # Strip only points on the chord, never actual corners or retracings.
+    ring = pts[:-1]
+    def redundant(a,b,c):
+        if math.dist(a,b)<1e-8 or math.dist(b,c)<1e-8:
+            return True
+        u,v = b[0]-a[0], b[1]-a[1]
+        x,y = c[0]-b[0], c[1]-b[1]
+        return u*x+v*y>0 and abs(u*y-v*x)<=1e-8*math.dist(a,c)
+    ring = [v for i,v in enumerate(ring) if not redundant(ring[i-1],v,ring[(i+1)%len(ring)])]
+    _check(len(ring)>=3, "Seride kapalı alan yok.")
+    xmin,ymin = min(x for x,y in ring),min(y for x,y in ring)
+    points = [(round((x-xmin)*1e6),round((y-ymin)*1e6)) for x,y in ring]
+    first = min(points)
+    return min(seq[i:]+seq[:i] for seq in (points,points[::-1]) for i,v in enumerate(seq) if v==first)
+
+
 def _series_geometry(pattern, review, document, size):
     """Compare each CAD template and its actual NET helper in the source frame."""
     cad = document[1]["Pieces"]
@@ -431,9 +485,8 @@ def _series_geometry(pattern, review, document, size):
             _check(len(pts) >= 4 and len(pts) == len(piece[key]) and
                    all(math.dist(a,b) <= 1e-6 for a,b in zip(pts,piece[key])),
                    f"EUR {size} / {piece['id']} {key.upper()} CAD çizgisi kaynakla farklı.")
-            x,y = pts[0]
-            geometry[key][row["id"]] = [(round((u-x)*1e6),round((v-y)*1e6)) for u,v in pts]
-    return {k: hashlib.sha256(json.dumps(v, sort_keys=True, separators=(",",":")).encode()).hexdigest()
+            geometry[key][row["id"]] = _shape_key(pts)
+    return {k: hashlib.sha256(json.dumps(sorted(v.values()), separators=(",",":")).encode()).hexdigest()
             for k,v in geometry.items()}
 
 
@@ -474,7 +527,7 @@ def series_evidence(jobs):
             _check(pattern["studyId"] == study["drawingId"] == record["drawingId"] and
                    pattern["kind"] == job["model"] and study["trace"]["inputSha256"] == job["photoSha256"],
                    "Seride fotoğraf veya çizim kimliği farklı.")
-            review = json.loads((folder/"review.json").read_bytes())
+            review = json.loads(_review_bytes(folder,job))
             _check(review["size"] == size and review["manifestSha256"] == sources["kayit.json"] and
                    review["sha256"]["json"] == sources["kalip.json"] and review["sha256"]["dxf"] == sources["kalip.dxf"],
                    "Seride CAD kaynağı değişti.")
@@ -559,6 +612,10 @@ def build_report(job, folder):
                     _check(line not in plot(page) and line[::-1] not in plot(page),
                            "Sol fermuar konumu PLT üzerine erken çizilmiş.")
                     deferred += 1
+                else:
+                    _check(ref.get("plot",True) is True and mark.get("plot",True) is True and
+                           mark.get("copyScope") is None and _units(mark["path"],page) in plot(page),
+                           "Zorunlu iç işaret PLT içinde eksik.")
         e.update(label=decision["label"], lengthMm=job["lengthMm"], marks=count, deferredMarks=deferred)
         return "blocked", f"{count} işaret aktarıldı. Fotoğraftaki ayrıntıların tamamı doğrulanmadı."
 
@@ -627,11 +684,8 @@ def build_report(job, folder):
         return "pass", f"{count} kumaş katı kopyası. Katlı ve açık kenarlar kaynakla aynı."
 
     def allowance(pattern, items, e):
-        recipe = _recipe(pattern)
         for piece in pattern["pieces"]:
             _bind_edges(piece)
-            _check(all(a["sa"]==recipe[piece["id"]][3][a["id"]] for a in piece["edges"]),
-                   "Kenar payı bu modelin kaynak kararı ile uyuşmuyor.")
         edges = [edge for p in pattern["pieces"] for edge in p["edges"]]
         _need(edges, "Kenar payları yok.")
         _check(all(math.isfinite(edge["sa"]) and edge["sa"] >= 0 for edge in edges), "Negatif veya geçersiz kenar payı.")
@@ -639,10 +693,27 @@ def build_report(job, folder):
             _check(_same(p["cut"],_transfer(p,src,src["cut"])), "Yerleşimde CUT değişmiş veya ikinci pay eklenmiş.")
         e.update(edges=len(edges), allowancesMm=sorted({edge["sa"] for edge in edges}), rigidCopies=len(items))
         proved,total = _allowance_support(pattern["pieces"], e)
+        # A partial geometric test coupon has no pattern identity. Its measured
+        # offset still matters, but a recipe cannot be inferred from a reused id.
+        _need(all(piece.get("name") for piece in pattern["pieces"]), "Pay kararı için parça işlevi eksik.")
+        recipe = _recipe(pattern)
+        for piece in pattern["pieces"]:
+            name,_,_,expected = recipe[piece["id"]]
+            _check(name == piece["name"] and {a["id"]:a["sa"] for a in piece["edges"]} == expected,
+                   "Kenar payı bu modelin kaynak kararı ile uyuşmuyor.")
         return "blocked", (f"{proved}/{total} NET doğrultusunda pay ölçüldü. Pastalda ikinci pay yok. "
                            "Köşe ve kat dönüşleri ayrıca kontrol edilmeli.")
 
     def inventory(pattern, items, e):
+        _check_construction(pattern, e)
+        indices = {s["id"]: i for i,s in enumerate(pattern["pieces"])}
+        for p,src,page in items:
+            origin = uuid.uuid5(uuid.NAMESPACE_URL, f"sheet:{job['sources']['kalip.json']}/{indices[p['code']]}")
+            copy = uuid.uuid5(origin, f"copy/{p['copy']-1}")
+            _check(str(origin)==p["sourceId"] and str(uuid.uuid5(copy,str(p["set"])))==p["copyId"] and
+                   p["name"]==src["name"] and p["method"]==src["method"] and
+                   p["notches"]==len(src["notches"]) and p["material"]==src["material"]==page["material"],
+                   "Beden, şablon, set ya da kopya kimliği değiştirilmiş.")
         counts = Counter((p["code"],p["set"],p["copy"]) for p,src,page in items)
         wanted = Counter((s["id"],n,c) for s in pattern["pieces"] for n in range(1,job["sets"]+1)
                          for c in range(1,s["quantity"]+1))
@@ -656,9 +727,13 @@ def build_report(job, folder):
         return "pass", f"{job['sets']} sette {len(items)} kopyanın kimliği ve adedi doğru."
 
     def export(pattern, items, e):
-        checked = 0
-        for page in layouts:
+        from . import paper_output
+        checked = strokes = 0
+        for index,page in enumerate(layouts,1):
             paths = plot(page)
+            wanted = [_units(path,page) for _,path in paper_output.paths(job,page,index)]
+            _check(paths == wanted, "PLT iplik oku, kat, işaret veya çizgi dizisi değişmiş.")
+            strokes += len(paths)
             actual = Counter(line for line in paths if len(line)>=4 and line[0] == line[-1])
             expected = Counter()
             for p,src,layout in items:
@@ -667,8 +742,9 @@ def build_report(job, folder):
                     expected[_units(p["cut"],page)] += 1
                     checked += 1
             _check(actual == expected, "PLT kesim çevresi veya nokta dizisi değişmiş.")
-        e.update(contours=checked, plotUnitsPerMm=40, pages=len(layouts))
-        return "pass", f"{checked} örneklenmiş CUT çevresi gerçek PLT noktalarıyla eşleşti."
+        e.update(contours=checked, strokes=strokes, plotUnitsPerMm=40, pages=len(layouts))
+        _reopen_outputs(folder,job,pattern,e)
+        return "pass", f"{checked} CUT çevresi ve {strokes} PLT yolu eşleşti. PDF, DXF ve TCAD yeniden okundu."
 
     def labels(pattern, items, e):
         e["inside"] = 0

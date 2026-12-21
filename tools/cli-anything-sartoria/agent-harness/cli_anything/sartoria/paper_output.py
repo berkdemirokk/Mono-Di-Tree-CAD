@@ -168,7 +168,7 @@ def _hpgl(path,layout,lines):
     layout.update(maxPltMm=delta,pltSha256=digest(path),paths=len(lines),plotUnitsPerMm=UNIT)
 
 
-def render(folder,job):
+def pdf_runtime():
     lib=BASE/"runtime"/"pdf-site"
     if lib.is_dir() and str(lib) not in sys.path:
         sys.path.insert(0,str(lib))
@@ -176,6 +176,29 @@ def render(folder,job):
         import pymupdf as fitz
     except ImportError:
         raise RuntimeError("Kâğıt pastalı için PyMuPDF gereken PDF bileşenini kurun.") from None
+    return fitz
+
+
+def verify_pdf(raw, job):
+    """Read back the exact PDF bytes supplied by the caller. Never mutate evidence."""
+    fitz = pdf_runtime()
+    errors = []
+    with fitz.open(stream=raw, filetype="pdf") as doc:
+        require(len(doc)==len(job["layouts"]), "PDF sayfa adedi uyuşmuyor.")
+        for i,(page,layout) in enumerate(zip(doc,job["layouts"]),1):
+            delta=max(abs(page.rect.width/MM-layout["widthMm"]),abs(page.rect.height/MM-layout["lengthMm"]))
+            for d,(role,poly) in zip(page.get_drawings(),paths(job,layout,i),strict=True):
+                require(len(d["items"])==len(poly)-1,f"PDF çizgi sayısı değişti. {role} {len(poly)} {len(d['items'])} {str(d['items'][0])[:90]}")
+                for (op,a,b),q,r in zip(d["items"],poly,poly[1:]):
+                    require(op=="l","PDF çizgi türü değişti.")
+                    delta=max(delta, math.dist((a.x/MM,a.y/MM),q), math.dist((b.x/MM,b.y/MM),r))
+            require(delta<.01,"PDF çizgi sapması 0,01 mm veya üstünde.")
+            errors.append(delta)
+    return errors
+
+
+def render(folder,job):
+    fitz = pdf_runtime()
     colors={"cut":(.06,.10,.14),"ruler":(.04,.28,.3),"text":(.08,.16,.21),
             "grain":(.02,.31,.32),"mark":(.35,.15,.35),"fold":(.6,.22,.06)}
     pdf=folder/"pastal.pdf"
@@ -194,17 +217,8 @@ def render(folder,job):
             if _left_zip(layout):
                 page.insert_text((135*MM,(height-35)*MM),"Sol fermuar için iki kopyada da konum çizilmedi.",fontsize=11)
         doc.save(pdf,deflate=True,garbage=3)
-    with fitz.open(pdf) as doc:
-        require(len(doc)==len(job["layouts"]), "PDF sayfa adedi uyuşmuyor.")
-        for i,(page,layout) in enumerate(zip(doc,job["layouts"]),1):
-            delta=max(abs(page.rect.width/MM-layout["widthMm"]),abs(page.rect.height/MM-layout["lengthMm"]))
-            for d,(role,poly) in zip(page.get_drawings(),paths(job,layout,i),strict=True):
-                require(len(d["items"])==len(poly)-1,f"PDF çizgi sayısı değişti. {role} {len(poly)} {len(d['items'])} {str(d['items'][0])[:90]}")
-                for (op,a,b),q,r in zip(d["items"],poly,poly[1:]):
-                    require(op=="l","PDF çizgi türü değişti.")
-                    delta=max(delta, math.dist((a.x/MM,a.y/MM),q), math.dist((b.x/MM,b.y/MM),r))
-            require(delta<.01,"PDF çizgi sapması 0,01 mm veya üstünde.")
-            layout["maxPdfMm"]=delta
+    for layout, delta in zip(job["layouts"], verify_pdf(pdf.read_bytes(),job), strict=True):
+        layout["maxPdfMm"]=delta
     _preview(fitz,folder,job)
     job["pdfSha256"]=digest(pdf)
 

@@ -156,6 +156,7 @@ def run_marker(photo, size, length_mm, width_mm, sets, sheet, out, *, _in_series
                  sources=stamps,productionApproved=False,physicalFit=False,deviceSent=False,
                  inputMode="generated" if src.is_relative_to(base) else "saved",
                  sourceLength=study["decision"]["lengthSource"],layouts=layouts)
+        job["reviewMetadataSha256"] = core.digest(folder/"review.json")
         render(folder,job)
         from .marker_quality import build_report
         job["quality"] = build_report(job, folder)
@@ -165,7 +166,6 @@ def run_marker(photo, size, length_mm, width_mm, sets, sheet, out, *, _in_series
             from .mobile_paper import make_mobile_pdf
             job["mobileSha256"] = core.digest(make_mobile_pdf(job, folder))
         job["previewSha256"] = core.digest(folder/"pastal.png")
-        job["reviewMetadataSha256"] = core.digest(folder/"review.json")
         _write(folder/"marker.json",job)
         outputs={"pdf":"pastal.pdf","mobile":"telefon.pdf","plt":layouts[0]["plt"],"preview":"pastal.png",
                  "dxf":"kalip.dxf","tcad":"review.tcad","report":"marker.json"}
