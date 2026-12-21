@@ -117,16 +117,21 @@ def _layouts(data, review_data, sets, width, folder, work):
     return result
 
 
-def run_marker(photo, size, length_mm, width_mm, sets, sheet, out):
-    from .paper_output import render
-    require(type(size) is int and size in range(32,63,2) and type(sets) is int and 1<=sets<=10 and
-            type(width_mm) is int and 300<=width_mm<=3200, "Beden, adet veya en geçersiz.")
+def _new_output(out):
     out=Path(out).expanduser()
     require(not str(out).startswith(("//",chr(92)*2)) and out.name not in ("", ".", ".."), "Yerel yeni klasör seçin.")
     out=out.parent.resolve(strict=True)/out.name
     for root in ("C:/WearCadfe","C:/HPGL","C:/Nester","C:/Nester1","C:/NST"):
         require(not out.is_relative_to(Path(root)), "Makine ve WearCAD dizinlerine çıktı verilemez.")
     require(not os.path.lexists(out),"Sonuç klasörü zaten var.")
+    return out
+
+
+def run_marker(photo, size, length_mm, width_mm, sets, sheet, out):
+    from .paper_output import render
+    require(type(size) is int and size in range(32,63,2) and type(sets) is int and 1<=sets<=10 and
+            type(width_mm) is int and 300<=width_mm<=3200, "Beden, adet veya en geçersiz.")
+    out = _new_output(out)
     with tempfile.TemporaryDirectory(dir=out.parent,prefix=".pastal-") as tmp:
         base=Path(tmp)
         folder=base/"result"
@@ -152,6 +157,10 @@ def run_marker(photo, size, length_mm, width_mm, sets, sheet, out):
                  inputMode="generated" if src.is_relative_to(base) else "saved",
                  sourceLength=study["decision"]["lengthSource"],layouts=layouts)
         render(folder,job)
+        from .marker_quality import build_report
+        job["quality"] = build_report(job, folder)
+        defects = [row["name"] for row in job["quality"]["checks"] if row["status"] == "failed"]
+        require(not defects, "Pastal denetiminde uyuşmazlık bulundu. " + ", ".join(defects))
         _write(folder/"marker.json",job)
         outputs={"pdf":"pastal.pdf","plt":layouts[0]["plt"],"preview":"pastal.png",
                  "dxf":"kalip.dxf","tcad":"review.tcad","report":"marker.json"}
@@ -159,7 +168,34 @@ def run_marker(photo, size, length_mm, width_mm, sets, sheet, out):
                 and core.digest(Path(photo))==source,"Kaynak işlem sırasında değişti.")
         require(not os.path.lexists(out),"Sonuç klasörü kullanımda.")
         folder.rename(out)
-    return dict(folder=str(out),templates=job["templates"],quantity=count,size=size,model=job["model"],
+    return dict(folder=str(out),templates=job["templates"],quantity=count,size=size,model=job["model"],photoSha256=source,
                 lengthMm=length_mm,sets=sets,widthMm=width_mm,mode=job["inputMode"],
                 files={k:str(out/v) for k,v in outputs.items()},plotFiles=[str(out/l["plt"]) for l in layouts],
                 lengthsMm=[l["lengthMm"] for l in layouts],productionApproved=False,deviceSent=False)
+
+
+def run_series(photo, sizes, length_mm, width_mm, sets, out):
+    """Rebuild each size from its own body row. Publish only complete sets."""
+    require(2 <= len(sizes) <= 16 and all(type(s) is int and s in range(32, 63, 2) for s in sizes)
+            and len(set(sizes)) == len(sizes), "32–62 arası en az iki farklı çift EUR bedenini seçin.")
+    out = _new_output(out)
+    with tempfile.TemporaryDirectory(dir=out.parent, prefix=".seri-") as tmp:
+        stage = Path(tmp) / "batch"
+        stage.mkdir()
+        jobs = []
+        for size in sizes:
+            name = f"EUR-{size}"
+            row = run_marker(photo, size, length_mm, width_mm, sets, None, stage / name)
+            if jobs:
+                require(row["photoSha256"] == jobs[0]["photoSha256"] and row["model"] == jobs[0]["model"],
+                        "Seri sırasında fotoğraf veya model değişti.")
+            target = out / name
+            row["folder"] = str(target)
+            row["files"] = {key: str(target / Path(path).name) for key, path in row["files"].items()}
+            row["plotFiles"] = [str(target / Path(path).name) for path in row["plotFiles"]]
+            jobs.append(row)
+        series = dict(schema=1, folder=str(out), sizes=sizes, jobs=jobs, productionApproved=False, deviceSent=False)
+        _write(stage / "series.json", series)
+        require(not os.path.lexists(out), "Seri klasörü kullanımda.")
+        stage.rename(out)
+    return series

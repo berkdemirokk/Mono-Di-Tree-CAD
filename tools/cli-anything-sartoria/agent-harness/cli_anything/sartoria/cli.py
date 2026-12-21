@@ -39,6 +39,10 @@ def show(cmd, data):
         for row in data["checks"]:
             print(f"  {row['size']}   {row['check']:24}  {row['status']}")
         print("Fiziksel prova ve üretim onayı ayrıdır.")
+    elif cmd in ("photo-series", "photo-marker"):
+        for job in data.get("jobs", [data]):
+            print(f"EUR {job['size']}  ·  {job['quantity']} parça  ·  {job['folder']}")
+        print("Kâğıt numunesi. Plottera gönderilmedi.")
     elif cmd=="sample":
         print(f"Numune klasörü  {data['folder']}")
         print("Numune çalışması. Üretim onayı yok.")
@@ -200,6 +204,23 @@ def sample(ctx,model,sizes,values):
     """Mevcut Atölye motoruyla yeni klasöre numune oluştur. Baskı yapmaz."""
     from .atolye import sample as draw
     result(ctx,draw(api.WORKSPACE,model,list(sizes),list(values)))
+
+
+@cli.command("photo-series")
+@click.argument("photo", type=click.Path(path_type=Path))
+@click.option("--sizes", required=True, help="Virgülle ayrılmış EUR bedenleri, örneğin 36,38,40.")
+@click.option("--length-mm", type=click.IntRange(200,2000), required=True)
+@click.option("--width-mm", type=click.IntRange(300,3200), required=True)
+@click.option("--sets", type=click.IntRange(1,10), default=1, show_default=True)
+@click.option("--out", type=click.Path(path_type=Path), required=True)
+@click.pass_context
+def photo_series(ctx, photo, sizes, length_mm, width_mm, sets, out):
+    """Her beden için ayrı, ölçü tablosuna bağlı kâğıt pastalı hazırla."""
+    from .marker import run_series
+    tokens = [token.strip() for token in sizes.split(",")]
+    if not all(len(token)==2 and token.isascii() and token.isdigit() for token in tokens):
+        raise click.BadParameter("EUR bedenlerini 36,38 gibi girin.")
+    result(ctx,run_series(photo, [int(token) for token in tokens], length_mm, width_mm, sets, out))
 
 
 @cli.command("photo-marker")
