@@ -260,6 +260,29 @@ internal sealed class PhotoMarkerJob
         return drawing;
     }
 
+    internal async Task<JsonElement> ReadPlotterProfileAsync(string profile, CancellationToken token)
+    {
+        var result = await InvokeEngineAsync("marker-profile", [Folder, "--profile", profile], token);
+        var pages = result.GetProperty("pages");
+        if (result.GetProperty("ok").ValueKind != JsonValueKind.True || pages.GetArrayLength() != PlotFiles.Length ||
+            new[] { "deviceQualified", "physicalSendEnabled", "deviceSent", "productionApproved", "paperScaleVerified" }
+                .Any(key => result.GetProperty(key).ValueKind != JsonValueKind.False))
+            throw new InvalidDataException(InvalidResult);
+
+        int index = 0;
+        foreach (var page in pages.EnumerateArray())
+        {
+            if (page.GetProperty("model").GetString() != Model || page.GetProperty("size").GetInt32() != Size ||
+                page.GetProperty("page").GetInt32() != index + 1 || page.GetProperty("widthMm").GetInt32() != WidthMm ||
+                page.GetProperty("lengthMm").GetInt32() != LengthsMm[index] || page.GetProperty("material").GetString() != Materials[index] ||
+                !string.Equals(page.GetProperty("markerSha256").GetString(), Digests["marker.json"], StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(page.GetProperty("pltSha256").GetString(), Digests[Path.GetFileName(PlotFiles[index])], StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException(InvalidResult);
+            index++;
+        }
+        return result;
+    }
+
     private static async Task<JsonElement> InvokeEngineAsync(string command,
         IReadOnlyList<string> arguments, CancellationToken token)
     {

@@ -234,6 +234,16 @@ def photo_series(ctx, photo, sizes, length_mm, width_mm, sets, out):
     result(ctx,run_series(photo, [int(token) for token in tokens], length_mm, width_mm, sets, out))
 
 
+@cli.command("marker-profile")
+@click.argument("jobs", nargs=-1, required=True, type=click.Path(path_type=Path, exists=True, file_okay=False))
+@click.option("--profile", required=True, type=click.Path(path_type=Path, exists=True, dir_okay=False))
+@click.pass_context
+def marker_profile(ctx, jobs, profile):
+    """Mevcut PLT paftalarının biçimini, çizim birimini ve boyutlarını yerel profille karşılaştır."""
+    from .profile_review import review_profile
+    result(ctx, review_profile(profile, jobs))
+
+
 @cli.command("marker-page-cad")
 @click.argument("job_folder", type=click.Path(path_type=Path))
 @click.option("--page", type=click.IntRange(min=1), required=True)

@@ -56,7 +56,7 @@ public partial class PhotoMarkerWindow : Window
             InvalidateResult();
         };
         PhotoPath.TextChanged += (_, _) => UpdatePhoto();
-        Closed += (_, _) => { closed = true; pending?.Cancel(); pageWork?.Cancel(); ReleaseTemporaryPhoto(); };
+        Closed += (_, _) => { closed = true; pending?.Cancel(); pageWork?.Cancel(); profileWork?.Cancel(); ReleaseTemporaryPhoto(); };
         InvalidateResult();
     }
 
@@ -86,6 +86,8 @@ public partial class PhotoMarkerWindow : Window
     private void SetActions(bool enabled)
     {
         foreach (var b in new[] { OpenPdf, OpenMobile, OpenPlt, OpenDxf, OpenTcad, OpenFolder, Zoom }) b.IsEnabled = enabled;
+        ReviewProfileButton.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        ReviewProfileButton.IsEnabled = enabled && profileWork == null;
         OpenPageCad.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
         OpenPageCad.IsEnabled = enabled && pageWork == null && PageChoice.SelectedIndex > 0;
         Preview.Cursor = enabled ? Cursors.Hand : Cursors.Arrow;
@@ -95,6 +97,7 @@ public partial class PhotoMarkerWindow : Window
     private void InvalidateResult()
     {
         revision++;
+        ClearProfileReview();
         pageWork?.Cancel();
         job = null;
         series = [];
@@ -457,6 +460,7 @@ public partial class PhotoMarkerWindow : Window
     {
         if (ResultSize.SelectedIndex < 0 || ResultSize.SelectedIndex >= series.Length) return;
         var result = series[ResultSize.SelectedIndex];
+        ClearProfileReview();
         job = result;
         PageChoice.SelectedIndex = -1;
         PageChoice.ItemsSource = result.Materials.Select((m, i) => $"{i+1:00}   {m}")
