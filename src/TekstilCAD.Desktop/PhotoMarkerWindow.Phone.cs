@@ -11,6 +11,7 @@ public partial class PhotoMarkerWindow
 {
     private string? temporaryPhoto;
     private string? requestPhotoDigest;
+    private string? registeredPhoto;
     private readonly HashSet<string> pendingCleanup = new(StringComparer.OrdinalIgnoreCase);
 
     // The request carries JPEG bytes and measurements, never a destination or command.
@@ -31,6 +32,26 @@ public partial class PhotoMarkerWindow
             if (stream.Length is < 1 or > 16777216) throw new InvalidDataException();
             using var file = JsonDocument.Parse(stream, new JsonDocumentOptions { MaxDepth = 4 });
             var root = file.RootElement;
+            if (root.TryGetProperty("kind", out var kind) && kind.ValueKind == JsonValueKind.String &&
+                kind.GetString() == "registered_photo_request")
+            {
+                var request = RegisteredPhotoRequest.Parse(root);
+                string? workspace = Environment.GetEnvironmentVariable("SARTORIA_WORKSPACE");
+                if (string.IsNullOrWhiteSpace(workspace))
+                {
+                    string? tools = Environment.GetEnvironmentVariable("SARTORIA_TOOL_ROOT");
+                    if (string.IsNullOrWhiteSpace(tools)) tools = Path.Combine(AppContext.BaseDirectory, "Sartoria");
+                    workspace = File.ReadAllText(Path.Combine(tools, "runtime", "workspace.txt")).Trim();
+                }
+                string original = request.ResolvePhoto(workspace);
+                SetPhoto(original);
+                if (Photo.Source is null) throw new InvalidDataException();
+                registeredPhoto = original;
+                requestPhotoDigest = request.SourceSha256;
+                SuitComponent.SelectedIndex = request.Component switch { "ceket" => 0, "pantolon" => 1, _ => -1 };
+                ApplyPhoneFields(path, [request.Size], request.LengthMm, request.WidthMm, request.Sets);
+                return;
+            }
             RequireFields(root, "schema","kind","sizes","lengthMm","widthMm","sets","photo");
             if (root.GetProperty("schema").GetInt32() != 1 || root.GetProperty("kind").GetString() != "photo_request")
                 throw new InvalidDataException();
@@ -73,24 +94,29 @@ public partial class PhotoMarkerWindow
             }
             SetPhoto(temporary);
             if (Photo.Source is null) throw new InvalidDataException();
-            static string Format(int n) => n.ToString(CultureInfo.InvariantCulture);
-            EurSize.SelectedItem = Format(requested[0]);
-            ExtraSizes.Text = string.Join(",", requested.Skip(1).Select(Format));
-            LengthMm.Text = Format(length);
-            WidthMm.Text = Format(width);
-            Sets.Text = Format(sets);
-            FileCaption.Text = "iPhone  ·  " + Path.GetFileName(path);
-            FileCaption.ToolTip = path;
-            Report("iPhone isteği açıldı. Bedenleri ve ölçüleri kontrol edip Pastal hazırla’ya basın.");
+            ApplyPhoneFields(path, requested, length, width, sets);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or
             NotSupportedException or FormatException or JsonException or InvalidOperationException or
-            ArgumentException or System.Runtime.InteropServices.COMException)
+            ArgumentException or KeyNotFoundException or System.Runtime.InteropServices.COMException)
         {
             ReleaseTemporaryPhoto();
             SetPhoto("");
             Report("iPhone isteği geçersiz. Fotoğraf ve ölçüleri içeren güncel istek dosyasını seçin.", true);
         }
+    }
+
+    private void ApplyPhoneFields(string path, int[] requested, int length, int width, int sets)
+    {
+        static string Format(int n) => n.ToString(CultureInfo.InvariantCulture);
+        EurSize.SelectedItem = Format(requested[0]);
+        ExtraSizes.Text = string.Join(",", requested.Skip(1).Select(Format));
+        LengthMm.Text = Format(length);
+        WidthMm.Text = Format(width);
+        Sets.Text = Format(sets);
+        FileCaption.Text = "iPhone  ·  " + Path.GetFileName(path);
+        FileCaption.ToolTip = path;
+        Report("iPhone isteği açıldı. Bedenleri ve ölçüleri kontrol edip Pastal hazırla’ya basın.");
     }
 
     private static void RequireFields(JsonElement node, params string[] names)
@@ -104,15 +130,16 @@ public partial class PhotoMarkerWindow
     // Keep the selected bytes read-locked throughout the background job.
     private FileStream? LockPhoneInput(string input)
     {
-        if (temporaryPhoto == null) return null;
-        if (!string.Equals(input, temporaryPhoto, StringComparison.OrdinalIgnoreCase))
+        string? boundPhoto = temporaryPhoto ?? registeredPhoto;
+        if (boundPhoto == null) return null;
+        if (!string.Equals(input, boundPhoto, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("İstek fotoğrafı değişti. İsteği yeniden açın.");
         var file = File.Open(input, FileMode.Open, FileAccess.Read, FileShare.Read);
         try
         {
-            if (file.Length > 8388608 || !string.Equals(Convert.ToHexString(SHA256.HashData(file)),
+            if (file.Length > (registeredPhoto == null ? 8388608 : 48 * 1024 * 1024) || !string.Equals(Convert.ToHexString(SHA256.HashData(file)),
                     requestPhotoDigest, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Geçici fotoğraf değişti. iPhone isteğini yeniden açın.");
+                throw new InvalidDataException("İstek fotoğrafı değişti. iPhone isteğini yeniden açın.");
             return file;
         }
         catch { file.Dispose(); throw; }
@@ -121,7 +148,7 @@ public partial class PhotoMarkerWindow
     private void ReleaseTemporaryPhoto()
     {
         if (temporaryPhoto is { } owned) pendingCleanup.Add(owned);
-        temporaryPhoto = requestPhotoDigest = null;
+        temporaryPhoto = registeredPhoto = requestPhotoDigest = null;
         RetryCleanup();
     }
 

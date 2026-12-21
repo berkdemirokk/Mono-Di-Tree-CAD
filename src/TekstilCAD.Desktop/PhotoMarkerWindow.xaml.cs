@@ -177,7 +177,7 @@ public partial class PhotoMarkerWindow : Window
             using var source = File.OpenRead(file);
             if (source.Length == 2224649 &&
                 Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(source)).Equals(
-                    "FC6104EBD27192993804A580E9B1FD1FB5B988BCBFA49D00FB169D4EB381880A", StringComparison.Ordinal))
+                    TekstilCAD.FileFormats.RegisteredPhotoRequest.SuitPhoto, StringComparison.OrdinalIgnoreCase))
                 SuitOptions.Visibility = Visibility.Visible;
             DropPrompt.Visibility = Visibility.Collapsed;
         }
