@@ -40,6 +40,8 @@ internal static class PhotoMarkerAcceptance
             Directory.CreateDirectory(output);
             AppPaths.UseVerificationDirectory(Directory.CreateDirectory(
                 Path.Combine(output, "appdata-" + Guid.NewGuid().ToString("N"))).FullName);
+            CheckProjectDirectoryFallback();
+            checks.Add("project-directory-local-fallback");
             var oldJobs = Directory.GetDirectories(output).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             studio = new MainWindow { PhotoMarkerVerification = true };
@@ -174,15 +176,16 @@ internal static class PhotoMarkerAcceptance
                 var open = actions.Single(action => action.Name == "OpenTcad");
                 string original = Path.Combine(folder, "review.tcad");
                 var originalVersion = ProjectStorage.CaptureVersion(original);
+                var selected = resultSize.SelectedItem;
+                var availableSizes = resultSize.Items.Cast<object>().ToArray();
+                var oldPreview = preview.Source;
+                string oldSummary = summary.Text;
                 studio.BeforeProjectReadForVerification = () => Interlocked.Increment(ref reads);
                 studio.ProjectOpenErrorForVerification = error => openError = error;
                 if (cancelFirst)
                 {
                     studio.Commit("Kaydedilmemiş proje", () => studio.Document.Name = $"Deneme EUR {size}");
                     var before = studio.Document.Clone();
-                    var selected = resultSize.SelectedItem;
-                    var oldPreview = preview.Source;
-                    string oldSummary = summary.Text;
                     int prompts = 0;
                     studio.ConfirmOpenDiscardForVerification = () => { prompts++; return (false, false); };
                     Click(open);
@@ -242,6 +245,20 @@ internal static class PhotoMarkerAcceptance
                 checks.Add($"ctrl-s-protects-review-{size}");
                 Require(!markerClosed && studio.CurrentPhotoMarker == window && !studio.IsVisible && !window.IsVisible,
                     "Doğrulamada CAD ve fotoğraf pencereleri gizli kalmalı.");
+                // Return through the real studio entry after editing the review copy.
+                var openedDocument = studio.Document;
+                Click(Find<Button>(studio, "PhotoMarkerEntry"));
+                window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                Require(!markerClosed && ReferenceEquals(studio.CurrentPhotoMarker, window) &&
+                        ReferenceEquals(studio.Document, openedDocument) && reads == 1 &&
+                        !Application.Current.Windows.Cast<Window>().Any(item => item.IsVisible),
+                    "Pastala dönüşte çalışma değişti, pencere yenilendi veya doğrulama görünür oldu.");
+                Require(resultSize.Items.Cast<object>().SequenceEqual(availableSizes) &&
+                        Equals(resultSize.SelectedItem, selected) && selected?.ToString() == size.ToString() &&
+                        summary.Text == oldSummary && oldPreview != null && ReferenceEquals(preview.Source, oldPreview),
+                    $"CAD’den dönüşte EUR {size} seçimi veya hazır pastal korunmadı.");
+                CheckActions(true);
+                checks.Add($"reenter-{(availableSizes.Length > 1 ? "series" : "marker")}-after-cad-{size}");
                 return pieces.Select(p => p.Id).ToArray();
             }
             report["loadedPieceIds"] = OpenReview(jobs[0], 36, cancelFirst: true);
@@ -418,6 +435,28 @@ internal static class PhotoMarkerAcceptance
             studio?.Close();
         }
         return (bool)report["ok"] ? 0 : 1;
+    }
+
+    private static void CheckProjectDirectoryFallback()
+    {
+        string preferred = Path.Combine(AppPaths.DataDirectory, "klasor-yerinde-dosya");
+        string fallback = Path.Combine(AppPaths.DataDirectory, "Projects");
+        var previous = AppPaths.InteractiveProjectsDirectory;
+        // CreateNew and the read-only share protect the existing file throughout the attempt.
+        using var sentinel = new FileStream(preferred, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read);
+        sentinel.WriteByte(0x51);
+        sentinel.Flush();
+        try
+        {
+            AppPaths.InteractiveProjectsDirectory = preferred;
+            string actual = AppPaths.PrepareProjectsDirectory();
+            Require(string.Equals(actual, fallback, StringComparison.OrdinalIgnoreCase) && Directory.Exists(fallback),
+                "Tercih edilen konum dosya olduğunda yerel Projects klasörü hazırlanmadı.");
+            sentinel.Position = 0;
+            Require(sentinel.Length == 1 && sentinel.ReadByte() == 0x51,
+                "Tercih edilen klasörün yerindeki dosya değişti.");
+        }
+        finally { AppPaths.InteractiveProjectsDirectory = previous; }
     }
 
     private static string CheckMobilePdf(string folder)
