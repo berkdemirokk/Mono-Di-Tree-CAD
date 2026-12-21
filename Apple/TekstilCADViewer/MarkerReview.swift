@@ -308,10 +308,16 @@ private struct MarkerPages: View {
     private func pieces(on sheet: PaperMarker.Sheet) -> some View {
         LazyVStack(alignment: .leading, spacing: 12) {
             Text("Paftadaki parçalar").font(.headline).accessibilityAddTraits(.isHeader)
+            if let face = sheet.face {
+                let direction = face == "up" ? "yukarı" : "aşağı"
+                Text(verbatim: "Tek kat numune planı · Kumaşın düzgün yüzü \(direction), kalıp yazısı üstte.")
+                    .font(.subheadline).foregroundStyle(AppTheme.muted)
+            }
             ForEach(sheet.pieces, id: \.copyId) { piece in
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: "\(piece.code) · \(piece.name)").font(.body.weight(.medium))
-                    let placement = piece.mirror ? " · Aynalı" : sheet.fold ? " · Kumaş katında" : ""
+                    Text(verbatim: "\(piece.cutLabel ?? piece.code) · \(piece.name)").font(.body.weight(.medium))
+                    let placement = piece.wearerSide.map { $0 == "right" ? " · Giyenin sağı" : " · Giyenin solu" }
+                        ?? (piece.mirror ? " · Aynalı" : sheet.fold ? " · Kumaş katında" : "")
                     Text(verbatim: "\(piece.set). takım · \(piece.copy). kopya\(placement) · \(piece.notches) çıt")
                         .font(.subheadline).foregroundStyle(AppTheme.muted)
                 }

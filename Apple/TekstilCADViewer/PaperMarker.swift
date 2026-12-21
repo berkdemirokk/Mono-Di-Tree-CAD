@@ -30,6 +30,7 @@ struct PaperMarker: Decodable, Sendable {
 
     struct Piece: Decodable, Sendable {
         let code, name, method, material: String
+        let face, cutLabel, wearerSide, pairedUpperBack: String?
         let copyId, sourceId: UUID
         let set, copy, notches: Int
         let mirror: Bool
@@ -48,6 +49,7 @@ struct PaperMarker: Decodable, Sendable {
 
     struct Sheet: Decodable, Sendable {
         let material: String
+        let face: String?
         let widthMm, lengthMm: Int
         let fold: Bool
         let pieces: [Piece]
@@ -97,6 +99,7 @@ struct PaperMarker: Decodable, Sendable {
     let schema, size, lengthMm, widthMm, sets, templates, quantity: Int
     let model, status, inputMode: String
     let productionApproved, physicalFit, deviceSent: Bool
+    let physicalFaceVerified: Bool?
     let layouts: [Sheet]
     let quality: Quality?
 
@@ -154,8 +157,12 @@ struct PaperMarker: Decodable, Sendable {
               (1...10).contains(sets), (1...500).contains(templates),
               (templates * sets...templates * sets * 4).contains(quantity),
               !layouts.isEmpty, layouts.count <= quantity else { throw Problem.format }
-        guard status == "paper_review", !productionApproved, !physicalFit, !deviceSent else {
+        guard status == "paper_review", !productionApproved, !physicalFit, !deviceSent, physicalFaceVerified != true else {
             throw Problem.status
+        }
+        if model == "elbise" {
+            guard inputMode == "saved", size == 36, lengthMm == 1100,
+                  physicalFaceVerified == false, templates == 14, quantity == 16 * sets else { throw Problem.inventory }
         }
         try quality?.validate(textIsValid: validText)
 
@@ -174,6 +181,12 @@ struct PaperMarker: Decodable, Sendable {
                       (1...sets).contains(piece.set), piece.copy >= 1, piece.copy <= piece.copiesPerSet,
                       piece.mirror == (piece.method == "çift" && piece.copy == 2),
                       sheet.fold == (piece.method == "kat") else { throw Problem.inventory }
+                if model == "elbise" {
+                    try validateDressPiece(piece, on: sheet)
+                } else if sheet.face != nil || piece.face != nil || piece.wearerSide != nil ||
+                            piece.cutLabel != nil || piece.pairedUpperBack != nil {
+                    throw Problem.inventory
+                }
                 if let previous = templatesByID[piece.sourceId] {
                     guard previous.code == piece.code, previous.name == piece.name,
                           previous.method == piece.method, previous.material == piece.material else {
@@ -191,6 +204,23 @@ struct PaperMarker: Decodable, Sendable {
               Set(templatesByID.values.map(\.code)).count == templates,
               templatesByID.values.allSatisfy({ slots[$0.sourceId]?.count == sets * $0.copiesPerSet }) else {
             throw Problem.inventory
+        }
+    }
+
+    private func validateDressPiece(_ piece: Piece, on sheet: Sheet) throws {
+        let outer = sheet.material == "Ana kumaş"
+        let prefix = outer ? "P" : "L"
+        let codes = (1...7).map { "\(prefix)0\($0)" }
+        guard (outer || sheet.material == "Astar"), codes.contains(piece.code),
+              sheet.face == (outer ? "up" : "down"), piece.face == sheet.face else { throw Problem.inventory }
+        if piece.code == prefix + "06" {
+            let left = piece.copy == 2
+            guard piece.method == "çift", piece.cutLabel == piece.code + (left ? "-L" : "-R"),
+                  piece.wearerSide == (left ? "left" : "right"),
+                  piece.pairedUpperBack == prefix + (left ? "03" : "02") else { throw Problem.inventory }
+        } else {
+            guard piece.method == "tam", piece.cutLabel == piece.code,
+                  piece.wearerSide == nil, piece.pairedUpperBack == nil else { throw Problem.inventory }
         }
     }
 
