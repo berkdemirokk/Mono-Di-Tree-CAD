@@ -167,7 +167,8 @@ if ($SuitPhoto) {
         'ceket-photo-zoom-control-wheel-escape', 'ceket-photo-ctrl-enter-reopens-selected-page',
         'ceket-photo-layout-pages-and-overview', 'ctrl-s-protects-review-36', 'reenter-marker-after-cad-36',
         'suit-ceket-generate-13-checks-open-save-cad', 'ctrl-s-protects-review-36', 'reenter-marker-after-cad-36',
-        'suit-pantolon-generate-13-checks-open-save-cad', 'suit-switch-clears-results-preserves-cad'
+        'suit-pantolon-generate-13-checks-open-save-cad', 'suit-switch-clears-results-preserves-cad',
+        'registered-phone-request-import-reject-and-generate'
     )
 }
 Assert-StudioEvidence ($result.checks -is [array] -and $result.checks.Count -eq $required.Count) "Expected $($required.Count) packaged verification steps"
@@ -359,6 +360,7 @@ if ($SuitPhoto) {
         }
         $markerJobs++
     }
+    $markerJobs++ # One additional verified job from the registered iPhone request.
 }
 Assert-StudioEvidence ((Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash -eq $photoHash) 'The input photograph changed.'
 $summary = [ordered]@{

@@ -835,6 +835,7 @@ internal static class PhotoMarkerAcceptance
                         protectedFiles.All(version => Equals(version, ProjectStorage.CaptureVersion(version.FullPath))),
                     "Başka fotoğrafa geçerken takım seçimi kaldı veya önceki dosyalardan biri değişti.");
                 checks.Add("suit-switch-clears-results-preserves-cad");
+                RegisteredPhoneAcceptance.Check(window, directory, output, checks);
             }
             report["ok"] = true;
         }
