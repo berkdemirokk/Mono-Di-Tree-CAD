@@ -111,10 +111,11 @@ class WaistbandFoldTests(unittest.TestCase):
             marker_quality._waistband_fold(piece)
 
     def test_original_and_uneven_collinear_subdivision(self):
-        for code, _, _, piece in self.samples():
-            for split in (False, True):
+        for code, _, _, original in self.samples():
+            for split in ("original", "uneven", "across-axis"):
                 with self.subTest(piece=code, split=split):
-                    if split:
+                    piece = copy.deepcopy(original)
+                    if split == "uneven":
                         # One attachment segment and one short end, no corresponding
                         # vertices on the other wing. The paths still coincide.
                         ring = [complex(*p) for p in piece["cut"][:-1]]
@@ -122,6 +123,17 @@ class WaistbandFoldTests(unittest.TestCase):
                         ring.insert(end+1, ring[end] + (ring[end+1]-ring[end])/4)
                         ring.insert(1, ring[0]+(ring[1]-ring[0])/3)
                         update_cut(piece, ring)
+                    elif split == "across-axis":
+                        # One continuous short end still crosses the fold exactly once.
+                        ring = [complex(*p) for p in piece["cut"][:-1]]
+                        end = ring.index(corners(piece)[1])
+                        u, v = ring[end:end+2]
+                        center = (u+v)/2
+                        self.assertEqual(center.imag, axis(piece)[1][1])
+                        offset = 0.000004 * (v-u)/abs(v-u)
+                        ring[end+1:end+1] = [center-offset, center+offset]
+                        update_cut(piece, ring)
+                        self.assertLess(max(measurements(piece)), 1e-8)
                     before = copy.deepcopy(piece)
                     self.measured(before, marker_quality._waistband_fold(piece))
                     self.assertEqual(piece, before)
