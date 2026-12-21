@@ -170,7 +170,12 @@ public partial class PhotoMarkerWindow : Window
         var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
         var source = decoder.Frames[0];
         if ((long)source.PixelWidth * source.PixelHeight > 60000000) throw new InvalidDataException("Çözünürlük çok yüksek.");
-        int orientation = photo && decoder is JpegBitmapDecoder ? JpegOrientation(source) : 1;
+        int orientation = !photo ? 1 : decoder switch
+        {
+            JpegBitmapDecoder => JpegOrientation(source),
+            PngBitmapDecoder => PngOrientation(stream),
+            _ => 1
+        };
         stream.Position = 0;
         var image = new BitmapImage();
         image.BeginInit();
