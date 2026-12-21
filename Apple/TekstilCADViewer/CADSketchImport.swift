@@ -20,7 +20,7 @@ enum CADSketchImport {
         let trimSet = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "."))
         let limited = String(cleaned.trimmingCharacters(in: trimSet).prefix(60))
             .trimmingCharacters(in: trimSet)
-        return (limited.isEmpty ? "Mono Di Tree cizimi" : limited) + ".tcad"
+        return (limited.isEmpty ? "Sartoria CAD cizimi" : limited) + ".tcad"
     }
 
     private static func number(_ value: Any?) -> Double? {

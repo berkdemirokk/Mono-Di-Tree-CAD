@@ -141,6 +141,9 @@ final class ScreenshotTourTests: XCTestCase {
 
     func testTour02ExampleSaveAndRecents() {
         let app = launch(["--ui-test-reset-draft"])
+        let homeName = app.staticTexts["Sartoria CAD"]
+        XCTAssertTrue(homeName.waitForExistence(timeout: 15))
+        XCTAssertTrue(homeName.isHittable, "Sartoria CAD should be visible on the home screen")
         XCTAssertTrue(reachAndTap(app.buttons["Örnekle dene"], in: app))
         XCTAssertTrue(app.staticTexts["2 parça • Tümü ekranda"].waitForExistence(timeout: 10))
         snap("09-example-two-pieces")
@@ -263,20 +266,51 @@ final class ScreenshotTourTests: XCTestCase {
 
     /// The finger drawing sheet, empty and with four corners tapped.
     func testTour09FingerDrawingSheet() {
+        continueAfterFailure = false
         let app = launch(["--ui-test-reset-draft"])
         XCTAssertTrue(openEditorWithRectangle(app))
         XCTAssertTrue(reachAndTap(app.buttons["Parmakla şekil çiz"], in: app))
         XCTAssertTrue(app.navigationBars["Parmakla çiz"].waitForExistence(timeout: 10))
-        snap("26-finger-drawing-empty")
+        let canvas = app.descendants(matching: .any)["composer-canvas"]
+        let scroll = app.scrollViews["composer-scroll"]
+        let count = app.staticTexts["composer-point-count"]
+        let finish = app.buttons["Şekli çizime ekle"]
+        XCTAssertTrue(canvas.waitForExistence(timeout: 5))
+        XCTAssertTrue(scroll.waitForExistence(timeout: 5))
+        XCTAssertTrue(count.waitForExistence(timeout: 5))
+        XCTAssertEqual(count.label, "0 nokta")
+        XCTAssertTrue(finish.waitForExistence(timeout: 5))
+        XCTAssertFalse(finish.isEnabled)
 
-        let canvas = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label == %@", "Parmakla nokta ekleme tuvali")).firstMatch
-        if canvas.waitForExistence(timeout: 5), canvas.isHittable {
-            for (dx, dy) in [(0.35, 0.3), (0.65, 0.3), (0.65, 0.7), (0.35, 0.7)] {
-                canvas.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: dy)).tap()
-            }
-            snap("27-finger-drawing-four-points")
+        // The iPad sheet can end well above the bottom of the device screen.
+        let top = app.navigationBars["Parmakla çiz"].frame.maxY + 8
+        let bottom = count.frame.minY - 16
+        for _ in 0..<8 {
+            let frame = canvas.frame
+            if frame.minY >= top && frame.maxY <= bottom { break }
+            let up = frame.maxY > bottom
+            let from = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.55 : 0.43))
+            let to = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.43 : 0.55))
+            from.press(forDuration: 0.05, thenDragTo: to)
         }
+        XCTAssertTrue(canvas.isHittable)
+        let radius = min(canvas.frame.width, canvas.frame.height) * 0.18
+        XCTAssertGreaterThan(canvas.frame.midY - radius, top)
+        XCTAssertLessThan(canvas.frame.midY + radius, bottom)
+        snap("26-finger-drawing-empty")
+        let corners = [(-radius, -radius), (radius, -radius), (radius, radius), (-radius, radius)]
+        for (index, corner) in corners.enumerated() {
+            let center = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            center.withOffset(CGVector(dx: corner.0, dy: corner.1)).tap()
+            let updated = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "label == %@", "\(index + 1) nokta"), object: count)
+            XCTAssertEqual(XCTWaiter().wait(for: [updated], timeout: 5), .completed)
+        }
+        XCTAssertTrue(count.isHittable)
+        XCTAssertEqual(count.label, "4 nokta")
+        XCTAssertTrue(finish.isEnabled)
+        XCTAssertTrue(finish.isHittable)
+        snap("27-finger-drawing-four-points")
     }
 
     /// The corner point editor for a rectangle.
