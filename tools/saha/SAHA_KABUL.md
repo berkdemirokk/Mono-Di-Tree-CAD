@@ -41,7 +41,7 @@ Ayrı, boş bir deneme projesinde her satır için Ctrl+K ile kutuya odaklanın,
 | on beş santim yatay çizgi | 150 mm yatay çizgi | | |
 | seksen dikey çizgi | 800 mm dikey çizgi | | |
 
-Komutların sayısal örnekleri ve dönüş yönleri [çözümleyici testlerinde](../tests/TekstilCAD.Tests/Commands/CommandParserTests.cs) bulunur. Sözlerin Windows tarafından rakamla veya yazıyla aktarılması denemenin bir parçasıdır.
+Komutların sayısal örnekleri ve dönüş yönleri [çözümleyici testlerinde](../../tests/TekstilCAD.Tests/Commands/CommandParserTests.cs) bulunur. Sözlerin Windows tarafından rakamla veya yazıyla aktarılması denemenin bir parçasıdır.
 
 ## Kâğıt ölçeği ve bağımsız DXF
 
@@ -100,4 +100,4 @@ python -m unittest -v test_saha
 python saha.py telefon.tcad windows.tcad donus.tcad telefon.pdf
 ```
 
-Örnek adları kendi çıktı adlarınızla değiştirin. Referans dosyasını değiştirmeyin. TCAD denetimi yalnız bu örneğin nokta konumlarını (0,01 mm), parça türlerini ve sayısını karşılaştırır. PDF denetimi iPhone çıktısında altı kesiti (0,25 mm) ve A4 boyutunu kontrol eder. Şema, tüm sayfa, ekran görünümü ve fiziksel baskı ayrıca değerlendirilir. Dijital eşikler baskı toleransı değildir.
+Örnek adları kendi çıktı adlarınızla değiştirin. Referans dosyasını değiştirmeyin. TCAD denetimi yalnız bu örneğin nokta konumlarını (0,01 mm), parça türlerini ve sayısını karşılaştırır. PDF denetimi iPhone çıktısında yedi kesiti (0,25 mm) ve A4 boyutunu kontrol eder. İç çizgi 32 mm ile 82 mm arasında kesintisiz uzanmalı ve 50 mm olmalıdır. Şema, tüm sayfa, ekran görünümü ve fiziksel baskı ayrıca değerlendirilir. Dijital eşikler baskı toleransı değildir.

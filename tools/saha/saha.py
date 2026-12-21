@@ -53,15 +53,7 @@ def check_pdf(path):
         if any(abs(a / unit - b) > 0.05 for a, b in
                zip(page.rect[2:], (210, 297))):
             raise ValueError("Dikey A4 bekleniyor")
-        # PatternBriefPDFTests.swift ile aynı kesitler, ayrıca iç ölçü çizgisi.
-        for horizontal, fixed, start, end, targets in [
-            (True, 27, 11, 154, [12, 47]),
-            (True, 57, 11, 154, [12, 152]),
-            (False, 22, 16, 99, [17, 97]),
-            (False, 92, 16, 99, [37, 97]),
-            (False, 52, 16, 99, [37, 67, 97]),
-            (True, 286.25, 8, 61, [10, 60]),
-        ]:
+        def ink_spans(horizontal, fixed, start, end):
             box = (start, fixed, end, fixed + 0.05)
             if not horizontal:
                 box = (box[1], box[0], box[3], box[2])
@@ -71,15 +63,35 @@ def check_pdf(path):
             pixels = pix.samples
             scan = (pixels[:pix.width] if horizontal else pixels[::pix.width])
             offset = pix.x if horizontal else pix.y
-            marks = []
+            spans = []
             for i, shade in enumerate(scan + b"\xff"):
                 if shade < 150 and (not i or scan[i - 1] >= 150):
                     first = i
                 if shade >= 150 and i and scan[i - 1] < 150:
-                    marks.append((offset + (first + i) / 2) / 20)
+                    spans.append(((offset + first) / 20, (offset + i) / 20))
+            return spans
+
+        # PatternBriefPDFTests.swift ile aynı kesitler, ayrıca iç ölçü çizgisi.
+        for horizontal, fixed, start, end, targets in [
+            (True, 27, 11, 154, [12, 47]),
+            (True, 57, 11, 154, [12, 152]),
+            (False, 22, 16, 99, [17, 97]),
+            (False, 92, 16, 99, [37, 97]),
+            (True, 286.25, 8, 61, [10, 60]),
+            (False, 52, 16, 99, [37, 67, 97]),
+        ]:
+            marks = [(a + b) / 2 for a, b in ink_spans(horizontal, fixed, start, end)]
             if len(marks) != len(targets) or any(
                     abs(a - b) > 0.25 for a, b in zip(marks, targets)):
                 raise ValueError(f"{fixed} mm kesitinde beklenen {targets}, bulunan {marks}")
+            if not horizontal and fixed == 52:
+                # Düşey kesit tek başına kısalmış veya kopuk bir çizgiyi ayıramaz.
+                inner = ink_spans(True, marks[1], 16, 148)
+                if len(inner) != 1:
+                    raise ValueError("İç ölçü çizgisi eksik veya kesintili")
+                left, right = inner[0]
+                if max(abs(left - 32), abs(right - 82), abs(right - left - 50)) > 0.25:
+                    raise ValueError(f"İç çizgi uçları 32 ve 82 mm olmalı, bulunan {left} ve {right}")
 
 
 def main():
