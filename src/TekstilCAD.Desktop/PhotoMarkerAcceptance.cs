@@ -706,6 +706,7 @@ internal static partial class PhotoMarkerAcceptance
                     "Elbise CAD kopyasında 16 kesim, 90 şablon çıtı veya 14 NET hattı eksik.");
                 Require(Equals(beforePhoto, ProjectStorage.CaptureVersion(source)), "Elbise fotoğrafı üretimde değişti.");
                 checks.Add("registered-dress-marker-opens-in-cad");
+                CheckCachedDressPage(studio, window, directory, checks);
             }
             string? suitPhoto = Environment.GetEnvironmentVariable("SARTORIA_TEST_SUIT_PHOTO");
             if (!string.IsNullOrWhiteSpace(suitPhoto))
