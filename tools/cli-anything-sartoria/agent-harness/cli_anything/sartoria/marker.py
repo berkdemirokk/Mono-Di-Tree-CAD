@@ -161,8 +161,10 @@ def run_marker(photo, size, length_mm, width_mm, sets, sheet, out):
         job["quality"] = build_report(job, folder)
         defects = [row["name"] for row in job["quality"]["checks"] if row["status"] == "failed"]
         require(not defects, "Pastal denetiminde uyuşmazlık bulundu. " + ", ".join(defects))
+        from .mobile_paper import make_mobile_pdf
+        job["mobileSha256"] = core.digest(make_mobile_pdf(job, folder))
         _write(folder/"marker.json",job)
-        outputs={"pdf":"pastal.pdf","plt":layouts[0]["plt"],"preview":"pastal.png",
+        outputs={"pdf":"pastal.pdf","mobile":"telefon.pdf","plt":layouts[0]["plt"],"preview":"pastal.png",
                  "dxf":"kalip.dxf","tcad":"review.tcad","report":"marker.json"}
         require(all(core.digest(src/f)==h==core.digest(folder/f) for f,h in stamps.items())
                 and core.digest(Path(photo))==source,"Kaynak işlem sırasında değişti.")
