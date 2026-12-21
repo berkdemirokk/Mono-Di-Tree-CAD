@@ -674,6 +674,7 @@ public partial class PhotoMarkerWindow : Window
             var popup = new Window { Title = "Kalıp Atölyesi   ·   Denetim", Background = Background, Foreground = Foreground,
                 FontSize = 14, Content = new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
                 Width = 630, Height = Math.Min(730, Height), WindowStartupLocation = WindowStartupLocation.CenterOwner };
+            popup.Resources.MergedDictionaries.Add(Resources);
             popup.PreviewKeyDown += (_, args) => { if (args.Key == Key.Escape) popup.Close(); };
             if (studio.PhotoMarkerVerification)
             {
