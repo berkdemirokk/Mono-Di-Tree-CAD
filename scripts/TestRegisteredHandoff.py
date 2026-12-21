@@ -6,10 +6,12 @@ The second argument is the directory containing the current WPF accept.json.
 from collections import Counter
 from html.parser import HTMLParser
 from importlib.util import module_from_spec, spec_from_file_location
+from io import BytesIO
 import json
 from pathlib import Path
 import re
 import stat
+import subprocess
 import sys
 from urllib.parse import unquote, urlsplit
 from uuid import NAMESPACE_URL, uuid5
@@ -23,6 +25,8 @@ spec.loader.exec_module(checks)
 require, digest = checks.require, checks.digest
 
 ARCHIVE = "Kayitli-modeller.zip"
+APPLE = "iPhone-kaynak.zip"
+CATALOG = "Apple/TekstilCADViewer/RegisteredMarkers.json"
 SUIT = "fc6104ebd27192993804a580e9b1fd1fb5b988bcbfa49d00fb169d4eb381880a"
 # WPF key, model, photo, length, templates, copies, template notches, placed notches, CAD paths
 MODELS = {
@@ -125,6 +129,44 @@ def verify_copies(job, pattern, review, cad_ids):
     verify_quality(job, counts, len(cad_ids))
 
 
+def distributed_catalog(output, links):
+    path = output / APPLE
+    require(links[path] > 0, "iPhone kaynak arşivi bağlantısı eksik")
+    receipt = checks.parse_record(read(output / "apple-kaynak.json"))
+    commit = receipt["sourceCommit"]
+    require(re.fullmatch("[0-9a-f]{40}", commit) and receipt["xcodeBuilt"] is False
+            and receipt["deviceTested"] is False, "Apple sürüm kaydı veya cihaz doğrulaması hatalı")
+    raw = read(path)
+    require(digest(raw) == receipt["archiveSha256"], "iPhone kaynak arşivi SHA-256 farklı")
+    # Compare the tracked files at the declared revision, including Git's
+    # checkout conversions. Never extract or run code from the delivered ZIP.
+    expected = subprocess.run(["git", "archive", "--format=zip", commit, "Apple"],
+                              cwd=Path(__file__).resolve().parents[1], capture_output=True,
+                              check=True, timeout=30).stdout
+    with ZipFile(BytesIO(raw)) as source, ZipFile(BytesIO(expected)) as tracked:
+        require(source.comment == tracked.comment == commit.encode("ascii"), "Apple Git sürüm bağı farklı")
+        names = source.namelist()
+        require(len(names) == len({s.casefold() for s in names}) and set(names) == set(tracked.namelist()),
+                "Apple arşivinde eksik, fazla veya yinelenmiş kaynak")
+        require({CATALOG, "Apple/project.yml", "Apple/TekstilCADViewer/RegisteredMarkerCatalog.swift",
+                 "Apple/TekstilCADViewer/PaperMarker.swift", "Apple/UnitTests/PaperMarkerFaceTests.swift",
+                 "Apple/Tests/MarkerReviewUITests.swift"} <= set(names), "Apple okuyucu veya test dosyası eksik")
+        for item in source.infolist():
+            name = item.filename
+            require(name == item.orig_filename and name.startswith("Apple/") and not item.comment
+                    and not (item.flag_bits & 1) and not re.search(r"[:\\]", name)
+                    and not set(name.rstrip("/").split("/")).intersection(("", ".", ".."))
+                    and stat.S_IFMT(item.external_attr >> 16) in (0, stat.S_IFDIR if item.is_dir() else stat.S_IFREG)
+                    and item.file_size == tracked.getinfo(name).file_size
+                    and source.read(item) == tracked.read(name), "Apple kaynağı güvenli değil veya sürümden farklı")
+        project = source.read("Apple/project.yml").decode("utf-8-sig")
+        require(re.search(r"(?m)^[ \t]*- path: TekstilCADViewer/RegisteredMarkers\.json\r?\n"
+                          r"[ \t]+buildPhase: resources[ \t]*\r?$", project), "Katalog kaynaklara bağlanmamış")
+        catalog = source.read(CATALOG)
+        require(digest(catalog) == receipt["catalogSha256"], "iPhone kataloğunun SHA-256 değeri farklı")
+        return checks.parse_record(catalog)
+
+
 def verify_phone_catalog(job, study):
     require(study["photoSha256"] == job["photoSha256"], "iPhone kataloğunda kaynak fotoğraf farklı")
     codes = set()
@@ -219,8 +261,7 @@ def verify(output, journey):
     links.close()
     path = local(output / ARCHIVE, output)
     require(links.paths[path] >= 1, "kayıtlı modeller arşiv bağlantısı eksik")
-    catalog_file = Path(__file__).resolve().parents[1] / "Apple/TekstilCADViewer/RegisteredMarkers.json"
-    catalog = json.loads(read(catalog_file))
+    catalog = distributed_catalog(output, links.paths)
     require(set(catalog) == {row[1] for row in MODELS.values()}, "iPhone kataloğu modelleri farklı")
     with ZipFile(path) as archive:
         infos = archive.infolist()
