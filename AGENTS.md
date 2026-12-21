@@ -13,3 +13,7 @@ Applies to every assistant (Claude, Codex or other). Plan and journey table: `do
 - Acceptance: for a user-visible change, the acceptance check is written first, from the user's step in the journey table of `docs/BITIRME_PLANI.md`, by a different agent/session than the one that writes the code. The check must drive the real window path end to end, not a detached control. A check is never weakened to make it pass.
 - Review: a second agent reviews the diff before the PR is marked ready.
 - Only the owner merges, tags and releases. Assistants open draft PRs whose description has a "Doğrulandı" and a "Doğrulanmadı" section.
+
+## Yerel teslim kaydı
+
+Her tamamlanan uygulama, düzeltme veya kabul aşamasını ilgili kaynak ve testleriyle ayrı bir yerel Git commit’ine al. Aşamayı kapatırken commit kimliğini, çalıştırılan testleri, sonucun kanıt yolunu ve açık kalan işleri `work/GECE-DURUM.md` dosyasına yaz. Kullanıcı fotoğraflarını, kişisel dosyaları, geçici çıktıları ve derleme önbelleklerini commit dışında tut. Rutin uygulama ve doğrulama kararları mevcut görev kapsamındaki yetkiyle yürütülür.
