@@ -230,6 +230,26 @@ class TrouserGradeLandmarksTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     marker_quality.series_evidence([job, other])
 
+    def test_front_dart_and_knee_ids_cannot_be_interchanged(self):
+        folder = self.temp / "EUR-46"
+        job = self.copy_job(46, folder)
+        other = self.copy_job(48, self.temp / "EUR-48")
+        self.assertEqual(marker_quality.series_evidence([job, other])["independentRows"], 2)
+        doc = read(folder / "review.tcad")
+        front = {p["Name"]: p for p in doc[1]["Pieces"] if p["Name"].startswith("M01 · ")}
+        dart, knee = front["M01 · 1 · dart"], front["M01 · 2 · level"]
+        self.assertNotEqual(dart["Id"], knee["Id"])
+        # The same coordinates, names and set of IDs remain. Only which
+        # helper the documented dart ID actually identifies has changed.
+        dart["Id"], knee["Id"] = knee["Id"], dart["Id"]
+        review = read(folder / "review.json")
+        review["reviewSha256"] = stamp(folder / "review.tcad", doc)
+        manifest = read(folder / "marker.json")
+        manifest["reviewMetadataSha256"] = stamp(folder / "review.json", review)
+        stamp(folder / "marker.json", manifest)
+        with self.assertRaises(ValueError):
+            marker_quality.series_evidence([job, other])
+
     def test_wrong_press_direction_rejected_with_current_source_hashes(self):
         folder = self.temp / "EUR-46"
         job = self.copy_job(46, folder)
