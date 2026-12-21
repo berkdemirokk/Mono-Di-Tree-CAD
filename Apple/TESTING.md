@@ -9,6 +9,8 @@ Bu belge, `Apple/` altındaki Mono Di Tree CAD iOS/macOS kontur görüntüleyici
 - XcodeGen (`brew install xcodegen`)
 - iPhone simülatörü (Xcode ile birlikte gelir)
 
+Gerçek bir Windows pastalını telefonda incelemek için teslim klasöründeki `Telefon.zip` veya `Kayitli-modeller.zip` içinden istediğiniz model ve bedenin klasörünü ayıklayın. Uygulamada Dosyalar seçicisinden o klasördeki `marker.json` dosyasını açın. Aynı klasördeki `telefon.pdf` dosyası yerleşimi karşılaştırmak ve paylaşmak içindir. iPhone kaynak arşivi, bu pastallardan ayrı teslim edilir.
+
 ## Yerel derleme ve test
 
 ### 1. XcodeGen ile proje dosyasını oluşturun
@@ -28,7 +30,7 @@ Bu komut `TekstilCADViewer.xcodeproj` dosyasını üretir.
 open TekstilCADViewer.xcodeproj
 ```
 
-- **Scheme**: `TekstilCADViewer`
+- **Scheme**: iPhone için `TekstilCADViewer_iOS`
 - **Hedef**: iPhone simülatörü (ör. iPhone 16) veya macOS
 - **İmza**: `Automatic` (yerel geliştirme için) veya elle dağıtım sertifikası (TestFlight için)
 
@@ -237,7 +239,7 @@ Atölyede çizimin hemen altındaki alana komut yazılır (ya da klavyenin mikro
 - iPhone komutları: X sağa, Y aşağı artar. Konum sol üst köşedir. Döndür düğmesi ve komut `90 sağa döndür` saat yönünde döndürür ve önizleme bunu söyler; ölçü değiştirme (`genişliği 95 yap`) iPhone'da var, aynalama yok; fare araçları, DXF, dikiş payı, serileme, pastal gibi işler için "yalnız Windows programında var" denir.
 - Klavye `Done` yerine `Go` gösterir. Başka bir alan (En, Boy, Proje adı) klavyeyi alınca komut çubuğu yer açmak için çekilir.
 
-Testler: `UnitTests/CommandParserTests.swift` (cümle tabloları, FINAL_COMMANDS.md'nin 60 cümlesi dahil), `UnitTests/CommandPlannerTests.swift` (önizleme cümleleri ve sonuç geometrisi), `Tests/CommandFieldUITests.swift` (yaz → önizle → onayla → geri al, silme onayı, ret, geçersiz alan, klavye yerleşimi), `ScreenshotTourTests` içinde `testTour07CommandField` ve `testTour08CommandFieldLargeText` (görüntüler `22-` … `30-`).
+Testler: `UnitTests/CommandVectorsTests.swift` (paketteki `Tests/Fixtures/command-vectors.json` içindeki komut örnekleri), `UnitTests/CommandPlannerTests.swift` (önizleme cümleleri ve sonuç geometrisi), `Tests/CommandFieldUITests.swift` (yaz → önizle → onayla → geri al, silme onayı, ret, geçersiz alan, klavye yerleşimi), `ScreenshotTourTests` içinde `testTour07CommandField` ve `testTour08CommandFieldLargeText` (görüntüler `22-` … `30-`).
 
 Doğrulanmayanlar: gerçek cihaz, VoiceOver, Türkçe klavyedeki sesle yazmanın komutu nasıl yazdığı (rakam mı sözcük mü, `x` mi `çarpı` mı).
 
