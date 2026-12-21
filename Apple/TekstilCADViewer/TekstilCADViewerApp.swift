@@ -626,6 +626,7 @@ private struct ContentView: View {
                         VStack(spacing: 4) { homeTools }
                     }
                     MarkerReviewEntry()
+                    PhotoRequestEntry()
                 }
 
                 VStack(alignment: .leading, spacing: 10) {
