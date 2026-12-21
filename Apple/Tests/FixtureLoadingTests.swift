@@ -145,6 +145,19 @@ final class FixtureLoadingTests: XCTestCase {
             .firstMatch.exists
     }
 
+    func testThreePieceApronOpensAsAnEditableCopy() {
+        let app = launch(with: "apron-B")
+        XCTAssertTrue(app.staticTexts["Albert QA B"].waitForExistence(timeout: 15))
+        let edit = app.buttons["Kopyasını düzenle"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        edit.tap()
+        XCTAssertTrue(app.staticTexts["3 parça • Tümü ekranda"].waitForExistence(timeout: 15))
+        app.buttons["Dikdörtgen ekle"].tap()
+        XCTAssertTrue(app.staticTexts["4 parça • Tümü ekranda"].waitForExistence(timeout: 10))
+        app.buttons["Kapat"].tap()
+        XCTAssertTrue(app.staticTexts["3 parça • Ekrana sığdırıldı; kesim için kullanmayın"].waitForExistence(timeout: 10))
+    }
+
     func testOwnSimpleMobileFileCanBeEditedAsACopy() {
         let app = launch(with: "mobile-simple")
         XCTAssertTrue(app.staticTexts["Telefon çizimi"].waitForExistence(timeout: 15))

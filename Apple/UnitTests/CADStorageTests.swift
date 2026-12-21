@@ -6,6 +6,23 @@ final class CADStorageTests: XCTestCase {
         FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     }
 
+    func testApronSeamOutlinesRoundTripAcrossSizes() throws {
+        for (size, width, height) in [("A", 648.0, 900.0), ("B", 729.0, 987.0), ("C", 873.0, 1092.0)] {
+            let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "apron-\(size)", withExtension: "tcad"))
+            let bytes = try Data(contentsOf: url)
+            let sketch = try XCTUnwrap(CADSketchImport.loadEditableCopy(from: bytes, jsonRoot: JSONSerialization.jsonObject(with: bytes)))
+            XCTAssertEqual(sketch.pieces.map { $0.name }, ["Gövde", "Cep", "Bağ"])
+            XCTAssertEqual(sketch.pieces.map { $0.points.count }, [136, 4, 4])
+            let front = try XCTUnwrap(sketch.pieces.first)
+            XCTAssertEqual(front.maxX - front.minX, width, accuracy: 0.001)
+            XCTAssertEqual(front.maxY - front.minY, height, accuracy: 0.001)
+            let data = try CADSketchImport.encode(sketch)
+            let copy = try XCTUnwrap(CADSketchImport.loadEditableCopy(from: data, jsonRoot: JSONSerialization.jsonObject(with: data)))
+            XCTAssertEqual(copy.pieces, sketch.pieces)
+            XCTAssertEqual(copy.name, sketch.name)
+        }
+    }
+
     func testWindowsFixtureAndExporterAgreeOnIdentifiersAndExactVertices() throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "mobile-simple", withExtension: "tcad"))
         let bytes = try Data(contentsOf: url)
