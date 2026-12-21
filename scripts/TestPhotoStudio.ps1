@@ -233,6 +233,15 @@ foreach ($job in @(
         Assert-StudioEvidence ($seen.size -eq $job.size -and $seen.sourceSha256 -eq $marker.sources.'kalip.json' -and
             $seen.message -ceq $seriesCheck.message -and $seen.message.Contains($seen.front) -and
             $seen.message.Contains($seen.back) -and (Test-Path -LiteralPath $seen.screenshot -PathType Leaf)) "Wrong rendered trouser grade in $($job.path)"
+        Assert-StudioEvidence ($seen.contrast.Count -eq 2 -and -not $seen.contrast[0].localDark -and
+            $seen.contrast[1].localDark) "Missing local quality themes for EUR $($job.size)"
+        foreach ($view in $seen.contrast) {
+            Assert-StudioEvidence ($view.mainDark -eq ($job.size -eq 36) -and $view.headings.Count -eq 14 -and
+                (Test-Path -LiteralPath $view.screenshot -PathType Leaf)) "Incomplete quality contrast evidence for EUR $($job.size)"
+            foreach ($heading in $view.headings) {
+                Assert-StudioEvidence ($heading.ratio -ge 4.5) "Low contrast in $($heading.name)"
+            }
+        }
     }
     Assert-StudioEvidence ($marker.layouts -is [array] -and $marker.layouts.Count -eq 2 -and
         $marker.layouts[0].material -ne $marker.layouts[1].material) "Expected two material layouts in $($job.path)"
