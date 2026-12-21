@@ -38,3 +38,13 @@ sample yeni bir numune kaydı yazar. Bu komut mevcut atolye.py kataloğunu kulla
 ## Kaynak
 
 [CLI-Anything kılavuzu](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-anything-plugin/HARNESS.md) ve [REPL arayüzü](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-anything-plugin/repl_skin.py) kullanıldı. Özgün repl_skin.py ve Apache 2.0 lisansı utils altında korunur. PyMuPDF isteğe bağlıdır ve Windows yayın paketine gömülmez.
+
+## Eski TCAD kayıtlarını inceleme
+
+    & $cli --json recover-copy C:/Test/eski.tcad C:/Test/yeni-inceleme
+
+Hedef klasör daha önce var olmamalıdır. Komut yalnız kimliksiz v5 seçimleri, eski deneysel A-04 kaydı bulunan v10 örnekleri ve tanımlı v11 iş emri biçimine yönelik bir kurtarma yoludur. Güncel pensli v10 için normal açma yolunu kullanın.
+
+- original.tcad özgün dosyanın bayt kopyasıdır. Önce bu dosyanın özetini kontrol edin.
+- review.tcad yalnız desteklenen etkin parçaları içerir. Seçim dosyalarında üretilen yeni kimlikler kaynak kimliği yerine geçmez. Geçmiş yerleşim, iş emri ve deneysel yöntem alanları etkinleştirilmez. Bu kopyayı üretimde kullanmayın.
+- review.json dönüştürülen alanları ve arşivde bırakılan bilgilerin yollarını listeler. Dönüştürücü Windows okuyucusuyla kimlikleri ve sıralı koordinatları doğrulamadan klasörü teslim etmez.

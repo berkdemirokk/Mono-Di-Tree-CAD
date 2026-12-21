@@ -71,6 +71,16 @@ def cli(ctx,as_json):
         ctx.invoke(repl)
 
 
+@cli.command("recover-copy")
+@click.argument("source",type=click.Path(path_type=Path))
+@click.argument("destination",type=click.Path(path_type=Path))
+@click.pass_context
+def recover_copy(ctx,source,destination):
+    """Eski TCAD için yeni bir klasöre arşiv ve inceleme kopyası yaz."""
+    from .legacy import recover_copy as recover
+    result(ctx,recover(source,destination))
+
+
 @cli.command()
 @click.pass_context
 def demo(ctx):
