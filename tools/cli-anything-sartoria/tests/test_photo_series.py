@@ -67,7 +67,7 @@ class PhotoSeriesTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, detail)
             self.assertTrue(reply["error"])
             self.assertFalse(reply.get("data"), "Failed request advertised an earlier series")
-            return
+            return reply["error"]
         self.assertEqual(result.returncode, 0, detail)
         self.assertEqual(reply["command"], "photo-series")
         return reply["data"]
@@ -141,6 +141,17 @@ class PhotoSeriesTests(unittest.TestCase):
         before = snapshot(self.root)
         self.invoke("36,38", success=False)
         self.assertEqual(snapshot(self.root), before, "Completed work or its parent changed")
+
+    def test_5036_second_size_outside_hem_range_names_eur_32_and_discards_eur_36(self):
+        # Registered PNT-5036.jpg, even when the fixture is renamed. Both
+        # sizes are valid EUR rows. The real hem decision rejects the second.
+        self.assertEqual(digest(self.photo),
+                         "1468e82d969a3813b414e1fed7b8a69efdd8bcc7d2d00cd260267c3de1e10e01",
+                         "This acceptance case requires the registered PNT-5036.jpg")
+        error = self.invoke("36,32", success=False)
+        self.assertEqual(snapshot(self.root), {}, "Partial EUR 36 result or staging directory remained")
+        self.assertIn("EUR 32", error)
+        self.assertIn("paça", error.casefold())
 
     def test_invalid_second_size_leaves_no_partial_job_or_staging_directory(self):
         for sizes in ("36,37", "36,36"):
