@@ -13,7 +13,9 @@ Bu yerel sürüm atölyenin çalışma alanını, kaynak dosyalarını, kitaplar
 3. EUR bedeni seçin. Ek bedenler alanına istenirse 38,40 gibi ayrı bedenleri yazın. Kullanılabilir eni, boyu milimetre olarak ve takım adedini girin. Pastal hazırla düğmesine basın. Belirsiz görüntülerde desteklenen ürünü tam gösteren başka bir fotoğraf kullanın.
 4. Her bedeni ayrı seçerek paftaları ve 13 kontrolü inceleyin. Tasarım, kumaş yönü, kat, ayna, fermuar tarafı, adet ve gerçek kumaş kontrolü açık kalabilir. Eksik kontrol başarı sayılmaz.
 5. **CAD’de aç** ile modelin kalıp şablonlarını düzenleyin. Kumaş üzerindeki kesim kopyalarını görmek için listeden numaralı bir pafta seçip **Paftayı CAD’de aç** düğmesine basın. Seçtiğiniz beden ve malzemenin gerçek yerleşimi milimetre cinsinden açılır. Aynalanmış parçaların yönü, çıtlar, iplik ve kat işaretleri yerindedir.
-6. Her iki işlem de yeni bir CAD belgesi açar. Ctrl+S ile ayrı bir ad seçin. Belgeler klasörü buluta yönlendirilmişse yerel Projects klasörü önerilir. CAD’deki değişiklikler daha önce üretilmiş PDF, DXF, telefon ve PLT dosyalarını güncellemez.
+6. TCAD dosyanızı ayrı bir adla kaydedin. Belgeler klasörü buluta yönlendirilmişse yerel Projects klasörü önerilir.
+7. Kalıpta bir noktayı değiştirip **Ctrl+Alt+P** ile döndüğünüzde önceki fotoğraf işinin pafta ve çıktı düğmeleri kapanır. **Güncel CAD ile pastalı önizle** düzenlediğiniz belgeyi açar. Bu pencerede aynı malzemenin kesim parçalarını ve adetlerini seçin. Kumaş katı ve aynalı sağ-sol çiftleri bu önizlemede otomatik uygulanmaz. Önizlemeyi ayrı TCAD olarak kaydedebilirsiniz.
+8. İlk fotoğrafla yeniden başlamak için **Fotoğraftan yeniden hazırla** düğmesini seçin. Yeni fotoğraf işi kendi PDF, DXF ve PLT dosyalarını oluşturur. CAD’de elle yaptığınız değişiklikler ayrı kaydettiğiniz TCAD dosyasındadır.
 
 ## Seri ölçülerini karşılaştırma
 
