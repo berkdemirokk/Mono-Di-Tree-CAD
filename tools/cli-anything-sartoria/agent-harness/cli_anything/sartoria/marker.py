@@ -181,6 +181,10 @@ def run_marker(photo, size, length_mm, width_mm, sets, sheet, out, *, component=
         job["quality"] = build_report(job, folder)
         defects = [row["name"] for row in job["quality"]["checks"] if row["status"] == "failed"]
         require(not defects, "Pastal denetiminde uyuşmazlık bulundu. " + ", ".join(defects))
+        if data["kind"] == "etek":
+            passed = {r["id"] for r in job["quality"]["checks"] if r["status"] == "pass"}
+            require({"body", "fold", "inventory", "labels", "export"} <= passed,
+                    "Kloş etek bedeni, katı, kopyaları veya sayfa çizimleri doğrulanamadı.")
         if not _in_series:
             from .mobile_paper import make_mobile_pdf
             job["mobileSha256"] = core.digest(make_mobile_pdf(job, folder))
@@ -233,8 +237,14 @@ def run_series(photo, sizes, length_mm, width_mm, sets, out):
                          gradeStepCount=len(steps), allControlPointsVerified=False),
                          message=f"{len(sizes)} beden ve {len(steps)} geçişte NET kenarları ölçüldü. "
                                  "Tüm seri noktaları doğrulanmadı.")
-            grade_key = "trouserDartGrade" if row["model"] == "olcupantolon" else "skirtDartGrade"
-            if grade := evidence.get(grade_key):
+            grade_key = {"olcupantolon":"trouserDartGrade", "duzetek":"skirtDartGrade"}.get(row["model"])
+            if row["model"] == "etek":
+                current = next(r for r in evidence["rows"] if r["size"] == row["size"])
+                sector = current["sector"]
+                check["evidence"].update(sector=sector, sourceSha256=current["sourceSha256"])
+                check["message"] = (f"{len(sizes)} bedende kloş yayları ölçüldü. EUR {row['size']} "
+                                    f"{sector['arcDeg']:g}°. Basen provası ve diğer seri noktaları açık.")
+            elif grade := evidence.get(grade_key):
                 measured = next(r for r in grade["rows"] if r["size"] == row["size"])
                 check["evidence"][grade_key] = dict(
                     measured, dartCount=grade["dartCount"], stepCount=len(grade["steps"]),

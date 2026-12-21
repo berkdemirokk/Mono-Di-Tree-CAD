@@ -64,6 +64,9 @@ def _inputs(folder, page):
     # A digest alone cannot validate a replaced TCAD or a shifted printed label.
     # Reopen the PDF, PLTs, DXF and review project through the normal paper checks.
     fresh = marker_quality.build_report(job, folder)
+    mandatory = {"body", "inventory", "labels", "export"}
+    if job["model"] == "etek":
+        mandatory.add("fold")
     for audit in (job["quality"], fresh):
         rows = audit["checks"]
         states = {r["id"]: r["status"] for r in rows}
@@ -71,7 +74,7 @@ def _inputs(folder, page):
                 and len(rows) == len(states) == 13 and states.keys() == {r["id"] for r in fresh["checks"]}
                 and Counter(states.values()) == Counter(audit["counts"])
                 and set(states.values()) <= {"pass", "blocked", "not_run"}
-                and all(states[k] == "pass" for k in ("body", "inventory", "labels", "export"))
+                and all(states[k] == "pass" for k in mandatory)
                 and states["fit"] == "not_run" and states["plotter"] == "blocked",
                 "Pafta, kopyalar veya dışa aktarılan çizimler yeniden doğrulanamadı.")
     return job, source, metadata, stamps

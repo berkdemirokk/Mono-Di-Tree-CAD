@@ -152,11 +152,16 @@ def _text_inside(strokes, cut, text):
     _check(inside, f"{text} yazısı CUT çevresi dışında.")
 
 
-# These are the two flat-photo recipes only, not defaults for other designs.
-# Local sources: duzfoto/fotokalip.py decision, duzetek.py panel/band,
+# Explicit flat-photo recipes only, not defaults for other designs.
+# Local sources: duzfoto/fotokalip.py decision, etek.py sectors, duzetek.py panel/band,
 # olcupantolon.py panel and pantolon.py band_piece. A new construction needs
 # its own mapping even when the generator happens to reuse a piece code.
 _FLAT = {
+    "etek": {
+        "E01": ("Ön etek","kat","ana", {"waist":10,"side":10,"hem":0,"centre":0}),
+        "E02": ("Arka etek","çift","ana", {"waist":10,"side":10,"hem":0,"centre":15}),
+        "E03": ("Düz kemer","tam","ana", {"attach":10,"zipA":15,"inside":10,"zipB":15}),
+    },
     "duzetek": {
         "D01": ("Ön etek","kat","Dokuma", {"bel":10,"yan":12,"etek":15,"orta":0}),
         "D02": ("Arka etek","çift","Dokuma", {"bel":10,"yan":12,"etek":15,"orta":20}),
@@ -196,18 +201,27 @@ def _bind_edges(piece):
 def _check_construction(pattern, e):
     recipe = _recipe(pattern)
     pieces = {p["id"]:p for p in pattern["pieces"]}
-    for code,(name,method,_,edges) in recipe.items():
+    for code,(name,method,material,edges) in recipe.items():
         p = pieces[code]
         _bind_edges(p)
         _check(p["name"] == name and p["method"] == method and
                p["quantity"] == (2 if method=="çift" else 1) and p["mirror"] is (method=="çift"),
                f"{code} parça rolü veya kesim yöntemi değişmiş.")
         _check([x["id"] for x in p["edges"]] == list(edges), f"{code} dikiş hattı eşleşmiyor.")
-        _check(all((x.get("fold") is True) == (code=="D01" and x["id"]=="orta") for x in p["edges"]),
+        fold_edge = {"D01":"orta", "E01":"centre"}.get(code)
+        _check(all((x.get("fold") is True) == (x["id"] == fold_edge) for x in p["edges"]),
                f"{code} kat kenarı hatalı.")
+        if pattern["kind"] == "etek":
+            _check(p["material"] == material and type(p["quantity"]) is int and
+                   all(type(x["fold"]) is bool and type(x["sa"]) in (int,float) and
+                       x["sa"] == edges[x["id"]] for x in p["edges"]),
+                   f"{code} kloş etek kumaşı veya pay yönü farklı.")
     e.update(pieceMethods={k:p["method"] for k,p in pieces.items()},
              facing="Bu modelde ayrı pervaz yok. Tam kemer var.")
-    if pattern["kind"] == "duzetek":
+    if pattern["kind"] == "etek":
+        from .circle_skirt import measure
+        e.update(sector=measure(pattern, pieces))
+    elif pattern["kind"] == "duzetek":
         back = pieces["D02"]
         centre = back["edges"][-1]
         _check(centre["sa"] == recipe["D02"][3]["orta"], "Arka orta fermuar payı uyumsuz.")
@@ -221,7 +235,7 @@ def _check_construction(pattern, e):
             _check(abs(pos - targets[n["id"]]) <= 1e-5 and abs(pos-n["netStationMm"])<=1e-5,
                    "Arka orta fermuar veya yırtmaç konumu farklı.")
         e.update(backCentreFromHemMm=targets)
-    else:
+    elif pattern["kind"] == "olcupantolon":
         back = pieces["M02"]
         _check(back["edges"][-1]["sa"] == recipe["M02"][3]["rise"],
                "Arka orta ağ dikişi payı uyuşmuyor.")
@@ -426,6 +440,9 @@ def _skirt_assembly(pattern, pieces):
 
 def _seams(pattern, evidence):
     """Walk each side/inseam interval independently. Inseams start at the crotch."""
+    if pattern["kind"] == "etek":
+        _check_construction(pattern, evidence)
+        return "blocked", "Yanlar, bel yayları, kemer ve 12 şablon çıtı ölçüldü. Dikili eşleşme provada kontrol edilmeli."
     trousers = pattern["kind"] == "olcupantolon"
     _need(trousers or pattern["kind"] == "duzetek", "Bu modelin yönlü dikiş planı eksik.")
     pieces = {p["id"]:p for p in pattern["pieces"]}
@@ -608,11 +625,13 @@ def _series_geometry(pattern, review, document, size, dart_paths):
     _check(Counter(p["Id"] for p in cad) == listed,
            f"EUR {size} CAD dosyasında kayıt dışı, eksik veya yinelenen yol var.")
     dart_role = {"duzetek": "sewn_dart", "olcupantolon": "dart"}.get(pattern["kind"])
-    if dart_role:
+    if dart_role or pattern["kind"] == "etek":
         from .review import _project
         # Rebuild the expected IDs and mark records from the bound pattern.
         # Listing an extra CAD path in the review must not make it legitimate.
         projected, expected_rows = _project(pattern, review["sha256"]["json"])
+        if pattern["kind"] == "etek":
+            _check(document == projected, f"EUR {size} kloş etek CAD kopyası veya işaretleri değişti.")
         _check(rows == expected_rows, f"EUR {size} CAD işaret kaydı kaynak kalıpla farklı.")
         _check(all(by_id[p["Id"]]["Name"] == p["Name"] for p in projected[1]["Pieces"]),
                f"EUR {size} CAD çizgi kimliği kaynak parça veya işaretiyle eşleşmiyor.")
@@ -652,13 +671,20 @@ def _series_geometry(pattern, review, document, size, dart_paths):
             for k,v in geometry.items()}
 
 
-def _grade_source(pattern):
+def _grade_source(pattern, construction=None):
     """Read the ordered NET path from each independent size. Never pair by vertex index."""
     _check(pattern["units"] == "mm", "Seri NET birimi mm olmalı.")
-    _check_construction(pattern, {})
-    waist = {}
-    _closure(pattern, waist)
-    hip, _ = _hip_sections(pattern, {})
+    if construction is None:
+        construction = {}
+    _check_construction(pattern, construction)
+    if pattern["kind"] == "etek":
+        closed_waist = 2 * construction["sector"]["waistFlatMm"]
+        hip = None  # No finished hip section is measured on a hanging sector.
+    else:
+        waist = {}
+        _closure(pattern, waist)
+        closed_waist = waist["closedWaistMm"]
+        hip, _ = _hip_sections(pattern, {})
     parts = {}
     for part in pattern["pieces"]:
         edges = {}
@@ -671,7 +697,7 @@ def _grade_source(pattern):
             _check(math.isfinite(length) and length > 0, "Seri kenar uzunluğu geçersiz.")
             edges[e["id"]] = (points[0], points[-1], length)
         parts[part["id"]] = edges
-    return pattern["body"], waist["closedWaistMm"], hip, parts
+    return pattern["body"], closed_waist, hip, parts
 
 
 def _grade_walk(sources):
@@ -697,7 +723,8 @@ def _grade_walk(sources):
         steps.append(dict(fromSize=before, toSize=after,
                           waistBodyDeltaMm=(b["waistCm"]-a["waistCm"])*10,
                           hipBodyDeltaMm=(b["hipCm"]-a["hipCm"])*10,
-                          waistNetDeltaMm=waist_b-waist_a, hipNetDeltaMm=hip_b-hip_a, parts=parts))
+                          waistNetDeltaMm=waist_b-waist_a,
+                          hipNetDeltaMm=None if hip_a is None and hip_b is None else hip_b-hip_a, parts=parts))
     return dict(steps=steps, allControlPointsVerified=False, frame="source-net-mm")
 
 
@@ -817,8 +844,10 @@ def series_evidence(jobs):
         rows = []
         grades = {}
         dart_rows = []
+        sector_inputs = set()
         model = jobs[0]["model"]
-        rule_names = {"duzetek": ("duzetek.py",), "olcupantolon": ("olcupantolon.py", "pantolon.py")}
+        rule_names = {"duzetek": ("duzetek.py",), "olcupantolon": ("olcupantolon.py", "pantolon.py"),
+                      "etek": ("etek.py", "pay.py")}
         rules = {name: hashlib.sha256((settings.WORKSPACE/"tools/kalip_atolye"/name).read_bytes()).hexdigest()
                  for name in rule_names.get(model, ())}
         for item in jobs:
@@ -853,15 +882,23 @@ def series_evidence(jobs):
             cad = json.loads(_read(folder,"review.tcad",review["reviewSha256"]))
             dart_paths = {}
             geometry = _series_geometry(pattern,review,cad,size,dart_paths)
-            grades[size] = _grade_source(pattern)
+            construction = {}
+            grades[size] = _grade_source(pattern, construction)
             for name, digest in rules.items():
                 matches = [v for k, v in record["dependencies"].items()
                            if k.replace(chr(92), "/").split("/")[-1] == name]
                 _check(matches == [digest], f"EUR {size} kuruluş kaynağı değişti: {name}")
-            if rules:
+            if model == "etek":
+                from .circle_skirt import check_photo
+                check_photo(pattern, study, record, job, construction["sector"])
+                sector_inputs.add((study["trace"]["pixelSha256"], study["trace"]["ratio"], pattern["params"]["arcDeg"]))
+                _check(len(sector_inputs) == 1, "Seride kloş fotoğrafı veya seçilen açı değişti.")
+            elif rules:
                 dart_rows.append(_dart_grade_row(pattern, grades[size], sources["kalip.json"], dart_paths))
             rows.append(dict(size=size, body=pattern["body"], templates=len(pattern["pieces"]),
                              tcadSha256=review["reviewSha256"], geometry=geometry))
+            if model == "etek":
+                rows[-1].update(sector=construction["sector"], sourceSha256=sources["kalip.json"], ruleHashes=rules)
         for key in ("net","cut"):
             _check(len({r["geometry"][key] for r in rows}) == len(sizes),
                    f"Seride farklı bedenlere aynı {key.upper()} geometrisi verilmiş.")
@@ -889,6 +926,17 @@ def build_report(job, folder):
     from . import registered_dress_quality as dress
     from . import registered_suit_quality as suit
     registered = {"bluz":blouse,"elbise":dress,"ceket":suit,"pantolon":suit}.get(job.get("model"))
+    circle = job.get("model") == "etek"
+    circle_data = {}
+
+    def sector(pattern):
+        if not circle_data:
+            from .circle_skirt import check_photo
+            evidence = {}
+            _check_construction(pattern, evidence)
+            check_photo(pattern, source("fotograf.json"), source("kayit.json"), job, evidence["sector"])
+            circle_data.update(evidence)
+        return circle_data["sector"]
 
     def source(name):
         if name not in sources:
@@ -958,6 +1006,10 @@ def build_report(job, folder):
                            mark.get("copyScope") is None and _units(mark["path"],page) in plot(page),
                            "Zorunlu iç işaret PLT içinde eksik.")
         e.update(label=decision["label"], lengthMm=job["lengthMm"], marks=count, deferredMarks=deferred)
+        if circle:
+            angle = sector(pattern)["arcDeg"]
+            e.update(arcDeg=angle, warning=decision.get("warning", ""))
+            return "blocked", f"Kloş açısı {angle:g}° önerildi. Yan ve etek ucu açısını kâğıt provada karşılaştırın."
         return "blocked", f"{count} işaret aktarıldı. Fotoğraftaki ayrıntıların tamamı doğrulanmadı."
 
     def body(pattern, items, e):
@@ -988,9 +1040,13 @@ def build_report(job, folder):
             _check(recipe[src["id"]][2] == src["material"], "Kumaş türü ile kaynak yöntem uyuşmuyor.")
             materials.add(p["material"])
         e.update(materials=sorted(materials), decision=source("fotograf.json")["decision"]["material"])
-        _need(e["decision"] and pattern.get("finished"), "Kumaş kararı veya bitmiş ölçü kaydı eksik.")
+        _need(e["decision"] and (circle or pattern.get("finished")), "Kumaş kararı veya bitmiş ölçü kaydı eksik.")
         _check(e["decision"] == "Esnemeyen dokuma denemesi. Kumaş testi yok.",
                "Fotoğrafın kumaş kararı ile dokuma yöntemi uyuşmuyor.")
+        if circle:
+            e.update(netClosedWaistMm=2*sector(pattern)["waistFlatMm"],
+                     waistEaseMm=pattern["params"]["waistEaseMm"], netHipMm=None, physicalFabricTest=False)
+            return "blocked", "Bel bolluğu 20 mm. Kloş eteğin basen kesiti ve kumaş dökümü provada ölçülmeli."
         waist = {}
         _closure(pattern, waist)
         hip, hip_tol = _hip_sections(pattern, e)
@@ -1009,6 +1065,9 @@ def build_report(job, folder):
     def folds(pattern, items, e):
         if registered:
             registered.construction(pattern,e)
+        elif circle:
+            sector(pattern)
+            e.update(circle_data)
         else:
             _check_construction(pattern,e)
         expected = set(pattern["totals"]["foldPieces"])
@@ -1050,6 +1109,10 @@ def build_report(job, folder):
             name,*_,expected = recipe[piece["id"]]
             _check(name == piece["name"] and {a["id"]:a["sa"] for a in piece["edges"]} == expected,
                    "Kenar payı bu modelin kaynak kararı ile uyuşmuyor.")
+        if circle:
+            sector(pattern)
+            e.update(hemAllowanceMm=0, frontFoldMm=0, backCenterMm=15)
+            return "blocked", "Etek ucu ve ön kat paysız. Arka orta 15 mm. Biye ve kat dönüşünü numunede kontrol edin."
         return "blocked", (f"{proved}/{total} NET doğrultusunda pay ölçüldü. Pastalda ikinci pay yok. "
                            "Köşe ve kat dönüşleri ayrıca kontrol edilmeli.")
 
@@ -1059,6 +1122,10 @@ def build_report(job, folder):
             blouse.layout_bounds(job,e)
             if registered is dress:
                 dress.faces(items,e)
+        elif circle:
+            sector(pattern)
+            e.update(circle_data)
+            blouse.layout_bounds(job,e)
         else:
             _check_construction(pattern,e)
         indices = {s["id"]: i for i,s in enumerate(pattern["pieces"])}
@@ -1136,6 +1203,9 @@ def build_report(job, folder):
         return "blocked", "PLT iki eksende 100 mm. Cihaz profili ve fiziksel ölçek açık."
 
     def closure(pattern, items, evidence):
+        if circle:
+            sector(pattern)
+            return "not_run", "Kloş etekte dikilecek pens veya drape tanımlı değil."
         if registered in (dress,suit):
             return registered.closure(pattern,items,evidence)
         if registered is blouse:
