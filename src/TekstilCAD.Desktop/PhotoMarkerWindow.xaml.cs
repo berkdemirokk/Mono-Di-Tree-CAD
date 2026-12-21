@@ -322,10 +322,17 @@ public partial class PhotoMarkerWindow : Window
         ReferenceActions.IsEnabled = false;
         try
         {
+            using var inputLock = LockPhotoInput(PhotoPath.Text);
             if (!studio.PhotoMarkerVerification) Hide();
             bool opened = await studio.OpenMarkerCopyAsync(copy.Files["tcad"], copy.ReviewSha256);
             if (!opened && !studio.PhotoMarkerVerification && !closed && !studio.WindowIsClosingForMarker)
                 Show();
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            InvalidateResult();
+            if (!IsVisible && !closed && !studio.WindowIsClosingForMarker) Show();
+            Report(ex.Message, true);
         }
         finally { ReferenceActions.IsEnabled = true; }
     }
@@ -380,10 +387,11 @@ public partial class PhotoMarkerWindow : Window
         SetBusy(true);
         try
         {
-            using var phoneLock = LockPhoneInput(input);
+            using var inputLock = LockPhotoInput(input);
+            string? expectedDigest = selectedPhotoDigest;
             var results = await PhotoMarkerJob.RunSeriesAsync(input, sizes.ToArray(), length, width, sets, cancellation.Token, component);
-            if (phoneLock != null && results.Any(r => !string.Equals(r.InputDigest, requestPhotoDigest, StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidDataException("Pastal ve iPhone isteğinin fotoğrafları farklı.");
+            if (results.Any(r => !string.Equals(r.InputDigest, expectedDigest, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException("Pastal fotoğrafı önizlemeyle eşleşmedi. Dosyayı yeniden seçin.");
             if (closed || request != revision) return;
             cancellation.Token.ThrowIfCancellationRequested();
             series = results;

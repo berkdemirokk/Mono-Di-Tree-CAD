@@ -128,18 +128,22 @@ public partial class PhotoMarkerWindow
     }
 
     // Keep the selected bytes read-locked throughout the background job.
-    private FileStream? LockPhoneInput(string input)
+    private FileStream LockPhotoInput(string input)
     {
+        const string changed = "Fotoğraf önizlemeden sonra değişti. Dosyayı yeniden seçin.";
         string? boundPhoto = temporaryPhoto ?? registeredPhoto;
-        if (boundPhoto == null) return null;
-        if (!string.Equals(input, boundPhoto, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("İstek fotoğrafı değişti. İsteği yeniden açın.");
+        if (selectedPhotoDigest == null) throw new InvalidDataException(changed);
+        if (boundPhoto != null && (!string.Equals(input, boundPhoto, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(requestPhotoDigest, selectedPhotoDigest, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("İstek fotoğrafı değişti. iPhone isteğini yeniden açın.");
+
         var file = File.Open(input, FileMode.Open, FileAccess.Read, FileShare.Read);
         try
         {
-            if (file.Length > (registeredPhoto == null ? 8388608 : 48 * 1024 * 1024) || !string.Equals(Convert.ToHexString(SHA256.HashData(file)),
-                    requestPhotoDigest, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("İstek fotoğrafı değişti. iPhone isteğini yeniden açın.");
+            long maximum = temporaryPhoto == null ? 48L * 1024 * 1024 : 8L * 1024 * 1024;
+            if (file.Length > maximum || !string.Equals(Convert.ToHexString(SHA256.HashData(file)),
+                    selectedPhotoDigest, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException(changed);
             return file;
         }
         catch { file.Dispose(); throw; }

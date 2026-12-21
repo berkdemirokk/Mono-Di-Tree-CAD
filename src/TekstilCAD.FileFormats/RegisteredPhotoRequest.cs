@@ -59,13 +59,8 @@ public sealed class RegisteredPhotoRequest
         _ => null
     };
 
-    public static string? IdentifyPhoto(Stream input)
-    {
-        // Only original registered files can match. Avoid hashing other photographs on the UI thread.
-        if (input.Length is not (152173 or 1835692 or 2224649)) return null;
-        var hash = Convert.ToHexStringLower(SHA256.HashData(input));
-        return hash is BlousePhoto or DressPhoto or SuitPhoto ? hash : null;
-    }
+    public static string? IdentifyPhoto(string hash) =>
+        hash is BlousePhoto or DressPhoto or SuitPhoto ? hash : null;
 
     public string ResolvePhoto(string workspace)
     {
