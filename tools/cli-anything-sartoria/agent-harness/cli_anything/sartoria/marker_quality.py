@@ -227,6 +227,66 @@ def _seams(pattern, evidence):
     _need(count == (7 if trousers else 2), "Dikiş aralıkları eksik.")
     return "blocked", f"{count} NET aralığı ve {paired} çıt çifti uyumlu. Tam montaj açık."
 
+def _allowance_support(pieces, evidence):
+    """Measure signed normal offsets in source mm, before any marker transform.
+
+    Each chord of a sampled NET curve has its own outward normal. Corner
+    extensions may lengthen the parallel CUT edge; V mouths may split it.
+    Use overlapping positively oriented segments only. An absent unique
+    witness is unresolved, never a substitute for measured seam allowance.
+    """
+    eps = 1e-5  # arithmetic noise of serialized source coordinates only
+    proved = total = unresolved = 0
+    maximum = 0.0
+    rows = []
+    for piece in pieces:
+        path = [complex(*pt) for pt in piece["net"]]
+        cut = [complex(*pt) for pt in piece["cut"]]
+        area = sum((a.conjugate()*b).imag for a,b in zip(path, path[1:]+path[:1]))
+        _check(math.isfinite(area) and abs(area) > eps, "NET yönü belirlenemedi.")
+        outward = -1 if area > 0 else 1
+        spans = [(a, b-a) for a,b in zip(cut, cut[1:]+cut[:1]) if abs(b-a)>eps]
+        for edge in piece["edges"]:
+            source = [complex(*p) for p in edge["points"]]
+            target = edge["sa"]
+            count = 0
+            _check(len(source) > 1, "NET kenar noktaları eksik.")
+            for a,b in zip(source,source[1:]):
+                total += 1
+                length = abs(b-a)
+                if length <= eps:
+                    unresolved += 1
+                    continue
+                axis = ((b-a)/length).conjugate()
+                candidates = []
+                for origin,delta in spans:
+                    projection = delta * axis
+                    if projection.real <= eps or abs(projection.imag) > eps:
+                        continue
+                    at = (origin - a) * axis
+                    if min(length, at.real+projection.real) - max(0.0,at.real) <= eps:
+                        continue
+                    distance = outward * at.imag
+                    if distance >= -eps:
+                        candidates.append(distance)
+                if not candidates or max(candidates)-min(candidates) > eps:
+                    unresolved += 1
+                    continue
+                error = max(abs(v-target) for v in candidates)
+                maximum = max(maximum,error)
+                if error > eps:
+                    evidence.update(piece=piece["id"], edge=edge["id"], declaredMm=target,
+                                    measuredMm=round(candidates[0],6))
+                    _check(False, f"{piece['id']} / {edge['id']} payı NET ile CUT arasında {candidates[0]:g} mm, kayıtta {target:g} mm.")
+                count += 1
+                proved += 1
+            rows.append(dict(piece=piece["id"], edge=edge["id"], allowanceMm=target,
+                             matched=count, chords=len(source)-1))
+    evidence.update(normalChords=total, measuredChords=proved, unresolvedChords=unresolved,
+                    maxResidualMm=round(maximum,8), measuredEdges=rows)
+    return proved, total
+
+
 def build_report(job, folder):
     """Build checked evidence without writing files or trusting earlier status flags."""
     folder = Path(folder).resolve()
@@ -355,7 +415,9 @@ def build_report(job, folder):
         for p,src,page in items:
             _check(_same(p["cut"],_transfer(p,src,src["cut"])), "Yerleşimde CUT değişmiş veya ikinci pay eklenmiş.")
         e.update(edges=len(edges), allowancesMm=sorted({edge["sa"] for edge in edges}), rigidCopies=len(items))
-        return "blocked", "Pastalda ikinci pay yok. İlk NET–CUT pay hesabının tamamı doğrulanmadı."
+        proved,total = _allowance_support(pattern["pieces"], e)
+        return "blocked", (f"{proved}/{total} NET doğrultusunda pay ölçüldü. Pastalda ikinci pay yok. "
+                           "Köşe ve kat dönüşleri ayrıca kontrol edilmeli.")
 
     def inventory(pattern, items, e):
         counts = Counter((p["code"],p["set"],p["copy"]) for p,src,page in items)

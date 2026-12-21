@@ -4,8 +4,10 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import math
 import os
 from pathlib import Path
+import re
 import subprocess
 
 from . import settings
@@ -67,6 +69,90 @@ def _photo_identity(path):
         raise ValueError("Fotoğraf okunamadı veya boyut sınırını aşıyor.") from error
 
 
+def _dependency(record, name):
+    # A study can travel between computers. Match the recorded basename, never
+    # open an absolute path supplied by the study.
+    hashes = [value for key, value in record["dependencies"].items()
+              if Path(key.replace("\\", "/")).name == name]
+    require(len(hashes) == 1 and isinstance(hashes[0], str) and re.fullmatch("[0-9a-f]{64}", hashes[0]),
+            f"{name} kaynak özeti eksik veya belirsiz.")
+    return hashes[0]
+
+
+def _number(value):
+    require(type(value) in (int, float) and math.isfinite(value), "Fotoğraf ölçümünde geçersiz sayı var.")
+    return value
+
+
+def _trace_ratio(trace, kind):
+    # siluel.analyse keeps the middle threshold, not the median of the three ratios.
+    readings = trace.get("readings")
+    sector = kind == "etek"
+    require(isinstance(readings, list) and len(readings) == 3 and all(_number(r) > 0 for r in readings)
+            and trace.get("physicalScale") is False and trace.get("units") == ("derece" if sector else "oran"),
+            "Fotoğrafın üç eşik ölçümü veya birimi geçersiz.")
+    ratio = _number(trace.get("ratio"))
+    spread = max(readings) - min(readings)
+    require(ratio == readings[1] and _number(trace.get("spread")) == spread < (9 if sector else .036),
+            "Fotoğraf oranı veya eşik ölçümlerinin farkı uyuşmuyor.")
+
+    if kind == "olcupantolon":
+        legs = trace.get("legs")
+        require(isinstance(legs, list) and len(legs) == 2 and all(isinstance(leg, dict) for leg in legs),
+                "İki paçanın ölçümleri gerekli.")
+        for leg in legs:
+            mid, end = _number(leg.get("midPx")), _number(leg.get("endPx"))
+            require(mid >= 26 and end >= 24 and _number(leg.get("ratio")) == end / mid,
+                    "Paça ve diz genişlikleri fotoğraf oranıyla uyuşmuyor.")
+        for key in ("midPx", "endPx", "ratio"):
+            a, b = (leg[key] for leg in legs)
+            require(abs(a - b) < .15 * ((a + b) / 2), "İki paçanın fotoğraf ölçümleri tutarsız.")
+        observed = (legs[0]["ratio"] + legs[1]["ratio"]) / 2
+    elif sector:
+        side, hem = _number(trace.get("angleBySidesDeg")), _number(trace.get("angleByHemDeg"))
+        require(107 <= side <= 338 and abs(side - hem) <= 52, "Kloş eteğin yan ve etek ucu açıları uyuşmuyor.")
+        observed = (side + hem) / 2
+    else:
+        mid, end = _number(trace.get("midPx")), _number(trace.get("endPx"))
+        require(mid > 0 and end > 0, "Etek genişlikleri geçersiz.")
+        observed = end / mid
+    require(ratio == observed, "Fotoğrafın seçilen ölçümü, kayıtlı dış hatla uyuşmuyor.")
+    return ratio
+
+
+def _verify_decision(trace, decision, pattern, record):
+    require(trace.get("classifierSha256") == _dependency(record, "vision_model_quantized.onnx"),
+            "Görsel sınıflandırıcı fotoğraf kaydıyla uyuşmuyor.")
+    kind = pattern["kind"]
+    ratio = _trace_ratio(trace, kind)
+    # Repeat fotokalip.design's rounding in the original order. Trouser flare
+    # changes one flat leg width, skirt flare changes both sides of the front.
+    if kind == "etek":
+        reference, proposal = None, ratio
+        adopted = round(proposal)
+        key, setting = "arcDeg", adopted
+        require(120 <= adopted <= 360, "Kloş açısı deneme aralığının dışında.")
+    elif kind == "olcupantolon":
+        reference = _number(pattern["params"].get("kneeFlatMm"))
+        proposal = ratio * reference
+        adopted = round(proposal)
+        key, setting = "flareMm", adopted - reference
+        require(adopted >= 150 and -85 <= setting <= 95, "Paça açılımı deneme aralığının dışında.")
+    else:
+        reference = (pattern["body"]["hipCm"] * 10 + 40) / 2
+        proposal = ratio * reference
+        key, setting = "flareMm", round((proposal - reference) / 2)
+        adopted = reference + 2 * setting
+        require(0 <= setting <= 100, "Etek açılımı deneme aralığının dışında.")
+    require(decision.get("unit") == ("derece" if kind == "etek" else "mm")
+            and decision["referenceWidthMm"] == reference
+            and _number(decision.get("geometricProposal")) == proposal
+            and _number(decision.get("adopted")) == adopted
+            and _number(decision.get("roundedBy")) == adopted - proposal
+            and _number(decision["inputs"].get(key)) == _number(pattern["params"].get(key)) == setting,
+            "Fotoğraf ölçümü, yuvarlama ve kalıba uygulanan açılım uyuşmuyor.")
+
+
 def _verify(folder, identity, size, length_mm, record=None):
     fingerprint, pixels, resolution = identity
     folder = _local(folder, folder=True)
@@ -112,10 +198,7 @@ def _verify(folder, identity, size, length_mm, record=None):
             "Kayıt seçilen EUR bedeniyle eşleşmiyor.")
     require(settings.CONFIGURED, "EUR doğrulaması için kayıtlı SARTORIA_WORKSPACE gerekli.")
     table = _local(settings.WORKSPACE / "NEW_MODEL_BODY_STANDARD.json")
-    expected_hashes = [v for k, v in record["dependencies"].items() if Path(k).name == table.name]
-    require(len(expected_hashes) == 1 and isinstance(expected_hashes[0], str),
-            "Kalıbın EUR tablosu kaydı eksik veya belirsiz.")
-    standard = _read(table, expected_hashes[0])
+    standard = _read(table, _dependency(record, table.name))
     require(standard["id"] == "user-eur-body-20261112" and standard["unit"] == "cm"
             and standard["measurementKind"] == "full-body-circumferences"
             and [r for r in standard["sizes"] if r["eur"] == size] == [pattern["body"]],
@@ -127,6 +210,7 @@ def _verify(folder, identity, size, length_mm, record=None):
     require(record["options"] == pattern["params"] and request["inputs"] == decision["inputs"]
             and all(pattern["params"][k] == v for k, v in decision["inputs"].items())
             and pattern["totals"] == record["totals"], "Kalıp parametreleri veya adetleri uyuşmuyor.")
+    _verify_decision(trace, decision, pattern, record)
     pieces = pattern["pieces"]
     require(len(pieces) == len({p["id"] for p in pieces}) == pattern["totals"]["templates"] > 0
             and all(type(p["quantity"]) is int and p["quantity"] > 0 for p in pieces)
