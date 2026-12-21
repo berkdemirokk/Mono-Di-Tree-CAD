@@ -190,7 +190,7 @@ def registered_models(output, photos):
             cards.append(f'<section><h3>{title}</h3><p>EUR 36 · {job["templates"]} şablon · '
                          f'{job["quantity"]} kesim parçası · {len(job["layouts"])} pafta</p>'
                          f'<p class="links">{" ".join(links)}</p></section>')
-    return ('<h2>Kayıtlı modeller</h2><p><a href="Kayitli-modeller.zip">Dört modelin dosyaları</a></p>'
+    return ('<h2>Kayıtlı modeller</h2><p><a href="Kayitli-modeller.zip">Dört modelin dosyaları</a>. iPhone’da arşivi Dosyalar ile açın ve model klasöründeki telefon.pdf dosyasına dokunun.</p>'
             + "".join(cards))
 
 
@@ -224,7 +224,7 @@ small{display:block;font-size:13px;color:#42546e;margin-top:3px}footer{margin-to
 <h1>{"Kalıp ve pastal dosyaları" if registered else "Etek ve pantolon kalıpları"}</h1>
 <p>EUR 32–62 aralığında 16’şar beden. İki seri toplam {totals['jobs']} düzenlenebilir kalıp, {totals['sheets']} pafta ve {totals['pieces']} kesim parçası içeriyor. Her beden ayrı pastallandı.</p>
 <p>Bu sayfanın bağlantıları bu bilgisayardaki çalışma klasörünü kullanır. Telefonda incelemek için istediğiniz modelin telefon.pdf dosyasını taşıyın. Windows paketi bu bilgisayarın yerel motorunu kullanır.</p>
-<nav><a href="{rel(archive)}/KalipAtolyesi-YEREL.zip">Windows paketi</a><a href="Telefon.zip">iPhone dosyaları</a><a href="Numune.zip">CAD ve paftalar</a><a href="{rel(photos)}/accept.png">Windows ekranı</a></nav>
+<nav><a href="{rel(archive)}/KalipAtolyesi-YEREL.zip">Windows paketi</a><a href="Telefon.zip">Etek ve pantolon · iPhone</a><a href="Numune.zip">CAD ve paftalar</a><a href="{rel(photos)}/accept.png">Windows ekranı</a></nav>
 <article>{''.join(panels)}</article>
 {registered}
 <h2>Bedene göre dosyalar</h2>
@@ -236,7 +236,7 @@ small{display:block;font-size:13px;color:#42546e;margin-top:3px}footer{margin-to
 <h2>Kullanım</h2>
 <p>Windows paketinin tamamını bu bilgisayarda açın. TekstilCAD.Studio.exe ile başlayın. Fotoğrafı seçtikten sonra boyu ve kullanılabilir eni milimetre cinsinden girin. Hazır CAD kopyasını düzenledikten sonra eski pastalı yeniden kullanmayın.</p>
 <p>iPhone’da Telefon.zip dosyasını Dosyalar’da açın. Her model ve beden klasöründe telefon.pdf bulunur. marker.json, uyumlu SwiftUI sürümünde açılabilir. Apple derlemesi ve fiziksel cihaz doğrulaması bekliyor.</p>
-<p>Örnekler dokuma denemeleridir. Etekte ön ortayı kumaş katına yerleştirin. Pantolonda giyenin sol fermuar tarafını kumaş yüzünde doğrulayın. PLT çıktısı deneme dosyasıdır. Plottera iş gönderilmedi.</p>
+<p>Tablodaki temel etek ve temel pantolon dokuma denemeleridir. Etekte ön ortayı kumaş katına yerleştirin. Pantolonda giyenin sol fermuar tarafını kumaş yüzünde doğrulayın. PLT çıktısı deneme dosyasıdır. Plottera iş gönderilmedi.</p>
 <footer>Yerel Windows paketi · {h(commit[:12])}<a href="{rel(photos)}/result.json">Paket kontrol kaydı</a></footer>
 </main></body></html>"""
     import re
