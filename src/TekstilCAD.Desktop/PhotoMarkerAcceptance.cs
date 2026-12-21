@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
@@ -37,6 +38,7 @@ internal static class PhotoMarkerAcceptance
             output = Path.GetFullPath(output!);
             ProjectStorage.EnsureWritableDestination(output);
             Directory.CreateDirectory(output);
+            AppPaths.UseVerificationDirectory(Path.Combine(output, "appdata-" + Guid.NewGuid().ToString("N")));
             var oldJobs = Directory.GetDirectories(output).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             studio = new MainWindow { PhotoMarkerVerification = true };
@@ -62,13 +64,29 @@ internal static class PhotoMarkerAcceptance
             status = Find<TextBlock>(window, "Status");
             var summary = Find<TextBlock>(window, "Summary");
             var preview = Find<Image>(window, "Preview");
-            var actions = new[] { "OpenPdf", "OpenPlt", "OpenDxf", "OpenTcad", "OpenFolder" }
+            var actions = new[] { "OpenPdf", "OpenMobile", "OpenPlt", "OpenDxf", "OpenTcad", "OpenFolder" }
                 .Select(name => Find<Button>(window, name)).ToArray();
             void CheckActions(bool enabled)
             {
                 foreach (var button in actions)
                     Require(button.IsEnabled == enabled, $"Dosya eyleminin durumu yanlış {button.Name}");
                 if (!enabled) Require(preview.Source == null, "Eski pastal önizlemesi kaldı.");
+            }
+            void CheckPdfLabels()
+            {
+                var mobile = actions.Single(button => button.Name == "OpenMobile");
+                var paper = actions.Single(button => button.Name == "OpenPdf");
+                static string Label(Button button) => button.Content as string ?? string.Join(" ",
+                    DesktopVerification.Descendants<TextBlock>(button).Select(text => text.Text));
+                static bool PhoneLabel(string label) => Regex.IsMatch(label, "telefon|mobil|iphone",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                Require(mobile.Tag as string == "mobile" && mobile.Visibility == Visibility.Visible &&
+                        mobile.ActualWidth > 0 && mobile.ActualHeight > 0 && PhoneLabel(Label(mobile)) &&
+                        PhoneLabel(AutomationProperties.GetName(mobile)), "Telefon PDF düğmesi veya erişilebilir adı eksik.");
+                Require(paper.Tag as string == "pdf" && Label(paper).Contains("PDF", StringComparison.OrdinalIgnoreCase) &&
+                        AutomationProperties.GetName(paper).Contains("PDF", StringComparison.OrdinalIgnoreCase) &&
+                        $"{Label(paper)} {paper.ToolTip} {AutomationProperties.GetName(paper)}".Contains("1:1"),
+                    "Gerçek ölçekteki PDF seçeneği açıkça belirtilmeli.");
             }
             object Fields() => new { photo = input.Text, size = sizes.SelectedItem?.ToString(),
                 lengthMm = length.Text, widthMm = width.Text, sets = sets.Text, generate = generate.IsEnabled };
@@ -104,11 +122,27 @@ internal static class PhotoMarkerAcceptance
             var jobs = Directory.GetDirectories(output).Where(path => !oldJobs.Contains(path)).ToArray();
             Require(jobs.Length == 1, $"Bir yeni iş klasörü bekleniyordu, bulunan {jobs.Length}.");
             report["folder"] = jobs[0];
+            report["mobileSha256"] = CheckMobilePdf(jobs[0]);
             foreach (string extension in new[] { "pdf", "plt", "tcad", "dxf" })
                 Require(Directory.EnumerateFiles(jobs[0], "*." + extension, SearchOption.AllDirectories)
                     .Any(path => new FileInfo(path).Length > 0), $"Dosya eksik veya boş {extension}");
             report["screenshot"] = Snapshot(window, directory, "accept.png");
+            CheckPdfLabels();
+            var theme = Find<Button>(window, "Theme");
+            var lightText = window.FindResource("Studio.Text").ToString();
+            Click(theme);
+            report["darkScreenshot"] = Snapshot(window, directory, "dark.png");
+            Require(window.FindResource("Studio.Text").ToString() != lightText && summary.Text == (string)report["summary"],
+                "Koyu tema açılmadı veya sonuç özeti değişti.");
+            CheckActions(true);
+            CheckPdfLabels();
+            Click(theme);
             report["compactScreenshot"] = Snapshot(window, directory, "compact.png", 960, 650);
+            Require(window.FindResource("Studio.Text").ToString() == lightText && summary.Text == (string)report["summary"],
+                "Açık temaya dönülmedi veya sonuç özeti değişti.");
+            CheckActions(true);
+            CheckPdfLabels();
+            checks.Add("mobile-proof-and-full-scale-labels-in-both-themes");
             checks.Add("new-job-preview-export-actions");
 
             Require(studio.Document.Pieces.Count == 0, "Açma öncesinde CAD projesi boş değildi.");
@@ -184,6 +218,7 @@ internal static class PhotoMarkerAcceptance
                 Require(resultSize.SelectedItem as string == size.ToString() &&
                         Regex.IsMatch(summary.Text, $@"\bEUR {size}\b"), "Özet seçilen bedene geçmedi.");
                 var folder = Path.Combine(series[0], $"EUR-{size}");
+                report[$"series{size}MobileSha256"] = CheckMobilePdf(folder);
                 using var pattern = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "kalip.json")));
                 var body = pattern.RootElement.GetProperty("body");
                 var target = size == 36 ? (84, 68, 92) : (88, 72, 96);
@@ -257,6 +292,20 @@ internal static class PhotoMarkerAcceptance
             studio?.Close();
         }
         return (bool)report["ok"] ? 0 : 1;
+    }
+
+    private static string CheckMobilePdf(string folder)
+    {
+        using var marker = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "marker.json")));
+        using var proof = File.OpenRead(Path.Combine(folder, "telefon.pdf"));
+        Span<byte> signature = stackalloc byte[5];
+        proof.ReadExactly(signature);
+        Require(signature.SequenceEqual("%PDF-"u8), "Telefon önizlemesi geçerli bir PDF değil.");
+        proof.Position = 0;
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(proof)).ToLowerInvariant();
+        Require(string.Equals(hash, marker.RootElement.GetProperty("mobileSha256").GetString(), StringComparison.OrdinalIgnoreCase),
+            "Telefon PDF içeriği pastal kaydıyla uyuşmuyor.");
+        return hash;
     }
 
     private static void Require(bool condition, string message)
