@@ -8,6 +8,14 @@
 4. Her bedeni ayrı seçerek paftaları ve 13 kontrolü inceleyin. Tasarım, kumaş yönü, kat, ayna, fermuar tarafı, adet ve gerçek kumaş kontrolü açık kalabilir. Eksik kontrol başarı sayılmaz.
 5. CAD’de aç seçeneği düzenlenebilir kalıbı yeni çalışma olarak getirir. Ctrl+S ile ayrı bir ad seçin. Belgeler klasörü buluta yönlendirilmişse yerel Projects klasörü önerilir. CAD’deki değişiklikler daha önce üretilmiş PDF, DXF, telefon ve PLT dosyalarını güncellemez.
 
+## Seri ölçülerini karşılaştırma
+
+Birden çok beden seçildiğinde her beden kendi satırından çizilir. Çıktı klasöründeki `series.json` dosyasında `sizeEvidence.gradeWalk.steps` seçilen bedenleri küçükten büyüğe karşılaştırır. Örneğin 38 ve 36 seçilirse 36’dan 38’e değişim gösterilir. Arada atlanan bedenler için tahmin eklenmez.
+
+- `waistBodyDeltaMm` ve `hipBodyDeltaMm` vücut çevrelerinin farkıdır. `waistNetDeltaMm` ve `hipNetDeltaMm` pens alımları düşülmüş giysi beli ile NET basen çevresinin farkıdır. Birim mm’dir.
+- `parts` altındaki her kenarın başlangıç ve bitiş kayması [x, y] olarak kaynak çiziminde ölçülür. Uzunluk farkı bütün NET kenarı boyunca hesaplanır. Pozitif değer büyümeyi, negatif değer küçülmeyi gösterir.
+- Ara eğri noktalarının ve tüm seri kurallarının kabulü ayrıca değerlendirilir. Dosyadaki yerel yolları paylaşmayın. Telefonda inceleme için `telefon.pdf` veya `marker.json` kullanın.
+
 ## Malzeme seçimi ve denetim
 
 Önizlemenin altındaki **Tüm paftalar** listesinden bir malzeme seçin. Seri hazırladıysanız üstteki beden seçicisiyle aynı işin diğer bedenlerine geçin. **Büyüt** veya Ctrl+Enter ile seçili paftayı açın. Ctrl ile fare tekerleği ölçeği değiştirir. Esc ile geri dönün. Önizlemede her pafta ekrana sığdırılır. Buradan cetvelle ölçü almayın.

@@ -208,10 +208,12 @@ def run_series(photo, sizes, length_mm, width_mm, sets, out):
             quality = job["quality"]
             check = next(c for c in quality["checks"] if c["id"] == "all-sizes")
             quality["counts"][check["status"]] -= 1
+            steps = evidence["gradeWalk"]["steps"]
             check.update(status="blocked", evidence=dict(seriesSizes=sizes, independentRows=len(sizes),
-                         uniqueGeometry=len(sizes), tableSha256=evidence["tableSha256"]),
-                         message=f"{len(sizes)} ayrı beden satırı ve CAD üzerinde NET / CUT doğrulandı. "
-                                 "Seri noktalarının tüm geçişleri kontrol edilmedi.")
+                         uniqueGeometry=len(sizes), tableSha256=evidence["tableSha256"],
+                         gradeStepCount=len(steps), allControlPointsVerified=False),
+                         message=f"{len(sizes)} beden ve {len(steps)} geçişte NET kenarları ölçüldü. "
+                                 "Tüm seri noktaları doğrulanmadı.")
             quality["counts"][check["status"]] += 1
             job["mobileSha256"] = core.digest(make_mobile_pdf(job, directory))
             _write(marker,job)

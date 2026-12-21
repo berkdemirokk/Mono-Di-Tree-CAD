@@ -490,8 +490,57 @@ def _series_geometry(pattern, review, document, size):
             for k,v in geometry.items()}
 
 
+def _grade_source(pattern):
+    """Read the ordered NET path from each independent size. Never pair by vertex index."""
+    _check(pattern["units"] == "mm", "Seri NET birimi mm olmalı.")
+    _check_construction(pattern, {})
+    waist = {}
+    _closure(pattern, waist)
+    hip, _ = _hip_sections(pattern, {})
+    parts = {}
+    for part in pattern["pieces"]:
+        edges = {}
+        start = 0
+        for e in part["edges"]:
+            count = len(e["points"])
+            points = part["net"][start:start+count]
+            start += count-1
+            length = _path_length(points)
+            _check(math.isfinite(length) and length > 0, "Seri kenar uzunluğu geçersiz.")
+            edges[e["id"]] = (points[0], points[-1], length)
+        parts[part["id"]] = edges
+    return pattern["body"], waist["closedWaistMm"], hip, parts
+
+
+def _grade_walk(sources):
+    """Measured differences, not grade rules or acceptance tolerances."""
+    def offset(a, b):
+        return [b[0]-a[0], b[1]-a[1]]
+
+    sizes = sorted(sources)
+    steps = []
+    for before, after in zip(sizes, sizes[1:]):
+        a, waist_a, hip_a, left = sources[before]
+        b, waist_b, hip_b, right = sources[after]
+        _check(left.keys() == right.keys(), "Seride parça listesi değişti.")
+        parts = []
+        for code, original in left.items():
+            _check(tuple(original) == tuple(right[code]), f"{code} yönlü kenar sırası farklı.")
+            edges = []
+            for key, (start, end, length) in original.items():
+                first, last, new_length = right[code][key]
+                edges.append(dict(id=key, startDeltaMm=offset(start, first), endDeltaMm=offset(end, last),
+                                  lengthDeltaMm=new_length-length))
+            parts.append(dict(id=code, edges=edges))
+        steps.append(dict(fromSize=before, toSize=after,
+                          waistBodyDeltaMm=(b["waistCm"]-a["waistCm"])*10,
+                          hipBodyDeltaMm=(b["hipCm"]-a["hipCm"])*10,
+                          waistNetDeltaMm=waist_b-waist_a, hipNetDeltaMm=hip_b-hip_a, parts=parts))
+    return dict(steps=steps, allControlPointsVerified=False, frame="source-net-mm")
+
+
 def series_evidence(jobs):
-    """Read back each independent body row and both geometries, not grade increments."""
+    """Measure grade changes only after binding source and CAD to the same EUR row."""
     try:
         sizes = [j["size"] for j in jobs]
         _check(2 <= len(sizes) <= 16 and len(set(sizes)) == len(sizes)
@@ -504,6 +553,7 @@ def series_evidence(jobs):
         _check(standard["id"] == "user-eur-body-20261112" and standard["unit"] == "cm" and
                standard["measurementKind"] == "full-body-circumferences", "EUR tablosu tanınmadı.")
         rows = []
+        grades = {}
         for item in jobs:
             folder = Path(item["folder"]).resolve(strict=True)
             size = item["size"]
@@ -519,6 +569,8 @@ def series_evidence(jobs):
             _read(folder,"kalip.dxf",sources["kalip.dxf"])
             for name in ("kalip.json","kalip.dxf","fotograf.json"):
                 _check(record["files"][name] == sources[name], f"Seride {name} değişti.")
+            _check(job["lengthMm"] == pattern["params"]["lengthMm"] == study["decision"]["inputs"]["lengthMm"],
+                   f"EUR {size} ürün boyu kalıp ve fotoğraf kararıyla farklı.")
             refs = [v for k,v in record["dependencies"].items() if k.replace(chr(92),"/").split("/")[-1] == table_name]
             _check(refs == [table_digest] and job["size"] == pattern["size"] == record["size"] == size and
                    study["decision"]["size"] == size and study["decision"]["bodyFromImage"] is False and
@@ -533,13 +585,14 @@ def series_evidence(jobs):
                    "Seride CAD kaynağı değişti.")
             cad = json.loads(_read(folder,"review.tcad",review["reviewSha256"]))
             geometry = _series_geometry(pattern,review,cad,size)
+            grades[size] = _grade_source(pattern)
             rows.append(dict(size=size, body=pattern["body"], templates=len(pattern["pieces"]),
                              tcadSha256=review["reviewSha256"], geometry=geometry))
         for key in ("net","cut"):
             _check(len({r["geometry"][key] for r in rows}) == len(sizes),
                    f"Seride farklı bedenlere aynı {key.upper()} geometrisi verilmiş.")
         return dict(schema=1,sizes=sizes,independentRows=len(rows),uniqueGeometry=len(rows),rows=rows,
-                    tableSha256=table_digest,productionApproved=False)
+                    tableSha256=table_digest,gradeWalk=_grade_walk(grades),productionApproved=False)
     except _Issue as exc:
         raise ValueError(str(exc)) from exc
     except (IndexError,KeyError,OSError,TypeError,OverflowError) as exc:
