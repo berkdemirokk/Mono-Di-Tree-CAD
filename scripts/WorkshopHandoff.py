@@ -195,6 +195,22 @@ def registered_models(output, photos):
 
 
 def write_index(output, archive, photos, commit, totals, panels, rows, registered):
+    installer_link = ""
+    bundle = archive / "KalipAtolyesi-Kurulum.zip"
+    if bundle.is_file():
+        # Bind the optional installer to the same portable payload verified by build().
+        with ZipFile(bundle) as package:
+            members = [row.filename for row in package.infolist()]
+            need(sorted(members) == sorted(["kit.json", "InstallWorkshop.ps1", "Kur.cmd",
+                                            "KalipAtolyesi-YEREL.zip"]), "Kurulum paketi eksik.")
+            manifest = json.loads(package.read("kit.json"))
+            with package.open("KalipAtolyesi-YEREL.zip") as embedded:
+                embedded_hash = hashlib.file_digest(embedded, "sha256").hexdigest()
+            local_kit = json.loads((archive / "kit.json").read_bytes())
+            need(manifest["scope"] == "local-only" and manifest["commit"] == commit
+                 and embedded_hash == manifest["sha256"].lower() == local_kit["sha256"].lower(),
+                 "Kurulum paketi sınanan sürümle uyuşmuyor.")
+        installer_link = f'<a href="{rel(archive)}/KalipAtolyesi-Kurulum.zip">Windows kurulumu</a>'
     page = """<!doctype html>
 <html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'">
@@ -224,7 +240,7 @@ small{display:block;font-size:13px;color:#42546e;margin-top:3px}footer{margin-to
 <h1>{"Kalıp ve pastal dosyaları" if registered else "Etek ve pantolon kalıpları"}</h1>
 <p>EUR 32–62 aralığında 16’şar beden. İki seri toplam {totals['jobs']} düzenlenebilir kalıp, {totals['sheets']} pafta ve {totals['pieces']} kesim parçası içeriyor. Her beden ayrı pastallandı.</p>
 <p>Bu sayfanın bağlantıları bu bilgisayardaki çalışma klasörünü kullanır. Telefonda incelemek için istediğiniz modelin telefon.pdf dosyasını taşıyın. Windows paketi bu bilgisayarın yerel motorunu kullanır.</p>
-<nav><a href="{rel(archive)}/KalipAtolyesi-YEREL.zip">Windows paketi</a><a href="Telefon.zip">Etek ve pantolon · iPhone</a><a href="Numune.zip">CAD ve paftalar</a><a href="{rel(photos)}/accept.png">Windows ekranı</a></nav>
+<nav>{installer_link}<a href="{rel(archive)}/KalipAtolyesi-YEREL.zip">Taşınabilir Windows paketi</a><a href="Telefon.zip">Etek ve pantolon · iPhone</a><a href="Numune.zip">CAD ve paftalar</a><a href="{rel(photos)}/accept.png">Windows ekranı</a></nav>
 <article>{''.join(panels)}</article>
 {registered}
 <h2>Bedene göre dosyalar</h2>
@@ -234,7 +250,7 @@ small{display:block;font-size:13px;color:#42546e;margin-top:3px}footer{margin-to
 {''.join(rows)}
 </tbody></table></section>
 <h2>Kullanım</h2>
-<p>Windows paketinin tamamını bu bilgisayarda açın. TekstilCAD.Studio.exe ile başlayın. Fotoğrafı seçtikten sonra boyu ve kullanılabilir eni milimetre cinsinden girin. Hazır CAD kopyasını düzenledikten sonra eski pastalı yeniden kullanmayın.</p>
+<p>{("Kurulum ZIP’ini bu bilgisayarda tümüyle ayıklayıp Kur.cmd dosyasını açın. " if installer_link else "")}Taşınabilir pakette TekstilCAD.Studio.exe ile başlayın. Fotoğrafı seçtikten sonra boyu ve kullanılabilir eni milimetre cinsinden girin. Hazır CAD kopyasını düzenledikten sonra eski pastalı yeniden kullanmayın.</p>
 <p>iPhone’da Telefon.zip dosyasını Dosyalar’da açın. Her model ve beden klasöründe telefon.pdf bulunur. marker.json, uyumlu SwiftUI sürümünde açılabilir. Apple derlemesi ve fiziksel cihaz doğrulaması bekliyor.</p>
 <p>Tablodaki temel etek ve temel pantolon dokuma denemeleridir. Etekte ön ortayı kumaş katına yerleştirin. Pantolonda giyenin sol fermuar tarafını kumaş yüzünde doğrulayın. PLT çıktısı deneme dosyasıdır. Plottera iş gönderilmedi.</p>
 <footer>Yerel Windows paketi · {h(commit[:12])}<a href="{rel(photos)}/result.json">Paket kontrol kaydı</a></footer>
