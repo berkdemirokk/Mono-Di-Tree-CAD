@@ -312,7 +312,7 @@ small{display:block;font-size:13px;color:#42546e;margin-top:3px}footer{margin-to
 {circle_note}
 <p><a href="kivirma-kontrol.json">Etek ve paça kıvırma ölçüleri</a> her bedendeki ön ve arka kesim parçalarının kıvrıldığında hangi hatta oturduğunu gösterir. Ölçüler milimetredir.</p>
 <p>Tablodaki bel ve basen, kalıptaki dikiş hattından hesaplanan bitmiş giysi çevreleridir. Ölçü birimi cm. Yatay ve dikey cetvellerin ikisi de kâğıt üzerinde 100 mm ölçülmelidir. Telefon PDF’si ölçekli kesim için kullanılamaz.</p>
-<p>Her satırdaki özeti açarak 13 kontrolün ayrıntılarını okuyun. Kapalı pens dönüşleri, tam montaj, model ayrıntıları, tüm paylar, seri geçişleri ve cihaz kabulünde kanıt eksik. Fiziksel prova yapılmadı.</p>
+<p>Model ve bedeni seçip kontrol özetini açın. Kesim payının, dikiş eşleşmesinin ve diğer kontrollerin sonucu her model ve beden için ayrı gösterilir. Fiziksel prova yapılmadı.</p>
 <section class="table"><table><thead><tr><th>Model</th><th>EUR</th><th>Bel · cm</th><th>Basen · cm</th><th>Kontrol özeti</th><th>Dosyalar</th></tr></thead><tbody>
 {''.join(rows)}
 </tbody></table></section>
@@ -370,6 +370,12 @@ def main():
             for script in ("WorkshopReceipt.py", "TestHandoffReceipt.py"):
                 subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name(script)),
                                 *receipt_args], check=True)
+            # Earlier kits can still rebuild their original handoffs. Full handoffs
+            # from newer kits carry measured CUT evidence for the two base series.
+            final_cut_module = child(args.kit) / "KalipAtolyesi/Sartoria/agent-harness/cli_anything/sartoria/final_cut.py"
+            if args.circle_series and final_cut_module.is_file():
+                subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("TestFinalCutHandoff.py")),
+                                str(stage)], check=True)
         stage.rename(out)
     print(out/"BASLA.html")
 
