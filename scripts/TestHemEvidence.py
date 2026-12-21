@@ -77,6 +77,15 @@ def measure(piece):
         expected = [(x1 + 10, y), (x1 + 10, y + width), (x2 - 10, y + width), (x2 - 10, y)]
         for q, target in zip(cut, expected):
             near(math.dist(q, target), 0, f"{code} turned corner")
+        # After folding, both lower CUT corners must meet the existing side contours.
+        inside = y - width
+        path = piece["cut"]
+        crossings = sorted(ax + (bx - ax) * (inside - ay) / (by - ay)
+                           for (ax, ay), (bx, by) in zip(path, path[1:] + path[:1])
+                           if min(ay, by) <= inside < max(ay, by))
+        require(len(crossings) == 2, f"{code} missing inner section")
+        near(crossings[0], cut[2][0], f"{code} inside inseam")
+        near(crossings[1], cut[1][0], f"{code} inside side seam")
         full = math.dist(cut[1], cut[2])
         result.update(foldY=y, cutMm=full - 20, fullCutMm=full)
     return result
@@ -144,6 +153,7 @@ def corruptions(evidence):
         check_report(invoke(roots, "isolated baseline", True), evidence)
         for model, size, code, case in (("duzetek", 36, "D01", "curved CUT"),
                                         ("olcupantolon", 62, "M02", "trouser CUT"),
+                                        ("olcupantolon", 32, "M01", "inner trouser CUT"),
                                         ("duzetek", 32, "D02", "back center marked fold"),
                                         ("olcupantolon", 36, "M01", "missing source")):
             path = roots[model] / f"EUR-{size}" / "kalip.json"
@@ -158,7 +168,10 @@ def corruptions(evidence):
                     edges["orta"]["fold"] = True
                 else:
                     run = contour(part, edges["etek" if code == "D01" else "hem"]["points"])
-                    run[len(run) // 2][1] += 3
+                    if code == "M01":
+                        part["cut"][part["cut"].index(run[0]) - 1][0] += 3
+                    else:
+                        run[len(run) // 2][1] += 3
                 path.write_text(json.dumps(doc, ensure_ascii=False, allow_nan=False), encoding="utf-8")
             invoke(roots, case, False)
             path.write_bytes(data)
@@ -178,7 +191,7 @@ def main():
         for path, digest, _ in evidence.values():
             require(hashlib.sha256(path.read_bytes()).hexdigest() == digest, f"changed source {path}")
     print(json.dumps(dict(ok=True, jobs=len(evidence), templates=sum(len(p) for _, _, p in evidence.values()),
-                          rejected=4, originalSourcesUnchanged=True)))
+                          rejected=5, originalSourcesUnchanged=True)))
 
 
 if __name__ == "__main__":
