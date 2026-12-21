@@ -152,6 +152,10 @@ def build(args, output):
 <td class="links"><a href="{a}/telefon.pdf">Telefon</a><a href="{a}/pastal.pdf">1:1 PDF</a><a href="{a}/review.tcad">CAD</a><a href="{a}/kalip.dxf">DXF</a></td></tr>""")
     need(totals["jobs"]==32,"Beklenmeyen örnek sayısı.")
     registered = registered_models(output, photos) if args.include_registered else ""
+    if args.include_registered:
+        subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("PhoneCatalog.py")),
+                        "--handoff", str(output), "--pdf-site",
+                        str(archive / "KalipAtolyesi/Sartoria/runtime/pdf-site")], check=True)
     write_index(output, archive, photos, kit["commit"], totals, panels, rows, registered)
 
 def package_apple_sources(output):
@@ -266,8 +270,8 @@ small{display:block;font-size:13px;color:#42546e;margin-top:3px}footer{margin-to
 <header><b>MONO DI TREE &nbsp; / &nbsp; KALIP ATÖLYESİ</b><span>Numune · Üretim onayı yok</span></header>
 <h1>{"Kalıp ve pastal dosyaları" if registered else "Etek ve pantolon kalıpları"}</h1>
 <p>EUR 32–62 aralığında 16’şar beden. İki seri toplam {totals['jobs']} düzenlenebilir kalıp, {totals['sheets']} pafta ve {totals['pieces']} kesim parçası içeriyor. Her beden ayrı pastallandı.</p>
-<p>Bu sayfanın bağlantıları bu bilgisayardaki çalışma klasörünü kullanır. Telefonda incelemek için istediğiniz modelin telefon.pdf dosyasını taşıyın. Windows paketi bu bilgisayarın yerel motorunu kullanır.</p>
-<nav>{installer_link}<a href="{rel(archive)}/KalipAtolyesi-YEREL.zip">Taşınabilir Windows paketi</a><a href="Telefon.zip">Etek ve pantolon · iPhone</a><a href="Numune.zip">CAD ve paftalar</a><a href="{rel(photos)}/accept.png">Windows ekranı</a></nav>
+<p>Bu sayfanın bağlantıları bu bilgisayardaki çalışma klasörünü kullanır. {("Telefona tek dosya taşımak için iPhone kataloğunu seçin." if registered else "Telefonda incelemek için istediğiniz modelin telefon.pdf dosyasını taşıyın.")} Windows paketi bu bilgisayarın yerel motorunu kullanır.</p>
+<nav>{installer_link}{'<a href="Telefon-katalog.pdf">iPhone · Tüm paftaları aç</a>' if registered else ''}<a href="{rel(archive)}/KalipAtolyesi-YEREL.zip">Taşınabilir Windows paketi</a><a href="Telefon.zip">Etek ve pantolon · iPhone</a><a href="Numune.zip">CAD ve paftalar</a><a href="{rel(photos)}/accept.png">Windows ekranı</a></nav>
 <article>{''.join(panels)}</article>
 {registered}
 <h2>Bedene göre dosyalar</h2>
@@ -278,7 +282,7 @@ small{display:block;font-size:13px;color:#42546e;margin-top:3px}footer{margin-to
 </tbody></table></section>
 <h2>Kullanım</h2>
 <p>{("Kurulum ZIP’ini bu bilgisayarda tümüyle ayıklayıp Kur.cmd dosyasını açın. " if installer_link else "")}Taşınabilir pakette TekstilCAD.Studio.exe ile başlayın. Fotoğrafı seçtikten sonra boyu ve kullanılabilir eni milimetre cinsinden girin. Hazır CAD kopyasını düzenledikten sonra eski pastalı yeniden kullanmayın.</p>
-<p>iPhone’da Telefon.zip dosyasını Dosyalar’da açın. Her model ve beden klasöründe telefon.pdf bulunur. marker.json, uyumlu SwiftUI sürümünde açılabilir. Apple derlemesi ve fiziksel cihaz doğrulaması bekliyor.</p>
+<p>{("iPhone kataloğunda model ve bedene dokunarak paftaya ve ardından denetim sayfalarına ulaşabilirsiniz. " if registered else "")}Ayrı belgeler için Telefon.zip dosyasını Dosyalar’da açın. Her model ve beden klasöründe telefon.pdf bulunur. marker.json, uyumlu SwiftUI sürümünde açılabilir. Apple derlemesi ve fiziksel cihaz doğrulaması bekliyor.</p>
 <p>Tablodaki temel etek ve temel pantolon dokuma denemeleridir. Etekte ön ortayı kumaş katına yerleştirin. Pantolonda giyenin sol fermuar tarafını kumaş yüzünde doğrulayın. PLT çıktısı deneme dosyasıdır. Plottera iş gönderilmedi.</p>
 <footer>Yerel Windows paketi · {h(commit[:12])}<a href="{rel(photos)}/result.json">Paket kontrol kaydı</a></footer>
 </main></body></html>"""
@@ -311,6 +315,9 @@ def main():
         with (stage / "telefon-konum.json").open("xb") as report:
             subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("VerifyPhoneArchive.py")),
                             *map(str, archives)], stdout=report, check=True)
+        if args.include_registered:
+            subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("TestPhoneCatalog.py")),
+                            str(stage)], check=True)
         stage.rename(out)
     print(out/"BASLA.html")
 
