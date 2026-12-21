@@ -151,9 +151,50 @@ def build(args, output):
 <td><details><summary>{status['pass']} geçti · {status['blocked']} eksik · {status['not_run']} yapılmadı</summary><ol>{steps}</ol></details></td>
 <td class="links"><a href="{a}/telefon.pdf">Telefon</a><a href="{a}/pastal.pdf">1:1 PDF</a><a href="{a}/review.tcad">CAD</a><a href="{a}/kalip.dxf">DXF</a></td></tr>""")
     need(totals["jobs"]==32,"Beklenmeyen örnek sayısı.")
-    write_index(output, archive, photos, kit["commit"], totals, panels, rows)
+    registered = registered_models(output, photos) if args.include_registered else ""
+    write_index(output, archive, photos, kit["commit"], totals, panels, rows, registered)
 
-def write_index(output, archive, photos, commit, totals, panels, rows):
+def registered_models(output, photos):
+    capture = json.loads((photos / "accept.json").read_text(encoding="utf-8-sig"))
+    need(capture["ok"] and not capture["productionApproved"], "Windows model kabulü eksik.")
+    cards = []
+    models = (("Bluz", "Bluz", "blouse", "bluz"), ("Elbise", "Tek omuz elbise", "dress", "elbise"),
+              ("Ceket", "Dantel kollu ceket", "ceket", "ceket"),
+              ("Klospantolon", "Kloş pantolon", "pantolon", "pantolon"))
+    with ZipFile(output / "Kayitli-modeller.zip", "x", ZIP_DEFLATED) as archive:
+        for prefix, title, key, kind in models:
+            folder = Path(capture[key + "Folder"])
+            need(folder.resolve() == folder and folder.parent == photos / "jobs", "Model iş klasörü uyuşmuyor.")
+            raw = (folder / "marker.json").read_bytes()
+            job = json.loads(raw)
+            need(job["model"] == kind and job["size"] == 36 and not job["deviceSent"]
+                 and not job["productionApproved"] and not job["physicalFit"], "Numune kimliği farklı.")
+            review = json.loads(checked(folder / "review.json", job["reviewMetadataSha256"]))
+            need(job["mobileSha256"] == capture[key + "MobileSha256"].lower(), "Telefon PDF kaydı farklı.")
+            hashes = {"telefon.pdf": job["mobileSha256"], "pastal.pdf": job["pdfSha256"],
+                      "review.tcad": review["reviewSha256"], "kalip.dxf": job["sources"]["kalip.dxf"]}
+            for i, page in enumerate(job["layouts"], 1):
+                name = f"pastal-{i:02d}.plt"
+                need(page["plt"] == name, "Pafta sırası farklı.")
+                hashes[name] = page["pltSha256"]
+            archive.writestr(prefix + "/marker.json", raw)
+            for name, stamp in hashes.items():
+                archive.writestr(prefix + "/" + name, checked(folder / name, stamp))
+            base = rel(folder)
+            links = [f'<a href="{base}/{name}">{label}</a>' for name, label in
+                     (("telefon.pdf","Telefon"), ("pastal.pdf","1:1 PDF"), ("review.tcad","CAD"), ("kalip.dxf","DXF"))]
+            if capture.get(key + "Screenshot"):
+                shot = Path(capture[key + "Screenshot"])
+                need(shot.resolve() == shot and shot.is_relative_to(photos), "Ekran görüntüsü kabul dışında.")
+                links.append(f'<a href="{rel(shot)}">Windows ekranı</a>')
+            cards.append(f'<section><h3>{title}</h3><p>EUR 36 · {job["templates"]} şablon · '
+                         f'{job["quantity"]} kesim parçası · {len(job["layouts"])} pafta</p>'
+                         f'<p class="links">{" ".join(links)}</p></section>')
+    return ('<h2>Kayıtlı modeller</h2><p><a href="Kayitli-modeller.zip">Dört modelin dosyaları</a></p>'
+            + "".join(cards))
+
+
+def write_index(output, archive, photos, commit, totals, panels, rows, registered):
     page = """<!doctype html>
 <html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'">
@@ -180,11 +221,12 @@ small{display:block;font-size:13px;color:#42546e;margin-top:3px}footer{margin-to
 </style></head>"""
     page += f"""<body><main>
 <header><b>MONO DI TREE &nbsp; / &nbsp; KALIP ATÖLYESİ</b><span>Numune · Üretim onayı yok</span></header>
-<h1>Etek ve pantolon kalıpları</h1>
+<h1>{"Kalıp ve pastal dosyaları" if registered else "Etek ve pantolon kalıpları"}</h1>
 <p>EUR 32–62 aralığında 16’şar beden. İki seri toplam {totals['jobs']} düzenlenebilir kalıp, {totals['sheets']} pafta ve {totals['pieces']} kesim parçası içeriyor. Her beden ayrı pastallandı.</p>
-<p>Bu sayfanın bağlantıları bu bilgisayardaki çalışma klasörünü kullanır. Telefona yalnızca Telefon.zip dosyasını taşıyın. Windows paketi bu bilgisayarın yerel motorunu kullanır.</p>
+<p>Bu sayfanın bağlantıları bu bilgisayardaki çalışma klasörünü kullanır. Telefonda incelemek için istediğiniz modelin telefon.pdf dosyasını taşıyın. Windows paketi bu bilgisayarın yerel motorunu kullanır.</p>
 <nav><a href="{rel(archive)}/KalipAtolyesi-YEREL.zip">Windows paketi</a><a href="Telefon.zip">iPhone dosyaları</a><a href="Numune.zip">CAD ve paftalar</a><a href="{rel(photos)}/accept.png">Windows ekranı</a></nav>
 <article>{''.join(panels)}</article>
+{registered}
 <h2>Bedene göre dosyalar</h2>
 <p>Tablodaki bel ve basen, kalıptaki dikiş hattından hesaplanan bitmiş giysi çevreleridir. Ölçü birimi cm. Yatay ve dikey cetvellerin ikisi de kâğıt üzerinde 100 mm ölçülmelidir. Telefon PDF’si ölçekli kesim için kullanılamaz.</p>
 <p>Her satırdaki özeti açarak 13 kontrolün ayrıntılarını okuyun. Kapalı pens dönüşleri, tam montaj, model ayrıntıları, tüm paylar, seri geçişleri ve cihaz kabulünde kanıt eksik. Fiziksel prova yapılmadı.</p>
@@ -208,14 +250,17 @@ def main():
     cli = argparse.ArgumentParser()
     for key in ("kit","acceptance","geometry","skirt","pants","out"):
         cli.add_argument("--"+key, required=True)
+    cli.add_argument("--include-registered", action="store_true")
     args = cli.parse_args()
     out = child(args.out, False)
     need(out.parent==WORK and not os.path.lexists(out),"Yeni teslim dizini seçin.")
     with tempfile.TemporaryDirectory(dir=WORK,prefix="handoff-") as tmp:
-        stage = Path(tmp)/"bundle"
-        stage.mkdir()
+        stage = Path(tmp)
         build(args,stage)
         subprocess.run([sys.executable,"-I","-B",str(Path(__file__).with_name("TestWorkshopHandoff.py")),str(stage)],check=True)
+        if args.include_registered:
+            subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("TestRegisteredHandoff.py")),
+                            str(stage), str(child("photo-journey/" + args.acceptance))], check=True)
         stage.rename(out)
     print(out/"BASLA.html")
 
