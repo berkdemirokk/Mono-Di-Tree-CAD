@@ -53,6 +53,15 @@ enum RegisteredMarkerCatalog {
         return try? JSONDecoder().decode([String: RegisteredMarkerStudy].self, from: data)
     }()
 
+    static func garments(forPhotoSHA256 digest: String) -> [RegisteredGarment] {
+        guard let studies else { return [] }
+        let matches = studies.compactMap { entry -> RegisteredGarment? in
+            guard entry.value.photoSha256 == digest else { return nil }
+            return RegisteredGarment(markerCode: entry.key)
+        }
+        return RegisteredGarment.allCases.filter { matches.contains($0) }
+    }
+
     static func validate(_ job: PaperMarker) throws {
         guard let studies else { throw PaperMarker.Problem.format }
         let photo = job.photoSha256?.lowercased()

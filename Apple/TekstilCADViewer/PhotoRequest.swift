@@ -13,6 +13,7 @@ struct PhotoRequest: Sendable, Transferable {
         case file = "Dosyalar’dan okunabilen bir fotoğraf seçin."
         case image = "Tek kareli, en az 64 × 64 piksel bir fotoğraf seçin."
         case large = "Fotoğraf çok büyük. Daha küçük bir kopya seçin."
+        case unknownPhoto = "Bu dosya kayıtlı modellerle eşleşmedi. Dosyalar’dan modelin özgün fotoğrafını seçin."
         case registeredSize = "Kayıtlı modeller yalnız EUR 36 bedeninde hazırlanabilir."
         case registeredModel = "Bluz için 700, elbise için 1100, ceket için 620, pantolon için 1120 mm seçin."
         case conversion = "Fotoğraf güvenli bir JPEG kopyasına dönüştürülemedi."
@@ -73,20 +74,32 @@ struct PhotoRequest: Sendable, Transferable {
 
     static func makeRegistered(imageData: Data, sizes: [Int], lengthMm: Int, widthMm: Int,
                                sets: Int, component: String? = nil) throws -> Data {
-        try PhotoRequest(reference: identify(imageData), sizes: sizes, lengthMm: lengthMm,
+        try makeRegistered(sourceSha256: originalDigest(imageData: imageData), sizes: sizes,
+                           lengthMm: lengthMm, widthMm: widthMm, sets: sets, component: component)
+    }
+
+    static func originalDigest(imageData: Data) throws -> String {
+        try identify(imageData).digest
+    }
+
+    static func makeRegistered(sourceSha256: String, sizes: [Int], lengthMm: Int, widthMm: Int,
+                               sets: Int, component: String? = nil) throws -> Data {
+        try PhotoRequest(referenceDigest: sourceSha256, sizes: sizes, lengthMm: lengthMm,
                          widthMm: widthMm, sets: sets, component: component).bytes
     }
 
-    fileprivate init(reference: Reference, sizes: [Int], lengthMm: Int, widthMm: Int,
+    fileprivate init(referenceDigest: String, sizes: [Int], lengthMm: Int, widthMm: Int,
                      sets: Int, component: String?) throws {
         guard sizes == [36] else { throw Problem.registeredSize }
-        guard let model = RegisteredGarment.allCases.first(where: {
+        let models = RegisteredMarkerCatalog.garments(forPhotoSHA256: referenceDigest)
+        guard !models.isEmpty else { throw Problem.unknownPhoto }
+        guard let model = models.first(where: {
             $0.length == lengthMm && $0.component == component
         }) else { throw Problem.registeredModel }
         guard (300...3200).contains(widthMm) else { throw Problem.width }
         guard (1...10).contains(sets) else { throw Problem.sets }
         let payload = RegisteredPayload(sizes: sizes, lengthMm: lengthMm, widthMm: widthMm, sets: sets,
-                                        sourceSha256: reference.digest, component: component)
+                                        sourceSha256: referenceDigest, component: component)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         bytes = try encoder.encode(payload)
@@ -305,7 +318,7 @@ private struct PhotoRequestForm: View {
             }
             if mode == .registered {
                 guard case .registered(let reference) = selection else { throw PhotoRequest.Problem.file }
-                return try PhotoRequest(reference: reference, sizes: [36], lengthMm: garment.length,
+                return try PhotoRequest(referenceDigest: reference.digest, sizes: [36], lengthMm: garment.length,
                                         widthMm: integer(width, .width), sets: integer(sets, .sets),
                                         component: garment.component)
             }
@@ -409,6 +422,11 @@ private struct PhotoRequestForm: View {
         #endif
     }
 
+    private var matchingGarments: [RegisteredGarment] {
+        guard case .registered(let reference)? = picture else { return RegisteredGarment.allCases }
+        return RegisteredMarkerCatalog.garments(forPhotoSHA256: reference.digest)
+    }
+
     private var sourceMode: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("İstek türü").font(.subheadline.weight(.medium))
@@ -422,7 +440,7 @@ private struct PhotoRequestForm: View {
             if fields.mode == .registered {
                 Text("Model").font(.subheadline.weight(.medium))
                 Picker("Model", selection: $fields.garment) {
-                    ForEach(RegisteredGarment.allCases, id: \.self) { garment in
+                    ForEach(matchingGarments, id: \.self) { garment in
                         Text(verbatim: garment.rawValue).tag(garment)
                     }
                 }
@@ -574,6 +592,11 @@ private struct PhotoRequestForm: View {
                     }
                 }.value
                 guard activity == id, fields.mode == mode else { return }
+                if case .registered(let reference) = loaded {
+                    let matches = RegisteredMarkerCatalog.garments(forPhotoSHA256: reference.digest)
+                    guard let first = matches.first else { throw PhotoRequest.Problem.unknownPhoto }
+                    if !matches.contains(fields.garment) { fields.garment = first }
+                }
                 picture = loaded
                 if case .ordinary(let clean) = loaded,
                    let image = CGImageSourceCreateWithData(clean.jpeg as CFData, nil) {
