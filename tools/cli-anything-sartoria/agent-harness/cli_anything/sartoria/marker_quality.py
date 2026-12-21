@@ -477,7 +477,9 @@ def _seams(pattern, evidence):
     if not trousers:
         evidence["skirtAssembly"] = _skirt_assembly(pattern, pieces)
         return "blocked", "Yan dikiş, kemerin dört bel aralığı, üç katlı çıt çifti ve arka orta eşleşti. Dikim provası açık."
-    return "blocked", f"{count} NET aralığı ve {paired} çıt çifti uyumlu. Tam montaj açık."
+    from .trouser_assembly import measure
+    evidence["trouserAssembly"] = measure(pattern, pieces)
+    return "blocked", "Yedi bacak ve sekiz kemer dikiş aralığı, katlı kemer çıtları ve sol fermuar konumu ölçüldü. Dikim provası açık."
 
 def _allowance_support(pieces, evidence):
     """Measure signed normal offsets in source mm, before any marker transform.
