@@ -86,6 +86,8 @@ $report = Join-Path $target 'accept.json'
 $jobs = [IO.Directory]::CreateDirectory((Join-Path $target 'jobs')).FullName
 $fixture = Join-Path $target ('fixture' + [IO.Path]::GetExtension($source))
 [IO.File]::Copy($source, $fixture, $false)
+[IO.File]::Copy((Join-Path $root 'docs/audit-2026-10-31/DEVICE_PROFILE_TEMPLATE.json'),
+    (Join-Path $target 'unknown-plotter.json'), $false)
 $photoHash = (Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash
 
 # Do not mutate the caller's environment or point the child at a development harness.
@@ -139,7 +141,7 @@ $required = @(
     'cancel-tcad-preserves-document-and-marker-36', 'ctrl-s-protects-review-36',
     'open-generated-tcad-in-studio', 'changed-input-clears-result', 'empty-length-not-reused',
     'page-cad-cancel-and-open-mirrored-trousers', 'changed-input-disables-page-cad-preserves-document',
-    'page-cad-second-sheet-selected-size-38',
+    'page-cad-second-sheet-selected-size-38', 'selected-size-read-only-plotter-profile-and-stale-photo',
     'phone-request-reject-sha256', 'phone-request-reject-sets', 'phone-request-reject-numeric-string',
     'phone-request-reject-command', 'phone-request-reject-path', 'phone-request-reject-marker',
     'phone-request-retries-locked-copy-cleanup', 'phone-request-replaced-jpeg-no-output',

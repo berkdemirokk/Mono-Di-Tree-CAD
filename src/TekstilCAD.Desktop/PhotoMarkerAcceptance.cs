@@ -95,7 +95,12 @@ internal static partial class PhotoMarkerAcceptance
                 var pageIndex = Find<ComboBox>(window, "PageChoice").SelectedIndex;
                 Require(page.IsEnabled == (enabled && pageIndex > 0),
                     "Pafta CAD eylemi yalnız tamamlanmış seçili paftada kullanılmalı.");
-                if (!enabled) Require(preview.Source == null, "Eski pastal önizlemesi kaldı.");
+                if (!enabled)
+                {
+                    Require(preview.Source == null, "Eski pastal önizlemesi kaldı.");
+                    Require(!Find<Button>(window, "ReviewProfileButton").IsEnabled,
+                        "Pastal sonucu olmadan plotter profili seçilebiliyor.");
+                }
             }
             void CheckPdfLabels()
             {
@@ -463,6 +468,8 @@ internal static partial class PhotoMarkerAcceptance
             string first = CheckSize(36);
             resultSize.SelectedItem = "38";
             Require(CheckSize(38) != first, "38 seçildiğinde 36 pastalı ekranda kaldı.");
+            report["plotterProfileReview"] = CheckPlotterProfile(studio, window, series[0], directory);
+            checks.Add("selected-size-read-only-plotter-profile-and-stale-photo");
             report["seriesScreenshot"] = Snapshot(window, directory, "series-38.png");
             report["series38PieceIds"] = OpenReview(Path.Combine(series[0], "EUR-38"), 38, cancelFirst: true);
             CheckPlacedCad(studio, window, Path.Combine(series[0], "EUR-38"), 2);
