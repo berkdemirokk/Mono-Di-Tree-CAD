@@ -21,13 +21,57 @@ function Read-StudioJson([string]$Path) {
     Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
 }
 
+function Assert-StudioFinalCut($Marker, [string]$Folder) {
+    $path = Join-Path $Folder 'kalip.json'
+    $sha = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+    $source = Read-StudioJson $path
+    $row = $Marker.quality.checks | Where-Object { $_.id -ceq 'allowance' }
+    $e = $row.evidence
+    Assert-StudioEvidence ($null -ne $e.PSObject.Properties['finalCut']) "No final CUT evidence in $Folder"
+    $final = $e.finalCut
+    $eps = $final.arithmeticEpsilonMm
+    $ids = switch -CaseSensitive ($Marker.model) {
+        'duzetek' { 'D01','D02','D03' }
+        'olcupantolon' { 'M01','M02','M03' }
+        default { throw "No final CUT acceptance for $($Marker.model)" }
+    }
+    Assert-StudioEvidence ($row.status -ceq 'pass' -and $source.kind -ceq $Marker.model -and
+        $source.size -eq $Marker.size -and $source.units -ceq 'mm' -and
+        $Marker.sources.'kalip.json' -eq $sha -and $final.sourceSha256 -eq $sha -and
+        $final.productionApproved -is [bool] -and -not $final.productionApproved -and
+        $final.physicalFitVerified -is [bool] -and -not $final.physicalFitVerified -and
+        $eps -is [double] -and $eps -gt 0 -and $eps -le 1e-5 -and
+        $final.pieces.Count -eq $ids.Count -and $source.pieces.Count -eq $ids.Count -and
+        $e.waistbandFold.piece -ceq $ids[-1] -and $e.waistbandFold.physicalFitVerified -is [bool] -and
+        -not $e.waistbandFold.physicalFitVerified) "Missing or unbound digital CUT proof in $Folder"
+    $total = 0
+    foreach ($id in $ids) {
+        $pieces = @($source.pieces | Where-Object { $_.id -ceq $id })
+        $proofs = @($final.pieces | Where-Object { $_.piece -ceq $id })
+        Assert-StudioEvidence ($pieces.Count -eq 1 -and $proofs.Count -eq 1) "Missing or duplicate $id CUT in $Folder"
+        $p = $pieces[0]
+        $proof = $proofs[0]
+        $counts = @{ netSegments=$p.net.Count-1; cutSegments=$p.cut.Count-1; corners=$p.corners.Count; notches=$p.notches.Count }
+        foreach ($key in $counts.Keys) {
+            $n = $proof.$key
+            Assert-StudioEvidence (($n -is [int] -or $n -is [long]) -and $n -gt 0 -and $n -eq $counts[$key]) "Wrong $id $key in $Folder"
+        }
+        $errorMm = $proof.maxResidualMm
+        Assert-StudioEvidence (($errorMm -is [double] -or $errorMm -is [int] -or $errorMm -is [long]) -and
+            $errorMm -ge 0 -and $errorMm -le $eps) "Final CUT mismatch for $id in $Folder"
+        $total += $counts.netSegments
+    }
+    Assert-StudioEvidence ($e.rigidCopies -eq $Marker.quantity -and $e.normalChords -eq $total -and
+        $e.measuredChords -eq $total -and $e.unresolvedChords -eq 0) "Incomplete CUT coverage in $Folder"
+}
+
 function Assert-StudioQuality($Quality, [bool]$IsSeries, [string]$Folder, [bool]$Registered = $false) {
     # These are the independent results expected for the packaged trouser fixture.
     # A review with missing records, a failed check, or invented physical approval must not pass.
     $sizeStatus = if ($IsSeries) { 'blocked' } else { 'not_run' }
     $expected = [ordered]@{
         design='blocked'; body='pass'; 'fabric-ease'='pass'; closure='blocked'
-        'seams-notches'='blocked'; fold='pass'; allowance='blocked'; 'all-sizes'=$sizeStatus
+        'seams-notches'='blocked'; fold='pass'; allowance='pass'; 'all-sizes'=$sizeStatus
         inventory='pass'; labels='pass'; export='pass'; plotter='blocked'; fit='not_run'
     }
     Assert-StudioEvidence ($Quality.schema -eq 1 -and $Quality.productionApproved -is [bool] -and
@@ -40,6 +84,7 @@ function Assert-StudioQuality($Quality, [bool]$IsSeries, [string]$Folder, [bool]
         if ($Registered) {
             $validStatus = $row.status -cin @('pass','blocked','not_run')
             if ($id -cin @('body','inventory','export')) { $validStatus = $row.status -ceq 'pass' }
+            if ($id -ceq 'allowance') { $validStatus = $row.status -ceq 'blocked' }
             if ($id -cin @('design','all-sizes','plotter','fit')) { $validStatus = $row.status -cin @('blocked','not_run') }
         }
         Assert-StudioEvidence ($row.status -is [string] -and $validStatus -and $row.evidence -is [pscustomobject] -and
@@ -151,6 +196,8 @@ if ($circleOnly) {
     foreach ($size in 36,38) {
         $folder = Join-Path $result.seriesFolder "EUR-$size"
         $job = Read-StudioJson (Join-Path $folder 'marker.json')
+        $allowance = @($job.quality.checks | Where-Object { $_.id -ceq 'allowance' })
+        Assert-StudioEvidence ($allowance.Count -eq 1 -and $allowance[0].status -ceq 'blocked') "Unsupported circle CUT approval in $folder"
         Assert-StudioEvidence ($job.size -eq $size -and $job.model -ceq 'etek' -and $job.lengthMm -eq 680 -and
             $job.photoSha256 -eq $photoHash -and $job.quality.checks.Count -eq 13 -and $job.quantity -eq 4 -and
             $job.physicalFit -eq $false -and $job.deviceSent -eq $false -and $job.productionApproved -eq $false) "Invalid circle-skirt job EUR $size."
@@ -247,15 +294,19 @@ foreach ($job in @(
         $marker.productionApproved -eq $false -and $marker.deviceSent -eq $false -and $marker.physicalFit -eq $false -and
         $job.ids.Count -eq 17) "Unexpected marker or CAD inventory in $($job.path)"
     Assert-StudioQuality $marker.quality ($job.path -ne $result.folder) $job.path
+    Assert-StudioFinalCut $marker $job.path
     if ($job.path -ne $result.folder) {
         $seen = $result.PSObject.Properties["series$($job.size)DartGrade"].Value
         $seriesCheck = $marker.quality.checks | Where-Object { $_.id -ceq 'all-sizes' }
+        $allowance = $marker.quality.checks | Where-Object { $_.id -ceq 'allowance' }
         Assert-StudioEvidence ($seen.size -eq $job.size -and $seen.sourceSha256 -eq $marker.sources.'kalip.json' -and
             $seen.message -ceq $seriesCheck.message -and $seen.message.Contains($seen.front) -and
             $seen.message.Contains($seen.back) -and (Test-Path -LiteralPath $seen.screenshot -PathType Leaf)) "Wrong rendered trouser grade in $($job.path)"
         Assert-StudioEvidence ($seen.contrast.Count -eq 2 -and -not $seen.contrast[0].localDark -and
             $seen.contrast[1].localDark) "Missing local quality themes for EUR $($job.size)"
         foreach ($view in $seen.contrast) {
+            Assert-StudioEvidence ($view.allowanceMessage -ceq $allowance.message -and
+                (Test-Path -LiteralPath $view.allowanceScreenshot -PathType Leaf)) "Missing rendered allowance proof in $($job.path)"
             Assert-StudioEvidence ($view.mainDark -eq ($job.size -eq 36) -and $view.headings.Count -eq 14 -and
                 (Test-Path -LiteralPath $view.screenshot -PathType Leaf)) "Incomplete quality contrast evidence for EUR $($job.size)"
             foreach ($heading in $view.headings) {

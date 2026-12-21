@@ -123,6 +123,23 @@ internal static partial class PhotoMarkerAcceptance
             var labels = stack.Children.OfType<DockPanel>().ToArray();
             Require(title.Text.Contains($"EUR {size}") && labels.Length == 13,
                 $"EUR {size} denetim başlığı veya satır sayısı yanlış.");
+            var allowance = checks.EnumerateArray().Single(c => c.GetProperty("id").GetString() == "allowance");
+            var allowanceRow = labels.Single(panel => panel.Children.OfType<TextBlock>().Any(block =>
+                block.Text == allowance.GetProperty("name").GetString()));
+            var allowanceText = (TextBlock)stack.Children[stack.Children.IndexOf(allowanceRow) + 1];
+            Require(allowance.GetProperty("status").GetString() == "pass" &&
+                    allowanceRow.Children.OfType<TextBlock>().Any(t => t.Text == "Geçti") &&
+                    allowanceText.Text == allowance.GetProperty("message").GetString(),
+                $"EUR {size} kenar payı sonucu kaydedilen ölçümle uyuşmuyor.");
+            string suffix = dark ? "-dark" : "";
+            scroll.ScrollToVerticalOffset(Math.Max(0, allowanceRow.TranslatePoint(new Point(), stack).Y - 36));
+            string allowanceScreenshot = Snapshot(popup, directory, $"series-{size}-allowance{suffix}.png", 630, 730);
+            Require(allowanceRow.Visibility == Visibility.Visible && allowanceRow.Opacity > 0 &&
+                    allowanceText.Visibility == Visibility.Visible && allowanceText.Opacity > 0 &&
+                    allowanceText.ActualHeight > 0 && allowanceText.ActualWidth > 0 &&
+                    allowanceRow.TranslatePoint(new Point(), scroll).Y >= 0 &&
+                    allowanceText.TranslatePoint(new Point(), scroll).Y + allowanceText.ActualHeight <= scroll.ActualHeight,
+                $"EUR {size} kenar payı ölçümü denetim penceresinde görünmüyor.");
             var label = labels.Single(panel => panel.Children.OfType<TextBlock>().Any(block =>
                 block.Text == check.GetProperty("name").GetString()));
             var text = (TextBlock)stack.Children[stack.Children.IndexOf(label) + 1];
@@ -132,7 +149,6 @@ internal static partial class PhotoMarkerAcceptance
                     message.Contains($"arka {back} mm"),
                 $"EUR {size} beden serisi açıklamasında ön ve arka pens ölçüleri veya kapsam eksik.");
             scroll.ScrollToVerticalOffset(Math.Max(0, label.TranslatePoint(new Point(), stack).Y - 36));
-            string suffix = dark ? "-dark" : "";
             string screenshot = Snapshot(popup, directory, $"series-{size}-darts{suffix}.png", 630, 730);
             Point top = text.TranslatePoint(new Point(), scroll);
             Require(text.Visibility == Visibility.Visible && text.Opacity > 0 && text.ActualWidth > 0 &&
@@ -146,7 +162,7 @@ internal static partial class PhotoMarkerAcceptance
                 labels[index].Children.OfType<TextBlock>().Single(t => t.Text == item.GetProperty("name").GetString()));
             var results = headings.Prepend(title).Select(t => GradeContrast(popup, t)).ToArray();
             return (screenshot, new { mainDark = StudioTheme.Current == ThemePalette.Dark, localDark = dark,
-                screenshot, headings = results });
+                screenshot, allowanceScreenshot, allowanceMessage = allowanceText.Text, headings = results });
         }
         finally
         {
