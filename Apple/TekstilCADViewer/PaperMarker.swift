@@ -85,6 +85,7 @@ struct PaperMarker: Decodable, Sendable {
         fileprivate func validate(textIsValid: (String) -> Bool) throws {
             guard schema == 1, !productionApproved,
                   checks.map(\.id) == Self.orderedIDs,
+                  !checks.contains(where: { ($0.id == "fit" || $0.id == "plotter") && $0.status == .passed }),
                   checks.allSatisfy({ textIsValid($0.name) && textIsValid($0.message) }),
                   counts.count == Status.allCases.count,
                   Status.allCases.allSatisfy({ counts[$0.rawValue] == count($0) }) else {
