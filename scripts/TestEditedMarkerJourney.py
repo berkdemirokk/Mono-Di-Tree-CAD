@@ -1,4 +1,4 @@
-"""Exercise the installed edited-marker command on two real, single-size photo jobs.
+"""Exercise one or more sets in each of two real, single-size photo jobs.
 
 python -I -B scripts/TestEditedMarkerJourney.py --engine KIT/Sartoria --pants JOB --skirt JOB
 """
@@ -12,12 +12,13 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from uuid import UUID, uuid5
 
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from CheckPaperGeometry import plot_key, read_contours
-from TestFinalCutHandoff import match_copy, unique
+from CheckPaperGeometry import UNITS, plot_key, read_contours
+from TestFinalCutHandoff import QUANTITIES, match_copy, unique
 sys.path.insert(0, str(HERE.parent / "tools/cli-anything-sartoria/tests"))
 from test_mobile_sheet_frame import _same_outline, _vertices, check_mobile_pdf
 
@@ -49,7 +50,8 @@ def invoke(engine, job, saved, target, want=True):
     answer = json.loads(p.stdout.decode("utf-8"), object_pairs_hook=unique)
     need((p.returncode == 0) == want and answer.get("ok") is want, f"edited-marker: {answer.get('error')}")
     if want:
-        need(answer["command"] == "edited-marker", "Different CLI command")
+        need(answer["command"] == "edited-marker" and answer["productionApproved"] is False,
+             "Unexpected CLI command or production approval")
         return answer["data"]
     need(not target.exists(), "Rejected edit left an output folder")
 
@@ -87,7 +89,8 @@ def verify_files(folder, m, engine):
             need(abs(page.rect.width - width*mm) < .03 and abs(page.rect.height - height*mm) < .03,
                  "Paper PDF page is not 1:1")
             drawn = [_vertices(d) for d in page.get_drawings() if d.get("color") is not None]
-            _, plot = read_contours((folder / f"pastal-{n:02}.plt").read_bytes(), width, height)
+            paths, plot = read_contours((folder / f"pastal-{n:02}.plt").read_bytes(), width, height)
+            need(layout["plotUnitsPerMm"] == UNITS and layout["paths"] == paths, "PLT units or path count")
             vectors = dxf_cuts(folder / f"pastal-{n:02}.dxf")
             for p in layout["pieces"]:
                 cut = p["cut"]
@@ -100,18 +103,40 @@ def verify_files(folder, m, engine):
                 found = [i for i, points in enumerate(vectors) if _same_outline(points, expected)]
                 need(len(found) == 1, f"{p['code']} DXF differs from edited CUT")
                 vectors.pop(found[0])
-            need(not vectors, "Extra DXF CUT copies")
+            need(not vectors and not +plot, "Extra DXF CUT or closed PLT contours")
     mobile = check_mobile_pdf((folder/"telefon.pdf").read_bytes(), m)
     need(len(mobile) == len(pages) and all(s["scale"] < 72/25.4 for s in mobile), "Phone sheet scope/scale")
+
+
+def inventory(job, templates):
+    """Bind every member to the correct CAD template, copy index and set, independently of ordering."""
+    qty = QUANTITIES[job["model"]]
+    sets = job["sets"]
+    need(type(sets) is int and 1 <= sets <= 10 and templates.keys() == qty.keys(),
+         "Unsupported set count or source templates")
+    expected = {(code, copy, group) for code, count in qty.items()
+                for group in range(1, sets+1) for copy in range(1, count+1)}
+    rows = unique(((p["code"], p["copy"], p["set"]), p) for page in job["layouts"] for p in page["pieces"])
+    need(rows.keys() == expected and job["quantity"] == len(expected) and
+         len({p["copyId"] for p in rows.values()}) == len(expected), "Missing, repeated or extra set member")
+    for (code, copy, group), p in rows.items():
+        template = templates[code]
+        source_id = template["Id"]
+        instance = uuid5(UUID(source_id), f"copy/{copy-1}")
+        need(type(group) is int and type(copy) is int and template["Metadata"]["Quantity"] == qty[code]
+             and p["sourceId"] == source_id and p["copyId"] == str(uuid5(instance, str(group)))
+             and p["mirror"] is (copy == 2), f"{code} copy {copy} set {group}: wrong source, ID or mirror")
+    return rows
 
 
 def journey(engine, source, work, model, code):
     source = source.resolve(strict=True)
     before = snapshot(source)
     job = read(source / "marker.json")
-    need(job["model"] == model and job["sets"] == 1, f"Wrong {model} test job")
+    need(job["model"] == model, f"Wrong {model} test job")
     cad = read(source / "review.tcad")
-    templates = {p["Name"].split()[0]: p for p in cad[1]["Pieces"] if p["Closed"]}
+    templates = unique((p["Name"].split()[0], p) for p in cad[1]["Pieces"] if p["Closed"])
+    original = inventory(job, templates)
     piece = templates[code]
     notch = piece["Notches"][0]
     i = notch["VertexIndex"]
@@ -135,20 +160,22 @@ def journey(engine, source, work, model, code):
     marker = target / "edited-marker.json"
     m = read(marker)
     need(answer["markerSha256"] == stamp(marker), "CLI receipt did not identify these manifest bytes")
+    for record in (job, m, answer):
+        need(record["productionApproved"] is False and record["deviceSent"] is False,
+             "Unexpected approval or device delivery")
     for record in (m, answer):
         need(record["editedCadSha256"] == saved_sha and record["sourceMarkerSha256"] == before[Path("marker.json")],
              "Output not bound to the original job and saved edit")
     need(Path(answer["folder"]).resolve() == target and Path(answer["marker"]).resolve() == marker and
          m["kind"] == "edited-marker" and m["schema"] == 1 and m["model"] == model and
          all(m[k] == job[k] for k in ("size", "sets", "widthMm")) and
-         m["productionApproved"] is False and m["physicalFit"] is False and stamp(target/"saved.tcad") == saved_sha,
+         job["physicalFit"] is False and m["physicalFit"] is False and stamp(target/"saved.tcad") == saved_sha,
          "Edited output identity, CAD or production status")
     exported = {"saved.tcad", "pastal.pdf", "telefon.pdf"} | {
         f"pastal-{n:02}.{ext}" for n in range(1,len(m["layouts"])+1) for ext in ("dxf","plt")}
     need(exported <= m["files"].keys() and all(m["files"][name] == stamp(target/name) for name in exported),
          "Missing published file or digest")
-    original = {(p["code"], p["copy"], p["set"]):p for l in job["layouts"] for p in l["pieces"]}
-    actual = unique(((p["code"], p["copy"], p["set"]), p) for l in m["layouts"] for p in l["pieces"])
+    actual = inventory(m, templates)
     need(actual.keys() == original.keys(), "Missing or extra template copy")
     for ident, p in actual.items():
         src = templates[p["code"]]
@@ -166,7 +193,9 @@ def journey(engine, source, work, model, code):
     checks = unique((c["id"], c["status"]) for c in m["quality"]["checks"])
     need(set(checks) == {c["id"] for c in job["quality"]["checks"]} and len(checks) == 13 and
          all(checks[k] in ("blocked","not_run") for k in
-             ("design","fabric-ease","seams-notches","closure","allowance","all-sizes","fit")),
+             ("design","fabric-ease","seams-notches","closure","allowance","all-sizes","fit","plotter"))
+         and m["quality"]["productionApproved"] is False
+         and all(checks[k] == "pass" for k in ("inventory", "labels", "export")),
          "Prior construction or fit approval was copied")
     verify_files(target, m, engine)
     # Retain both the successful output and the old job after a bad edit.
@@ -178,7 +207,10 @@ def journey(engine, source, work, model, code):
     bad.write_text(json.dumps(invalid), encoding="utf-8")
     invoke(engine, source, bad, work / "invalid", want=False)
     need(snapshot(source) == before and snapshot(target) == after and stamp(saved) == saved_sha, "Input or prior output changed")
-    return dict(model=model, size=m["size"], copies=len(actual), sheets=len(m["layouts"]))
+    return dict(model=model, size=m["size"], sets=m["sets"], copies=len(actual), sheets=len(m["layouts"]),
+                distinctCopyIds=len({p["copyId"] for p in actual.values()}),
+                mirroredCopies=sum(p["mirror"] for p in actual.values()), markerSha256=stamp(marker),
+                physicalFit=False, deviceSent=False, productionApproved=False)
 
 
 if __name__ == "__main__":
