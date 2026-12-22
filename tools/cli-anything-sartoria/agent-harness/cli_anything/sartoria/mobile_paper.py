@@ -111,7 +111,8 @@ def _material(canvas, job, layout, index, palette):
     canvas.text(22,87,f"{model}   /   EUR {job['size']}   /   {job['sets']} set",16,TEAL,True)
     canvas.text(398,87,f"Pastal {index:02}",14,SLATE,True,right=True)
     canvas.text(22,124,layout["material"],27,INK,True)
-    canvas.text(22,151,f"Ürün boyu {job['lengthMm']} mm",16,INK)
+    caption = "CAD numunesi · hedef boy" if job.get("kind") == "edited-marker" else "Ürün boyu"
+    canvas.text(22,151,f"{caption} {job['lengthMm']} mm",16,INK)
     canvas.text(22,181,f"Pastal {layout['widthMm']} × {layout['lengthMm']} mm",14,SLATE)
     canvas.text(398,181,f"{len(pieces)} parça",14,SLATE,True,right=True)
     counts = Counter(p.get("cutLabel",p["code"]) for p in pieces)

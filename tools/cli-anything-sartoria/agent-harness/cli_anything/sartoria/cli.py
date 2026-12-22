@@ -255,6 +255,17 @@ def marker_profile(ctx, jobs, profile):
     result(ctx, review_profile(profile, jobs))
 
 
+@cli.command("edited-marker")
+@click.argument("job_folder", type=click.Path(path_type=Path, exists=True, file_okay=False))
+@click.argument("edited_tcad", type=click.Path(path_type=Path, exists=True, dir_okay=False))
+@click.option("--out", type=click.Path(path_type=Path), required=True)
+@click.pass_context
+def edited_marker(ctx, job_folder, edited_tcad, out):
+    """Düzenlenmiş CAD kalıbından ayrı bir kâğıt pastalı hazırla."""
+    from .edited_marker import create
+    result(ctx, create(job_folder, edited_tcad, out))
+
+
 @cli.command("marker-page-cad")
 @click.argument("job_folder", type=click.Path(path_type=Path))
 @click.option("--page", type=click.IntRange(min=1), required=True)

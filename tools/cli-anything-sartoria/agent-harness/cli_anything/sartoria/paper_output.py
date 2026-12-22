@@ -115,7 +115,8 @@ def paths(job,layout,index):
     material=layout["material"].replace("i","İ").upper()
     title=(f"NUMUNE / EUR {job['size']} / {job['sets']} SET / SAYFA {index}/{len(job['layouts'])}"
            f" / {len(layout['pieces'])} PARÇA")
-    paper=f"PASTAL {layout['widthMm']} × {length} MM / ÜRÜN BOYU {job['lengthMm']} MM"
+    length_label = "CAD NUMUNESİ / HEDEF BOY" if job.get("kind") == "edited-marker" else "ÜRÜN BOYU"
+    paper=f"PASTAL {layout['widthMm']} × {length} MM / {length_label} {job['lengthMm']} MM"
     note="KUMAŞ / "+material
     if job["model"] == "elbise":
         face = {"up":"YUKARI", "down":"AŞAĞI"}[layout["face"]]
@@ -359,7 +360,8 @@ def _preview(fitz,folder,job):
                              fontname="hebo",fontsize=title_size,color=ink)
             tx = left+21*k if compact else left+cw-23*k-fitz.get_text_length(measure,fontsize=fs)
             page.insert_text((tx,top+(51 if compact else 36)*k),measure,fontsize=fs,color=slate)
-            info=f"{block['material']}   /   Ürün boyu {job['lengthMm']} mm"
+            caption = "CAD numunesi · hedef boy" if job.get("kind") == "edited-marker" else "Ürün boyu"
+            info=f"{block['material']}   /   {caption} {job['lengthMm']} mm"
             writer=fitz.TextWriter(page.rect,color=slate)
             writer.append((left+21*k,top+(74 if compact else 68)*k),info,font=regular,
                           fontsize=min(fs,(cw-42*k)/regular.text_length(info,fontsize=1)))
