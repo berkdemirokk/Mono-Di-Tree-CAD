@@ -44,7 +44,7 @@ try {
 } finally { $process.Dispose() }
 $result = Get-Content -LiteralPath $report -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($exitCode -ne 0 -or $result.ok -ne $true -or $result.productionApproved -ne $false -or
-    ($result.checks -join ',') -cne 'project-directory-local-fallback,edited-cad-generates-separate-output' -or
+    ($result.checks -join ',') -cne 'project-directory-local-fallback,edited-cad-generates-separate-output,edited-reject-rebound-manifest,edited-recheck-selected-plt' -or
     (Get-FileHash -LiteralPath $source).Hash -ne $sha) {
     throw "Düzeltilmiş çıktı kabulü geçmedi. $report"
 }

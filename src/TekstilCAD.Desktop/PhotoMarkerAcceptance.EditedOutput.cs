@@ -51,8 +51,9 @@ internal static partial class PhotoMarkerAcceptance
         {
             var button = Find<Button>(window, name);
             if (!button.IsEnabled) return false;
-            for (DependencyObject? p = button; p is FrameworkElement element; p = element.Parent)
-                if (element.Visibility != Visibility.Visible) return false;
+            // The verification window itself is intentionally hidden.
+            for (DependencyObject? p = button; p is FrameworkElement element && p != window; p = element.Parent)
+                if (element.Visibility != Visibility.Visible || !element.IsEnabled) return false;
             return true;
         }
         WaitFor(() => Available("OpenEditedPdf") || generateEdited.IsEnabled &&
@@ -77,6 +78,10 @@ internal static partial class PhotoMarkerAcceptance
         foreach (var name in new[] { "saved.tcad", "pastal.pdf", "telefon.pdf", "pastal-01.plt", "pastal-01.dxf" })
             Require(string.Equals(files.GetProperty(name).GetString(), ProjectStorage.CaptureVersion(Path.Combine(folder, name)).Sha256,
                 StringComparison.OrdinalIgnoreCase), $"Yeni iş dosyası farklı: {name}");
+        Require(buttons.All(name => Find<Button>(window, name) is { ActualWidth: > 0, ActualHeight: > 0 })
+                && Find<Image>(window, "EditedPreview").Source != null, "Pafta ve eylemler çizilmedi.");
+        Snapshot(window, directory, "edited-output.png");
+        CheckEditedIntegrity(window, directory);
         studio.Commit("Kabul: taslağı tekrar değiştir", () => studio.Document.Pieces.Remove(template));
         ReturnToMarker();
         Require(buttons.All(n => !Available(n)) && untouched.All(s => Equals(s, ProjectStorage.CaptureVersion(s.FullPath))),

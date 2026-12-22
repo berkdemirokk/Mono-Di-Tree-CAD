@@ -58,6 +58,8 @@ internal static partial class PhotoMarkerAcceptance
                 status = Find<TextBlock>(window, "Status");
                 CheckEditedOutput(studio, window, photo!, output, directory);
                 checks.Add("edited-cad-generates-separate-output");
+                checks.Add("edited-reject-rebound-manifest");
+                checks.Add("edited-recheck-selected-plt");
                 report["ok"] = true;
                 return 0;
             }
