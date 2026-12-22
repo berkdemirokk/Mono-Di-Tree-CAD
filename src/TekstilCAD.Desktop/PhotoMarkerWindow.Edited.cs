@@ -120,7 +120,7 @@ public partial class PhotoMarkerWindow
                         output.Digests["saved.tcad"], isTemplate: true, original: copy.Original);
                     break;
                 case "plt":
-                    ShowPlotPages(output.PlotFiles, output.LengthsMm, page);
+                    ShowPlotPages(output.PlotFiles, output.LengthsMm, output.Digests, page);
                     break;
                 case "dxf":
                     string dxf = Path.ChangeExtension(output.PlotFiles[page], ".dxf");

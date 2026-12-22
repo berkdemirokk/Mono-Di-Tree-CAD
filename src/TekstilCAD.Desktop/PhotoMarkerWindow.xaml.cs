@@ -25,6 +25,7 @@ public partial class PhotoMarkerWindow : Window
     private string? registeredIdentity;
     private string? selectedPhotoDigest;
     internal Window? PreviewForVerification { get; private set; }
+    internal Window? PlotForVerification { get; private set; }
     internal Window? QualityForVerification { get; private set; }
     internal ModifierKeys? ModifiersForVerification { get; set; }
     private ModifierKeys ActiveModifiers => studio.PhotoMarkerVerification
@@ -542,7 +543,7 @@ public partial class PhotoMarkerWindow : Window
                     await OpenEditableCopyAsync(job, file, job.ReviewDigest, isTemplate: true);
                     break;
                 case "plt":
-                    ShowPlotPages(job.PlotFiles, job.LengthsMm);
+                    ShowPlotPages(job.PlotFiles, job.LengthsMm, job.Digests);
                     break;
                 case "dxf":
                     // Do not trigger a CAD or print association when browsing plot data.
@@ -615,7 +616,7 @@ public partial class PhotoMarkerWindow : Window
         }
     }
 
-    private void ShowPlotPages(string[] files, int[] lengths, int first = 0)
+    private void ShowPlotPages(string[] files, int[] lengths, IReadOnlyDictionary<string, string> digests, int first = 0)
     {
         var panel = new DockPanel { Margin = new Thickness(18) };
         var select = new ComboBox { Margin = new Thickness(0, 0, 0, 12) };
@@ -624,27 +625,31 @@ public partial class PhotoMarkerWindow : Window
         DockPanel.SetDock(select, Dock.Top);
         panel.Children.Add(select);
         panel.Children.Add(contents);
-        var popup = new Window { Owner = this, Title = "PLT incele   ·   Salt okunur   ·   Plottera gönderilmez",
+        var popup = new Window { Title = "PLT incele   ·   Salt okunur   ·   Plottera gönderilmez",
             Background = Background, Content = panel, Width = 790, Height = 530, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         select.ItemsSource = files.Select((path, i) => $"{Path.GetFileName(path)}     ·     Rulo boyu {lengths[i]} mm").ToArray();
         select.SelectionChanged += (_, _) =>
         {
+            contents.Clear();
             if (select.SelectedIndex < 0) return;
             try
             {
-                using var reader = File.OpenText(files[select.SelectedIndex]);
-                char[] buffer = new char[64000];
-                int count = reader.ReadBlock(buffer, 0, buffer.Length);
-                contents.Text = new string(buffer, 0, count).Replace(";", ";\r\n") +
-                    (reader.EndOfStream ? "" : "\r\n… Önizleme ilk 64.000 karakteri gösteriyor.");
+                contents.Text = PhotoMarkerJob.ReadPlotPreview(files[select.SelectedIndex], digests);
                 contents.ScrollToHome();
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
             {
-                contents.Text = "Bu paftanın PLT dosyası açılamadı.";
+                contents.Text = "Bu paftanın PLT dosyası değişti veya açılamadı.";
             }
         };
         select.SelectedIndex = first;
+        if (studio.PhotoMarkerVerification)
+        {
+            PlotForVerification = popup;
+            popup.Closed += (_, _) => PlotForVerification = null;
+            return;
+        }
+        popup.Owner = this;
         popup.ShowDialog();
     }
 }

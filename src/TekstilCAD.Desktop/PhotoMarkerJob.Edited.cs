@@ -13,8 +13,8 @@ internal sealed partial class PhotoMarkerJob
     internal sealed record EditedResult(string Folder, IReadOnlyDictionary<string, string> Digests,
         string[] Materials, int[] LengthsMm, string[] PlotFiles);
 
-    private sealed record EditedReceipt(string Folder, string Marker, string SourceMarkerSha256, string EditedCadSha256,
-        bool ProductionApproved, bool DeviceSent);
+    private sealed record EditedReceipt(string Folder, string Marker, string MarkerSha256, string SourceMarkerSha256,
+        string EditedCadSha256, bool ProductionApproved, bool DeviceSent);
     private sealed record EditedCheck(string Id, string Status);
     private sealed record EditedQuality(EditedCheck[] Checks, bool ProductionApproved);
     private sealed record CopyKey(string Code, int Set, int Copy, bool Mirror, string Material, string Method);
@@ -63,13 +63,24 @@ internal sealed partial class PhotoMarkerJob
         }
     }
 
+    private static async Task<T> ReadManifestAsync<T>(string file, string expected, CancellationToken token) where T : class
+    {
+        // The digest belongs to the producer, not to a second read of a mutable path.
+        await using var stream = File.OpenRead(file);
+        if (stream.Length is <= 0 or > 64 * 1024 * 1024) throw new InvalidDataException(InvalidResult);
+        byte[] bytes = new byte[(int)stream.Length];
+        await stream.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
+        if (!string.Equals(Convert.ToHexString(SHA256.HashData(bytes)), expected, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Pastal kaydı işlem sırasında değişti. Pastalı yeniden hazırlayın.");
+        return JsonSerializer.Deserialize<T>(bytes, Json) ?? throw new InvalidDataException(InvalidResult);
+    }
+
     private async Task<EditedResult> ReadEditedAsync(EditedReceipt receipt, CancellationToken token)
     {
-        await using var source = File.OpenRead(CheckFile(Folder, "marker.json"));
-        var original = await JsonSerializer.DeserializeAsync<Report>(source, Json, token).ConfigureAwait(false);
-        await using var marker = File.OpenRead(receipt.Marker);
-        var report = await JsonSerializer.DeserializeAsync<EditedManifest>(marker, Json, token).ConfigureAwait(false);
-        if (original == null || report is not { Schema: 1, Kind: "edited-marker", ProductionApproved: false,
+        var original = await ReadManifestAsync<Report>(CheckFile(Folder, "marker.json"), receipt.SourceMarkerSha256, token)
+            .ConfigureAwait(false);
+        var report = await ReadManifestAsync<EditedManifest>(receipt.Marker, receipt.MarkerSha256, token).ConfigureAwait(false);
+        if (report is not { Schema: 1, Kind: "edited-marker", ProductionApproved: false,
                 DeviceSent: false, PhysicalFit: false, Quality.ProductionApproved: false } ||
             report.Model != Model || report.Size != Size || report.WidthMm != WidthMm || report.Sets != original.Sets ||
             report.SourceMarkerSha256 != receipt.SourceMarkerSha256 || report.EditedCadSha256 != receipt.EditedCadSha256 ||
@@ -119,8 +130,7 @@ internal sealed partial class PhotoMarkerJob
         }
         if (copies.Count != 0 || !expected.SetEquals(report.Files.Keys))
             throw new InvalidDataException(InvalidResult);
-        marker.Position = 0;
-        report.Files.Add("edited-marker.json", Convert.ToHexString(await SHA256.HashDataAsync(marker, token).ConfigureAwait(false)));
+        report.Files.Add("edited-marker.json", receipt.MarkerSha256);
         return new(receipt.Folder, report.Files, report.Layouts.Select(p => p.Material).ToArray(),
             report.Layouts.Select(p => p.LengthMm).ToArray(),
             report.Layouts.Select(p => Path.Combine(receipt.Folder, p.Plt)).ToArray());

@@ -539,6 +539,29 @@ internal sealed partial class PhotoMarkerJob
 
     public Task RecheckAsync() => RecheckAsync(CancellationToken.None);
 
+    internal static string ReadPlotPreview(string path, IReadOnlyDictionary<string, string> digests)
+    {
+        string folder = Path.GetDirectoryName(path) ?? throw new InvalidDataException(InvalidResult);
+        string name = Path.GetFileName(path);
+        CheckFolder(folder);
+        if (!digests.TryGetValue(name, out string? expected)) throw new InvalidDataException(InvalidResult);
+        using var file = File.OpenRead(CheckFile(folder, name));
+        if (file.Length is <= 0 or > 64 * 1024 * 1024) throw new InvalidDataException(InvalidResult);
+        // The exporter writes ASCII. Capture only the visible prefix, but hash
+        // every byte from this same open handle, including the undisplayed tail.
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = new byte[64_000];
+        int count = file.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+        hash.AppendData(buffer, 0, count);
+        string preview = Encoding.ASCII.GetString(buffer, 0, count);
+        while ((count = file.Read(buffer)) != 0)
+            hash.AppendData(buffer, 0, count);
+        if (!string.Equals(Convert.ToHexString(hash.GetHashAndReset()), expected, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException(InvalidResult);
+        return preview.Replace(";", ";\r\n") +
+            (file.Length > buffer.Length ? "\r\n… Önizleme ilk 64.000 karakteri gösteriyor." : "");
+    }
+
     private async Task RecheckAsync(CancellationToken token)
     {
         CheckFolder(Folder);
