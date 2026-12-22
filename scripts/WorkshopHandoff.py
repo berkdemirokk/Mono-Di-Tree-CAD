@@ -194,11 +194,47 @@ def build(args, output):
 <td class="links"><a href="{a}/telefon.pdf">Telefon</a><a href="{a}/pastal.pdf">1:1 PDF</a><a href="{a}/review.tcad">CAD</a><a href="{a}/kalip.dxf">DXF</a></td></tr>""")
     need(totals["jobs"] == sum(len(group[-1]) for group in inputs), "Beklenmeyen örnek sayısı.")
     registered = registered_models(output, photos) if args.include_registered else ""
+    if args.edited_samples:
+        registered += edited_samples(output, args)
     if args.include_registered:
         subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("PhoneCatalog.py")),
                         "--handoff", str(output), "--pdf-site",
                         str(archive / "KalipAtolyesi/Sartoria/runtime/pdf-site"), *args.circle_options], check=True)
     write_index(output, archive, photos, kit["commit"], totals, panels, rows, registered)
+
+def edited_samples(output, args):
+    """Ship the two tested revisions without including test folders or original photographs."""
+    package = output / "Duzenlenmis-kaliplar.zip"
+    with ZipFile(package, "x", compression=ZIP_DEFLATED) as archive:
+        for model, prefix, series in (("duzetek", "Etek", args.skirt), ("olcupantolon", "Pantolon", args.pants)):
+            folder = child(args.edited_samples) / model / "new"
+            data = (folder / "edited-marker.json").read_bytes()
+            job = json.loads(data)
+            source = child("photo-journey/" + series) / "EUR-36/marker.json"
+            need(job["sourceMarkerSha256"] == digest(source.read_bytes()) and job["kind"] == "edited-marker"
+                 and job["model"] == model and job["size"] == 36 and job["productionApproved"] is False
+                 and job["deviceSent"] is False and job["physicalFit"] is False
+                 and job["files"]["saved.tcad"] == job["editedCadSha256"], "Düzenlenmiş numune kaynağı farklı.")
+            names = {"saved.tcad", "pastal.pdf", "telefon.pdf", "pastal.png"}
+            for n in range(1, len(job["layouts"])+1):
+                names.update((f"pastal-{n:02}.plt", f"pastal-{n:02}.dxf", f"pafta-{n:02}.png"))
+            need(names == set(job["files"]), "Düzenlenmiş pafta dosya listesi farklı.")
+            archive.writestr(prefix + "/edited-marker.json", data)
+            for name in sorted(names):
+                raw = (folder / name).read_bytes()
+                need(digest(raw) == job["files"][name], "Düzenlenmiş paftanın dosyası değişti.")
+                archive.writestr(prefix + "/" + name, raw)
+                if name == "telefon.pdf":
+                    (output / f"Duzenlenmis-{prefix}.pdf").write_bytes(raw)
+    with ZipFile(package) as readback:
+        need(readback.testzip() is None, "Düzenlenmiş kalıp paketi geri okunamadı.")
+    return ('<h2>CAD’de düzenlenmiş numuneler</h2>'
+            '<p>36 beden örneklerinde bir V çıtının derinliği 0,5 mm değiştirildi. '
+            'Kumaş katı ve aynalı kopyalar yeni paftalarda gösterilir.</p>'
+            '<nav><a href="Duzenlenmis-kaliplar.zip">Düzenlenmiş TCAD, pastal ve çizimler</a>'
+            '<a href="Duzenlenmis-Etek.pdf">iPhone · etek</a>'
+            '<a href="Duzenlenmis-Pantolon.pdf">iPhone · pantolon</a></nav>')
+
 
 def package_apple_sources(output):
     repo = Path(__file__).resolve().parents[1]
@@ -350,6 +386,7 @@ def main():
     for key in ("kit","acceptance","geometry","skirt","pants","out"):
         cli.add_argument("--"+key, required=True)
     cli.add_argument("--include-registered", action="store_true")
+    cli.add_argument("--edited-samples", help="Bağımsız CAD düzenleme kabulünün saklandığı yeni yerel klasör")
     cli.add_argument("--circle-series", type=circle_source, help="EUR 36 ve 38 kloş etek seri klasörü")
     args = cli.parse_args()
     args.circle_options = ["--circle-series", str(args.circle_series)] if args.circle_series else []
