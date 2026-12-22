@@ -9,7 +9,7 @@ using System.Text.Json;
 
 namespace TekstilCAD.Desktop;
 
-internal sealed class PhotoMarkerJob
+internal sealed partial class PhotoMarkerJob
 {
     public required int Size { get; init; }
     public int? CircleAngleDegrees { get; init; }

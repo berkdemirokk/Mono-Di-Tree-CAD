@@ -199,11 +199,33 @@
      </Grid>
      <Image x:Name="Preview" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Pastal görünümü" MouseLeftButtonUp="EnlargeImage"/>
      <ScrollViewer x:Name="CadChangePanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Margin="12">
-      <StackPanel MaxWidth="440" Margin="10" VerticalAlignment="Center">
+      <StackPanel MaxWidth="460" Margin="10" VerticalAlignment="Center">
        <TextBlock Text="CAD kopyası değişti" FontSize="21" FontWeight="SemiBold"/>
        <TextBlock x:Name="CadChangeNotice" TextWrapping="Wrap" FontSize="15" Margin="0,10,0,18" AutomationProperties.LiveSetting="Polite"
                   Text="Özgün pastalın PDF, DXF ve PLT dosyaları CAD düzenlemelerini içermez. Kaynak ve ölçü kontrolleri yalnızca özgün kalıp için geçerlidir."/>
-       <Button x:Name="OpenCurrentCadNesting" Click="PreviewCadNesting" Style="{StaticResource KeyAction}" HorizontalAlignment="Left"
+       <StackPanel x:Name="EditedPanel" Visibility="Collapsed" Margin="0,0,0,16">
+        <Button x:Name="GenerateEditedMarker" Click="GenerateEdited" Style="{StaticResource KeyAction}"
+                Content="Düzenlenmiş kalıptan pastal hazırla" HorizontalAlignment="Left" Padding="16,9"/>
+        <Button x:Name="CancelEditedMarker" Click="CancelWork" Style="{StaticResource Soft}"
+                Content="İptal et (Esc)" HorizontalAlignment="Left" Visibility="Collapsed"/>
+        <TextBlock x:Name="EditedStatus" Style="{StaticResource Hint}" Margin="0,7,0,0" LineHeight="19"
+                   AutomationProperties.LiveSetting="Polite"/>
+        <StackPanel x:Name="EditedOutputs" Visibility="Collapsed">
+         <ComboBox x:Name="EditedPage" SelectionChanged="ShowEditedPage" Height="32" Margin="0,8,0,0"
+                   AutomationProperties.Name="Düzenlenmiş pastalın DXF ve PLT paftası"/>
+         <Image x:Name="EditedPreview" Height="110" Stretch="Uniform" Margin="0,6" Cursor="Hand" MouseLeftButtonUp="EnlargeImage"
+                ToolTip="Seçili paftayı büyüt (Ctrl+Enter)" AutomationProperties.Name="Düzenlenmiş pafta önizlemesi"/>
+         <UniformGrid Columns="3">
+          <Button x:Name="OpenEditedPdf" Style="{StaticResource KeyAction}" Click="OpenEdited" Tag="pdf" Margin="2" Content="1:1 PDF"/>
+          <Button x:Name="OpenEditedMobile" Style="{StaticResource Soft}" Click="OpenEdited" Tag="mobile" Margin="2" Content="Telefon PDF"/>
+          <Button x:Name="OpenEditedTcad" Style="{StaticResource Soft}" Click="OpenEdited" Tag="tcad" Margin="2" Content="CAD’de aç"/>
+          <Button x:Name="OpenEditedDxf" Style="{StaticResource Soft}" Click="OpenEdited" Tag="dxf" Margin="2" Content="DXF’yi göster" ToolTip="Seçili paftanın DXF dosyasını klasörde göster"/>
+          <Button x:Name="OpenEditedPlt" Style="{StaticResource Soft}" Click="OpenEdited" Tag="plt" Margin="2" Content="PLT incele" ToolTip="Seçili paftayı salt okunur aç"/>
+          <Button x:Name="OpenEditedFolder" Style="{StaticResource Soft}" Click="OpenEdited" Tag="folder" Margin="2" Content="Klasörü aç"/>
+         </UniformGrid>
+        </StackPanel>
+       </StackPanel>
+       <Button x:Name="OpenCurrentCadNesting" Click="PreviewCadNesting" Style="{StaticResource Soft}" HorizontalAlignment="Left"
                Padding="16,9" Content="Güncel CAD ile pastalı önizle"/>
        <TextBlock Style="{StaticResource Hint}" Margin="0,10,0,0" LineHeight="19"
                   Text="Aynı malzemenin kesim parçalarını seçip adetleri kontrol edin. Önizleme kumaş katını ve aynalı çiftleri otomatik uygulamaz. Üretim veya PLT onayı vermez."/>

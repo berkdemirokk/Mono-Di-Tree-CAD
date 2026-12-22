@@ -66,6 +66,7 @@ public partial class PhotoMarkerWindow : Window
             closed = true;
             photoWork?.Cancel();
             pending?.Cancel();
+            editedWork?.Cancel();
             pageWork?.Cancel();
             profileWork?.Cancel();
             ReleaseTemporaryPhoto();
@@ -152,7 +153,7 @@ public partial class PhotoMarkerWindow : Window
         }
     }
 
-    private void CancelWork(object sender, RoutedEventArgs e) => (pending ?? photoWork)?.Cancel();
+    private void CancelWork(object sender, RoutedEventArgs e) => (pending ?? photoWork ?? editedWork)?.Cancel();
 
     private static BitmapSource ReadImage(string file, int longest, string digest)
     {
@@ -203,7 +204,7 @@ public partial class PhotoMarkerWindow : Window
 
     private void Shortcuts(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && (pending ?? photoWork) is { } active) { active.Cancel(); e.Handled = true; }
+        if (e.Key == Key.Escape && (pending ?? photoWork ?? editedWork) is { } active) { active.Cancel(); e.Handled = true; }
         if (ActiveModifiers != ModifierKeys.Control) return;
         if (e.Key == Key.O) { ChoosePhoto(this, e); e.Handled = true; }
         if (e.Key == Key.Enter && job != null) { Expand(this, e); e.Handled = true; }
@@ -438,10 +439,12 @@ public partial class PhotoMarkerWindow : Window
     private void Expand(object sender, RoutedEventArgs e)
     {
         RefreshCadState();
-        if (CadNoticeVisible || Preview.Source is not BitmapSource source) return;
+        if ((CadNoticeVisible ? EditedPreview : Preview).Source is not BitmapSource source) return;
+        string heading = CadNoticeVisible ? $"Düzenlenmiş pastal   ·   {EditedPage.SelectedItem}" :
+            $"{PageChoice.SelectedItem}   ·   {Summary.Text}";
         var image = new Image { Source = source, Width = source.PixelWidth, Height = source.PixelHeight };
         var canvas = new ScrollViewer { Content = image, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
-        var popup = new Window { Title = $"{PageChoice.SelectedItem}   ·   {Summary.Text}    ·    Ctrl + fare tekerleği ile büyüt    ·    Esc ile kapat",
+        var popup = new Window { Title = $"{heading}    ·    Ctrl + fare tekerleği ile büyüt    ·    Esc ile kapat",
             Background = Background, Content = canvas, WindowState = WindowState.Maximized };
         popup.PreviewMouseWheel += (_, args) =>
         {
@@ -506,7 +509,7 @@ public partial class PhotoMarkerWindow : Window
             await selected.RecheckAsync();
             cancellation.Token.ThrowIfCancellationRequested();
             RefreshCadState();
-            if (IsCurrent() && !CadNoticeVisible) await OpenEditableCopyAsync(selected, drawing.Tcad, drawing.Sha256);
+            if (IsCurrent() && !CadNoticeVisible) await OpenEditableCopyAsync(selected, drawing.Tcad, drawing.Sha256, isTemplate: false);
         }
         catch (OperationCanceledException)
         {
@@ -536,10 +539,10 @@ public partial class PhotoMarkerWindow : Window
             switch (key)
             {
                 case "tcad":
-                    await OpenEditableCopyAsync(job, file, job.ReviewDigest);
+                    await OpenEditableCopyAsync(job, file, job.ReviewDigest, isTemplate: true);
                     break;
                 case "plt":
-                    ShowPlotPages(job);
+                    ShowPlotPages(job.PlotFiles, job.LengthsMm);
                     break;
                 case "dxf":
                     // Do not trigger a CAD or print association when browsing plot data.
@@ -612,7 +615,7 @@ public partial class PhotoMarkerWindow : Window
         }
     }
 
-    private void ShowPlotPages(PhotoMarkerJob result)
+    private void ShowPlotPages(string[] files, int[] lengths, int first = 0)
     {
         var panel = new DockPanel { Margin = new Thickness(18) };
         var select = new ComboBox { Margin = new Thickness(0, 0, 0, 12) };
@@ -623,13 +626,13 @@ public partial class PhotoMarkerWindow : Window
         panel.Children.Add(contents);
         var popup = new Window { Owner = this, Title = "PLT incele   ·   Salt okunur   ·   Plottera gönderilmez",
             Background = Background, Content = panel, Width = 790, Height = 530, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-        select.ItemsSource = result.PlotFiles.Select((path, i) => $"{Path.GetFileName(path)}     ·     Rulo boyu {result.LengthsMm[i]} mm").ToArray();
+        select.ItemsSource = files.Select((path, i) => $"{Path.GetFileName(path)}     ·     Rulo boyu {lengths[i]} mm").ToArray();
         select.SelectionChanged += (_, _) =>
         {
             if (select.SelectedIndex < 0) return;
             try
             {
-                using var reader = File.OpenText(result.PlotFiles[select.SelectedIndex]);
+                using var reader = File.OpenText(files[select.SelectedIndex]);
                 char[] buffer = new char[64000];
                 int count = reader.ReadBlock(buffer, 0, buffer.Length);
                 contents.Text = new string(buffer, 0, count).Replace(";", ";\r\n") +
@@ -641,7 +644,7 @@ public partial class PhotoMarkerWindow : Window
                 contents.Text = "Bu paftanın PLT dosyası açılamadı.";
             }
         };
-        select.SelectedIndex = 0;
+        select.SelectedIndex = first;
         popup.ShowDialog();
     }
 }

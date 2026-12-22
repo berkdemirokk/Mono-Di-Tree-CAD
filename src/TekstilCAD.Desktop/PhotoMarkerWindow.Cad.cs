@@ -6,7 +6,7 @@ namespace TekstilCAD.Desktop;
 
 public partial class PhotoMarkerWindow
 {
-    private sealed record CadCopy(PhotoMarkerJob Source, Guid Epoch, ProjectDocument Original);
+    private sealed record CadCopy(PhotoMarkerJob Source, Guid Epoch, ProjectDocument Original, bool IsTemplate);
     private CadCopy? cadCopy;
 
     // Project titles, layer visibility and selection don't change the paper pattern.
@@ -25,6 +25,7 @@ public partial class PhotoMarkerWindow
         if (closed || cadCopy == null) return;
         if (cadCopy.Epoch != studio.MarkerProjectEpoch) cadCopy = null;
         if (CadNoticeVisible != CadHasChanges()) ShowPage();
+        else if (CadNoticeVisible) RefreshEdited();
     }
 
     private void SetCadNotice(bool visible)
@@ -35,6 +36,7 @@ public partial class PhotoMarkerWindow
         GenerateTitle.Text = visible ? "Fotoğraftan yeniden hazırla" : "Pastal hazırla";
         AutomationProperties.SetName(Generate, GenerateTitle.Text);
         Generate.IsDefault = !visible;
+        RefreshEdited();
     }
 
     private void ShowCadNotice(PhotoMarkerJob result)
@@ -64,7 +66,8 @@ public partial class PhotoMarkerWindow
         if (!studio.PhotoMarkerVerification) dialog.ShowDialog();
     }
 
-    private async Task OpenEditableCopyAsync(PhotoMarkerJob source, string path, string digest)
+    private async Task OpenEditableCopyAsync(PhotoMarkerJob source, string path, string digest,
+        bool isTemplate, ProjectDocument? original = null)
     {
         bool opened = false;
         if (!studio.PhotoMarkerVerification) Hide();
@@ -75,7 +78,7 @@ public partial class PhotoMarkerWindow
             opened = await studio.OpenMarkerCopyAsync(path, digest, () =>
             {
                 if (!closed && series.Contains(source))
-                    cadCopy = new(source, studio.MarkerProjectEpoch, PatternOf(studio.Document).Clone());
+                    cadCopy = new(source, studio.MarkerProjectEpoch, original ?? PatternOf(studio.Document).Clone(), isTemplate);
             });
         }
         finally
