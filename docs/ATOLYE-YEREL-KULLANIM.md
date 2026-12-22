@@ -19,6 +19,16 @@ Bu yerel sürüm atölyenin çalışma alanını, kaynak dosyalarını, kitaplar
 9. Serbest bir CAD belgesinde genel adetli yerleşim için **Güncel CAD ile pastalı önizle** seçeneğini kullanabilirsiniz. Bu önizlemede kat ve aynalı çiftleri ayrıca düzenlemek gerekir.
 10. İlk fotoğrafla yeniden başlamak için **Fotoğraftan yeniden hazırla** düğmesini seçin. Yeni fotoğraf işi kendi PDF, DXF ve PLT dosyalarını oluşturur. CAD’de elle yaptığınız değişiklikler ayrı kaydettiğiniz TCAD dosyasındadır.
 
+### Aynı işlemi komut satırında çalıştırma
+
+Kurulu uygulamanın `Sartoria` klasöründe bu komut, seçilen bedenin fotoğraf işini ve kaydettiğiniz TCAD dosyasını okur. Çıktı için henüz bulunmayan yerel bir klasör seçin.
+
+```powershell
+.\cli-anything-sartoria.cmd --json edited-marker "C:\Atolye\Isler\EUR-36" "C:\Atolye\Duzenlemeler\etek-36.tcad" --out "C:\Atolye\Paftalar\etek-36-r02"
+```
+
+Başarılı işlemde `marker` yeni dosya listesini ve 13 kontrolü içeren kaydı gösterir. iPhone uygulamasında bu klasörden `edited-marker.json` dosyasını açabilirsiniz. PDF ile incelemek için `telefon.pdf` dosyasını kullanın.
+
 ## Seri ölçülerini karşılaştırma
 
 Birden çok beden seçildiğinde her beden kendi satırından çizilir. Çıktı klasöründeki `series.json` dosyasında `sizeEvidence.gradeWalk.steps` seçilen bedenleri küçükten büyüğe karşılaştırır. Örneğin 38 ve 36 seçilirse 36’dan 38’e değişim gösterilir. Arada atlanan bedenler için tahmin eklenmez.
