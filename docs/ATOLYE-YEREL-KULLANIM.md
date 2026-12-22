@@ -14,8 +14,10 @@ Bu yerel sürüm atölyenin çalışma alanını, kaynak dosyalarını, kitaplar
 4. Her bedeni ayrı seçerek paftaları ve 13 kontrolü inceleyin. Tasarım, kumaş yönü, kat, ayna, fermuar tarafı, adet ve gerçek kumaş kontrolü açık kalabilir. Eksik kontrol başarı sayılmaz.
 5. **CAD’de aç** ile modelin kalıp şablonlarını düzenleyin. Kumaş üzerindeki kesim kopyalarını görmek için listeden numaralı bir pafta seçip **Paftayı CAD’de aç** düğmesine basın. Seçtiğiniz beden ve malzemenin gerçek yerleşimi milimetre cinsinden açılır. Aynalanmış parçaların yönü, çıtlar, iplik ve kat işaretleri yerindedir.
 6. TCAD dosyanızı ayrı bir adla kaydedin. Belgeler klasörü buluta yönlendirilmişse yerel Projects klasörü önerilir.
-7. Kalıpta bir noktayı değiştirip **Ctrl+Alt+P** ile döndüğünüzde önceki fotoğraf işinin pafta ve çıktı düğmeleri kapanır. **Güncel CAD ile pastalı önizle** düzenlediğiniz belgeyi açar. Bu pencerede aynı malzemenin kesim parçalarını ve adetlerini seçin. Kumaş katı ve aynalı sağ-sol çiftleri bu önizlemede otomatik uygulanmaz. Önizlemeyi ayrı TCAD olarak kaydedebilirsiniz.
-8. İlk fotoğrafla yeniden başlamak için **Fotoğraftan yeniden hazırla** düğmesini seçin. Yeni fotoğraf işi kendi PDF, DXF ve PLT dosyalarını oluşturur. CAD’de elle yaptığınız değişiklikler ayrı kaydettiğiniz TCAD dosyasındadır.
+7. **CAD’de aç** ile açtığınız temel eteğin veya ölçülü pantolonun kalıbını değiştirip **Ctrl+Alt+P** ile dönün. **Düzenlenmiş kalıptan pastal hazırla** seçili beden için yeni bir dosya grubu oluşturur. Güncel kesim çizgileri, çıtlar ve iplik yönü okunur. Kumaş katı, aynalı çiftler, malzeme ve adetler kaynak işle eşleştirilir. Parça veya çıt kimliği eşleştirilemezse program sorunu gösterir.
+8. Yeni paftanın PDF, DXF, PLT ve telefon önizlemesini bu sonuçtan açın. **saved.tcad** işlemde kullanılan kalıptır. Paftadaki hedef boy ilk siparişte girilen değerdir. Elle bir değişiklik yaptıktan sonra bitmiş ölçüleri ve kenar paylarını yeniden kontrol edin. Diğer bedenlere aynı değişiklik otomatik taşınmaz.
+9. Serbest bir CAD belgesinde genel adetli yerleşim için **Güncel CAD ile pastalı önizle** seçeneğini kullanabilirsiniz. Bu önizlemede kat ve aynalı çiftleri ayrıca düzenlemek gerekir.
+10. İlk fotoğrafla yeniden başlamak için **Fotoğraftan yeniden hazırla** düğmesini seçin. Yeni fotoğraf işi kendi PDF, DXF ve PLT dosyalarını oluşturur. CAD’de elle yaptığınız değişiklikler ayrı kaydettiğiniz TCAD dosyasındadır.
 
 ## Seri ölçülerini karşılaştırma
 
