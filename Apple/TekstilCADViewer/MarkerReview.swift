@@ -7,7 +7,7 @@ extension PaperMarker.Snapshot: Transferable {
         DataRepresentation(exportedContentType: .json) { (snapshot: Self) in
             snapshot.bytes
         }
-        .suggestedFileName("marker.json")
+        .suggestedFileName { $0.document.filename }
     }
 }
 
@@ -70,7 +70,7 @@ private struct MarkerPicker: View {
                         .background(AppTheme.accentSoft, in: RoundedRectangle(cornerRadius: 10))
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Pastal").font(.headline)
-                        Text("Windows’tan gelen marker.json dosyasını incele.")
+                        Text("Windows’tan gelen marker.json veya edited-marker.json dosyasını incele.")
                             .font(.subheadline)
                             .foregroundStyle(AppTheme.muted)
                             .fixedSize(horizontal: false, vertical: true)
@@ -82,7 +82,7 @@ private struct MarkerPicker: View {
             }
         }
         .accessibilityLabel(replacing ? "Pastal değiştir" : "Pastal")
-        .accessibilityHint("Dosyalar’dan bir marker.json seçerek kâğıt yerleşimini inceleyin.")
+        .accessibilityHint("Dosyalar’dan marker.json veya edited-marker.json seçerek kâğıt yerleşimini inceleyin.")
         .fileImporter(isPresented: $picking, allowedContentTypes: [.json]) { result in
             switch result {
             case .success(let url): select(MarkerSelection(source: .file(url)))
@@ -183,8 +183,9 @@ private struct MarkerPages: View {
     private var document: PaperMarker { snapshot.document }
 
     private var summary: Text {
-        let title = "\(document.displayName) · EUR \(document.size)"
-        let dimensions = "Ürün boyu \(document.lengthMm) mm · Kumaş eni \(document.widthMm) mm"
+        let title = (document.isEdited ? "Düzenlenmiş CAD · " : "") + "\(document.displayName) · EUR \(document.size)"
+        let lengthLabel = document.isEdited ? "Sipariş boyu hedefi" : "Ürün boyu"
+        let dimensions = "\(lengthLabel) \(document.lengthMm) mm · Kumaş eni \(document.widthMm) mm"
         let inventory = "\(document.templates) şablon · \(document.quantity) parça · \(document.sets) takım"
         return Text(verbatim: title).font(.title2.bold()) +
             Text(verbatim: "\n\(dimensions)\n\(inventory)").font(.subheadline)
@@ -205,11 +206,11 @@ private struct MarkerPages: View {
                 .accessibilityIdentifier("marker-summary")
             HStack(spacing: 6) {
                 Image(systemName: "lock").accessibilityHidden(true)
-                Text("Kâğıt önizlemesi • üretim onayı yok")
+                Text(document.isEdited ? "Fiziksel prova bekliyor • üretim onayı yok" : "Kâğıt önizlemesi • üretim onayı yok")
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("marker-notice")
                 Spacer(minLength: 0)
-                ShareLink(item: snapshot, preview: SharePreview("marker.json")) {
+                ShareLink(item: snapshot, preview: SharePreview(Text(verbatim: document.filename))) {
                     Label("Pastalı paylaş", systemImage: "square.and.arrow.up")
                         .labelStyle(.iconOnly)
                         .font(.title3)
@@ -219,7 +220,7 @@ private struct MarkerPages: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Pastalı paylaş")
-                .accessibilityHint("İncelediğiniz tüm paftaları tek bir marker.json dosyası olarak paylaşır.")
+                .accessibilityHint("İncelediğiniz tüm paftaları \(document.filename) dosyası olarak paylaşır.")
                 .accessibilityIdentifier("marker-share")
             }
             .font(.subheadline.weight(.medium))

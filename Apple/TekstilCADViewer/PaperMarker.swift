@@ -135,10 +135,23 @@ struct PaperMarker: Decodable, Sendable {
     let schema, size, lengthMm, widthMm, sets, templates, quantity: Int
     let model, status, inputMode: String
     let sourceLength, referenceMatch, photoSha256, component: String?
+    let kind, lengthSource, editedCadSha256, sourceMarkerSha256: String?
+    private struct OutputFiles: Decodable {
+        enum CodingKeys: String, CodingKey { case saved = "saved.tcad" }
+        let saved: String?
+        init(from decoder: Decoder) {
+            let fields = try? decoder.container(keyedBy: CodingKeys.self)
+            saved = try? fields?.decode(String.self, forKey: .saved)
+        }
+    }
+    private let files: OutputFiles?
     let productionApproved, physicalFit, deviceSent: Bool
     let physicalFaceVerified: Bool?
     let layouts: [Sheet]
     let quality: Quality?
+
+    var isEdited: Bool { kind == "edited-marker" }
+    var filename: String { isEdited ? "edited-marker.json" : "marker.json" }
 
     var displayName: String {
         let label = quality?.checks.first {
@@ -159,9 +172,9 @@ struct PaperMarker: Decodable, Sendable {
     }
 
     enum Problem: String, Error {
-        case file = "Dosya okunamadı. Dosyalar’dan erişebildiğiniz bir marker.json dosyası seçin."
+        case file = "Dosya okunamadı. Dosyalar’dan erişebildiğiniz bir marker.json veya edited-marker.json dosyası seçin."
         case large = "Pastal bu cihazda görüntülenemeyecek kadar büyük. Daha az takımla yeniden oluşturun."
-        case format = "Pastal bilgileri eksik veya biçimi desteklenmiyor. Windows’ta oluşturulan marker.json dosyasını seçin."
+        case format = "Pastal bilgileri eksik veya biçimi desteklenmiyor. Windows’ta oluşturulan marker.json veya edited-marker.json dosyasını seçin."
         case status = "Yalnızca prova, üretim onayı ve makineye gönderim kaydı olmayan kâğıt incelemeleri açılabilir."
         case quality = "Denetim kaydının sürümü, onay durumu, kontrol sırası veya sonuç sayıları geçersiz."
         case inventory = "Paftalardaki şablonlar, takımlar veya kesim adetleri dosya özetiyle uyuşmuyor."
@@ -206,14 +219,21 @@ struct PaperMarker: Decodable, Sendable {
     /// Validate all pages before exposing even the first. A code can recur
     /// across copies, but it must always refer to one template in this job.
     private func validate() throws {
-        guard schema == 1, inputMode == "saved" || inputMode == "generated",
+        guard schema == 1,
               validText(model), (32...62).contains(size), size.isMultiple(of: 2),
               (200...2000).contains(lengthMm), (300...3200).contains(widthMm),
               (1...10).contains(sets), (1...500).contains(templates),
               (templates * sets...templates * sets * 4).contains(quantity),
               !layouts.isEmpty, layouts.count <= quantity else { throw Problem.format }
-        guard status == "paper_review", !productionApproved, !physicalFit, !deviceSent, physicalFaceVerified != true else {
+        guard !productionApproved, !physicalFit, !deviceSent, physicalFaceVerified != true else {
             throw Problem.status
+        }
+        if isEdited {
+            try validateEdit()
+        } else {
+            guard status == "paper_review" else { throw Problem.status }
+            guard inputMode == "saved" || inputMode == "generated", editedCadSha256 == nil,
+                  sourceMarkerSha256 == nil, files?.saved == nil, lengthSource != "source_order_target" else { throw Problem.format }
         }
         if model == "elbise" {
             guard inputMode == "saved", size == 36, lengthMm == 1100,
@@ -261,6 +281,32 @@ struct PaperMarker: Decodable, Sendable {
             throw Problem.inventory
         }
         try RegisteredMarkerCatalog.validate(self)
+    }
+
+    private func validateEdit() throws {
+        func validDigest(_ text: String?) -> Bool {
+            guard let text, text.utf8.count == 64 else { return false }
+            return text.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+        }
+        guard status == "edited_paper_review", inputMode == "edited-cad", lengthSource == "source_order_target",
+              validDigest(editedCadSha256), validDigest(sourceMarkerSha256), files?.saved == editedCadSha256,
+              sourceLength == nil, referenceMatch == nil, component == nil, photoSha256 == nil else {
+            throw Problem.format
+        }
+        let methods: [String: String]
+        switch model {
+        case "duzetek": methods = ["D01": "kat", "D02": "çift", "D03": "tam"]
+        case "olcupantolon": methods = ["M01": "çift", "M02": "çift", "M03": "tam"]
+        default: throw Problem.inventory
+        }
+        guard templates == methods.count,
+              layouts.allSatisfy({ sheet in sheet.pieces.allSatisfy { methods[$0.code] == $0.method } }) else {
+            throw Problem.inventory
+        }
+        let measured: Set<String> = ["inventory", "labels", "export"]
+        guard let quality, quality.checks.allSatisfy({ $0.status != .passed || measured.contains($0.id) }) else {
+            throw Problem.quality
+        }
     }
 
     private func validateDressPiece(_ piece: Piece, on sheet: Sheet) throws {
