@@ -184,8 +184,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("engine", "skirt", "pants"):
         parser.add_argument("--"+key, required=True, type=Path)
+    parser.add_argument("--report-directory", type=Path, help="Retain the tested outputs in a new local directory")
     args = parser.parse_args()
-    with TemporaryDirectory(prefix="edited-marker-test-") as tmp:
+    from contextlib import nullcontext
+    if args.report_directory:
+        args.report_directory.mkdir(parents=False, exist_ok=False)
+    with (nullcontext(args.report_directory) if args.report_directory else TemporaryDirectory(prefix="edited-marker-test-")) as tmp:
         results = []
         for model, code, job in (("olcupantolon","M01",args.pants), ("duzetek","D02",args.skirt)):
             directory = Path(tmp) / model
