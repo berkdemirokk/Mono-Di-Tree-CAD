@@ -82,9 +82,31 @@ internal static partial class PhotoMarkerAcceptance
                 && Find<Image>(window, "EditedPreview").Source != null, "Pafta ve eylemler çizilmedi.");
         Snapshot(window, directory, "edited-output.png");
         CheckEditedIntegrity(window, directory);
-        studio.Commit("Kabul: taslağı tekrar değiştir", () => studio.Document.Pieces.Remove(template));
+        var beforeSecondEdit = studio.Document.Clone();
+        bool capturedIsLive = ReferenceEquals(template, studio.Document.Pieces.Single(p => p.Id == template.Id));
+        bool removed = false;
+        // A committed edit replaces the document with a clone. Resolve the live
+        // template by its stable CAD ID instead of removing the detached object.
+        studio.Commit("Kabul: taslağı tekrar değiştir", () =>
+        {
+            var current = studio.Document.Pieces.Single(p => p.Id == template.Id);
+            removed = studio.Document.Pieces.Remove(current);
+        });
         ReturnToMarker();
-        Require(buttons.All(n => !Available(n)) && untouched.All(s => Equals(s, ProjectStorage.CaptureVersion(s.FullPath))),
-            "İkinci CAD değişikliğinde önceki çıktılar açık kaldı veya özgün iş değişti.");
+        var staleButtons = buttons.Where(Available).ToArray();
+        var changedSources = untouched.Where(s => !Equals(s, ProjectStorage.CaptureVersion(s.FullPath)))
+            .Select(s => Path.GetFileName(s.FullPath)).ToArray();
+        bool changed = !DocumentSession.ContentEquals(beforeSecondEdit, studio.Document);
+        bool templateGone = studio.Document.Pieces.All(p => p.Id != template.Id);
+        bool previewCleared = Find<Image>(window, "EditedPreview").Source == null;
+        File.WriteAllBytes(Path.Combine(directory, "edited-invalidation.json"), JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            capturedIsLive, removed, changed, templateGone, previewCleared, staleButtons, changedSources,
+            before = beforeSecondEdit.Pieces.Count, after = studio.Document.Pieces.Count
+        }));
+        Require(removed && changed && templateGone && studio.Document.Pieces.Count == beforeSecondEdit.Pieces.Count-1,
+            "İkinci CAD düzenlemesi açık belgedeki şablonu kaldırmadı.");
+        Require(staleButtons.Length == 0 && previewCleared && changedSources.Length == 0,
+            $"İkinci CAD düzenlemesi sonrası açık eylemler [{string.Join(", ", staleButtons)}], değişen kaynaklar [{string.Join(", ", changedSources)}].");
     }
 }
