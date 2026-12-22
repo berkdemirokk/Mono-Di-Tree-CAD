@@ -134,6 +134,7 @@ def journey(engine, source, work, model, code):
     answer = invoke(engine, source, saved, target)
     marker = target / "edited-marker.json"
     m = read(marker)
+    need(answer["markerSha256"] == stamp(marker), "CLI receipt did not identify these manifest bytes")
     for record in (m, answer):
         need(record["editedCadSha256"] == saved_sha and record["sourceMarkerSha256"] == before[Path("marker.json")],
              "Output not bound to the original job and saved edit")
@@ -189,7 +190,7 @@ if __name__ == "__main__":
     from contextlib import nullcontext
     if args.report_directory:
         args.report_directory.mkdir(parents=False, exist_ok=False)
-    with (nullcontext(args.report_directory) if args.report_directory else TemporaryDirectory(prefix="edited-marker-test-")) as tmp:
+    with (nullcontext(args.report_directory.resolve()) if args.report_directory else TemporaryDirectory(prefix="edited-marker-test-")) as tmp:
         results = []
         for model, code, job in (("olcupantolon","M01",args.pants), ("duzetek","D02",args.skirt)):
             directory = Path(tmp) / model

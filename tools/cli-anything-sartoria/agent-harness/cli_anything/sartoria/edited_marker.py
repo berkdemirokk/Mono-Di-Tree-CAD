@@ -134,9 +134,11 @@ def create(job_folder, edited_tcad, out):
         make_mobile_pdf(job, folder)
         job["files"] = {f.name:core.digest(f) for f in sorted(folder.iterdir())}
         marker._write(folder/"edited-marker.json", job)
+        manifest_digest = core.digest(folder/"edited-marker.json")
         marker_page._verify_files(source, stamps)
         require(core.digest(edited) == edited_hash and not os.path.lexists(output),
                 "TCAD değişti veya yeni klasör kullanımda.")
         folder.rename(output)
-    return dict(folder=str(output), marker=str(output/"edited-marker.json"), editedCadSha256=edited_hash,
+    return dict(folder=str(output), marker=str(output/"edited-marker.json"), markerSha256=manifest_digest,
+                editedCadSha256=edited_hash,
                 sourceMarkerSha256=job["sourceMarkerSha256"], productionApproved=False, deviceSent=False)
