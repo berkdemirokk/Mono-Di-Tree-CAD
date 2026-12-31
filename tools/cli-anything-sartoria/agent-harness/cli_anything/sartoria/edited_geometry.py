@@ -181,6 +181,8 @@ def read_edited(job_folder, edited_tcad, *, inputs=None):
         expected, rows = review._project(source, stamps["kalip.json"])
         require(rows == meta["pieces"], "Kaynak ve inceleme kimlikleri uyuşmuyor.")
         current, digest = _snapshot(path, expected)
+        require(all(p["size"] == str(job["size"]) for p in current.values()),
+                "Düzenlenmiş CAD parçalarının ve iç çizgilerin bedeni siparişle uyuşmuyor.")
         recipe = marker_quality._recipe(source)
         data = {k:source[k] for k in ("kind","size","title","units")}
         review_data = {k:meta[k] for k in ("model","size","templates","quantity")}
@@ -202,6 +204,7 @@ def read_edited(job_folder, edited_tcad, *, inputs=None):
         data["totals"] = dict(templates=len(rows), units=sum(p["quantity"] for p in data["pieces"]))
         evidence = dict(sourceModel=model, sourceSize=source["size"], sourcePatternSha256=stamps["kalip.json"],
                         sourceReviewSha256=stamps["review.tcad"], editedTcadSha256=digest,
+                        checkedPaths=len(current), checkedTemplates=sum(p["closed"] for p in current.values()),
                         changedPieces=list(changes), changes=changes, netCutVerified=False,
                         physicalFit=False, productionApproved=False)
         return data, review_data, evidence

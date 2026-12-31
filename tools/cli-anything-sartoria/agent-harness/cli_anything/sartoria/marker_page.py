@@ -17,7 +17,7 @@ def _verify_files(folder, stamps):
                 f"Paftanın bağlı olduğu dosya değişti: {name}")
 
 
-def _inputs(folder, page):
+def _inputs(folder, page, *, verify_body_record=False):
     stamp = core.digest(_local(folder / "marker.json"))
     job = _read(folder / "marker.json", stamp)
     sheets = job["layouts"]
@@ -84,6 +84,11 @@ def _inputs(folder, page):
     unsupported = [row["name"] for row in fresh["checks"]
                    if row["id"] in passed and row["status"] != "pass"]
     require(not unsupported, "Kayıtlı onay güncel denetimde doğrulanamadı. " + ", ".join(unsupported))
+    if verify_body_record:
+        recorded = next(r for r in job["quality"]["checks"] if r["id"] == "body")
+        measured = next(r for r in fresh["checks"] if r["id"] == "body")
+        require(recorded.get("evidence") == measured["evidence"],
+                "Kaynak işin beden kaydı güncel onaylı EUR tablosuyla uyuşmuyor.")
     return job, source, metadata, stamps
 
 

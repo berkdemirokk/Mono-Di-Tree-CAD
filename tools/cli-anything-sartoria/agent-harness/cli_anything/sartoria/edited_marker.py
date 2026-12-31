@@ -73,7 +73,11 @@ def _measure_layouts(folder, job):
 
 
 def _quality(original, job):
+    size = job["size"]
+    body = job["bodyReference"]
     measured = {
+        "body": (f"EUR {size} · Vücut referansı · Göğüs {body['bustCm']:g}, bel {body['waistCm']:g}, "
+                 f"basen {body['hipCm']:g} cm. Kalıbın ve iç çizgilerin beden etiketleri doğrulandı."),
         "inventory": f"{job['quantity']} kesim kopyası güncel yerleşimde ayrı sayıldı.",
         "labels": "Çizilecek iç işaretler, iplik ve PLT etiketleri güncel kesim sınırında.",
         "export": "PDF, PLT ve DXF yeniden okundu. Noktalar güncel kesim yerleşimiyle eşleşti.",
@@ -89,8 +93,15 @@ def _quality(original, job):
     for source in original["quality"]["checks"]:
         code = source["id"]
         state = "pass" if code in measured else "not_run" if code in ("fit", "all-sizes") else "blocked"
-        rows.append(dict(id=code, name=source["name"], status=state,
-                         message=measured.get(code) or messages.get(code, "Düzenlenmiş kalıpta bu kontrol yeniden yapılmalı.")))
+        row = dict(id=code, name=source["name"], status=state,
+                   message=measured.get(code) or messages.get(code, "Düzenlenmiş kalıpta bu kontrol yeniden yapılmalı."))
+        if code == "body":
+            changes = job["changes"]
+            require(changes["checkedTemplates"] == job["templates"], "Beden denetiminde şablon adedi uyuşmuyor.")
+            row["evidence"] = dict(source["evidence"], checkedPaths=changes["checkedPaths"],
+                                   checkedTemplates=changes["checkedTemplates"], editedCadSha256=job["editedCadSha256"],
+                                   sourceMarkerSha256=job["sourceMarkerSha256"])
+        rows.append(row)
     require(len(rows) == 13 and set(measured) <= {r["id"] for r in rows}, "13 denetim kaydı gerekli.")
     return dict(schema=1, productionApproved=False, counts={s:sum(r["status"] == s for r in rows) for s in ("pass", "blocked", "failed", "not_run")}, checks=rows)
 
@@ -107,7 +118,7 @@ def create(job_folder, edited_tcad, out):
             "Yeni bir yerel çıktı klasörü gerekli.")
     output = marker._new_output(raw_out)
     require(not output.is_relative_to(source), "Özgün fotoğraf işinin dışında yeni bir klasör seçin.")
-    inputs = marker_page._inputs(source, 1)
+    inputs = marker_page._inputs(source, 1, verify_body_record=True)
     original, original_pattern, _, stamps = inputs
     require(original["model"] in ("olcupantolon","duzetek"), "Temel etek veya ölçülü pantolon şablonunu seçin.")
     edited_hash = core.digest(edited)
